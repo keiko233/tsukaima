@@ -2,6 +2,8 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { RefreshCw, Sparkles, Wrench } from "lucide-react";
+import { useId, useMemo, useState } from "react";
 import type {
 	DataHygieneDeterministicInput,
 	DataHygieneDeterministicPassResult,
@@ -9,11 +11,10 @@ import type {
 	DataHygieneSpawnInput,
 	DataHygieneSpawnOutput,
 } from "@tsukaima/contracts";
-import { Button, SettingsGroup, SelectItem, cn } from "@tsukaima/ui";
-import { RefreshCw, Sparkles, Wrench } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { Button, ConfirmDialog, SelectItem, SettingsGroup, Textarea } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import {
 	SelectSetting,
@@ -21,7 +22,6 @@ import {
 	ToggleSetting,
 	formatAmount,
 	scopeLabel,
-	textareaClass,
 } from "./data-hygiene-shared";
 
 function DeterministicSummary({ result }: { result: DataHygieneDeterministicPassResult }) {
@@ -55,10 +55,12 @@ function DeterministicSummary({ result }: { result: DataHygieneDeterministicPass
 export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefault: boolean }) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const [scope, setScope] = useState<DataHygieneScope>("all");
 	const [dryRun, setDryRun] = useState(initialDryRunDefault);
 	const [force, setForce] = useState(false);
 	const [instructions, setInstructions] = useState("");
+	const [confirmClean, setConfirmClean] = useState(false);
 	const [lastSpawn, setLastSpawn] = useState<DataHygieneSpawnOutput | null>(null);
 	const id = useId();
 	const invalidate = async () => {
@@ -82,6 +84,7 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 			onError: (error) =>
 				toast.error(m.hygiene_deterministic_failed(), { description: errorMessage(error) }),
 			onSuccess: async (result) => {
+				setConfirmClean(false);
 				toast.success(m.hygiene_deterministic_saved(), {
 					description: <DeterministicSummary result={result} />,
 				});
@@ -138,17 +141,19 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 					label={m.hygiene_force()}
 					onChange={setForce}
 				/>
-				<div className="py-3">
-					<label className="text-sm text-ink" htmlFor={`${id}-instructions`}>
+				<div className="border-t border-border px-4 py-3">
+					<label className="text-sm font-medium text-ink" htmlFor={`${id}-instructions`}>
 						{m.hygiene_instructions_label()}
 					</label>
-					<textarea
-						className={cn(textareaClass, "mt-2 min-h-24")}
+					<Textarea
 						id={`${id}-instructions`}
+						rows={3}
+						autoGrow={{ maxRows: 10 }}
 						maxLength={4_000}
 						placeholder={m.hygiene_instructions_placeholder()}
 						value={instructions}
-						onChange={(event) => setInstructions(event.target.value)}
+						onValueChange={setInstructions}
+						className="mt-2"
 					/>
 					<p className="mt-1 text-end font-mono text-xs text-muted-foreground tabular-nums">
 						{m.hygiene_char_count({ count: instructions.length, max: 4_000 })}
@@ -156,13 +161,34 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 				</div>
 			</SettingsGroup>
 			<div className="flex flex-wrap gap-2">
-				<Button leadingIcon={<RefreshCw />} loading={check.isPending} size="sm" variant="secondary" onClick={() => check.mutate()}>
+				<Button
+					disabled={disconnected}
+					leadingIcon={<RefreshCw aria-hidden="true" />}
+					loading={check.isPending}
+					size="sm"
+					variant="secondary"
+					onClick={() => check.mutate()}
+				>
 					{m.hygiene_check()}
 				</Button>
-				<Button leadingIcon={<Sparkles />} loading={deterministic.isPending} size="sm" variant="secondary" onClick={() => deterministic.mutate(deterministicInput)}>
+				<Button
+					disabled={disconnected}
+					leadingIcon={<Sparkles aria-hidden="true" />}
+					loading={deterministic.isPending}
+					size="sm"
+					variant="secondary"
+					onClick={() => setConfirmClean(true)}
+				>
 					{m.hygiene_deterministic()}
 				</Button>
-				<Button variant="primary" leadingIcon={<Wrench />} loading={spawn.isPending} size="sm" onClick={() => spawn.mutate(spawnInput)}>
+				<Button
+					disabled={disconnected}
+					variant="primary"
+					leadingIcon={<Wrench aria-hidden="true" />}
+					loading={spawn.isPending}
+					size="sm"
+					onClick={() => spawn.mutate(spawnInput)}
+				>
 					{m.hygiene_spawn()}
 				</Button>
 			</div>
@@ -180,6 +206,16 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 					</Link>
 				</p>
 			)}
+			<ConfirmDialog
+				open={confirmClean}
+				onOpenChange={setConfirmClean}
+				title={m.settings_system_hygiene_confirm_title()}
+				description={m.settings_system_hygiene_confirm_desc()}
+				confirmLabel={m.settings_system_hygiene_confirm_btn()}
+				onConfirm={async () => {
+					await deterministic.mutateAsync(deterministicInput);
+				}}
+			/>
 		</div>
 	);
 }

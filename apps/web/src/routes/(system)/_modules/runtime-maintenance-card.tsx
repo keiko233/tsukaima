@@ -1,17 +1,24 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { Power, RefreshCw, Rocket, Square } from "lucide-react";
-import { Button } from "@tsukaima/ui/components/button";
-import { ConfirmDialog, SettingsGroup } from "@tsukaima/ui";
+import { useState } from "react";
+import { Button, ConfirmDialog, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { formatDateTime } from "../../_modules/lib/format";
+import { runningTasksWarning } from "./system-format";
 
-export function RuntimeMaintenanceCard() {
+export function RuntimeMaintenanceCard({
+	runningTaskCount = 0,
+}: {
+	readonly runningTaskCount?: number;
+}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const restart = useQuery({
 		...orpc.admin.runtime.restartStatus.queryOptions(),
 		refetchInterval: (query) =>
@@ -24,6 +31,7 @@ export function RuntimeMaintenanceCard() {
 			onError: (error) =>
 				toast.error(m.runtime_action_failed(), { description: errorMessage(error) }),
 			onSuccess: async (status) => {
+				setPendingMode(null);
 				toast.success(
 					status.mode === "update" ? m.runtime_update_scheduled() : m.runtime_restart_scheduled(),
 				);
@@ -44,32 +52,69 @@ export function RuntimeMaintenanceCard() {
 	const [pendingMode, setPendingMode] = useState<"restart" | "update" | null>(null);
 	const status = restart.data;
 	const active = status?.status === "scheduled" || status?.status === "executing";
+	const tasksWarn = runningTasksWarning(runningTaskCount);
+	const confirmDescription =
+		pendingMode === "update"
+			? m.runtime_update_confirm_description()
+			: m.runtime_restart_confirm_description();
+
 	return (
 		<SettingsGroup title={m.runtime_maintenance_title()}>
 			{active ? (
-				<div className="flex flex-col gap-0.5 border-b border-border py-3 text-xs text-warning">
-					<div className="text-sm">
-						{status.mode === "update" ? m.runtime_update_pending() : m.runtime_restart_pending()}
+				<div className="flex flex-col gap-0.5 border-b border-border px-4 py-3 text-xs text-warning">
+					<div className="text-sm font-medium">
+						{status.status === "executing"
+							? m.settings_system_restarting()
+							: status.mode === "update"
+								? m.runtime_update_pending()
+								: m.runtime_restart_pending()}
 					</div>
 					<div className="font-mono tabular-nums">
-						{m.runtime_scheduled_for({ time: new Date(status.executeAt).toLocaleString() })}
+						{m.runtime_scheduled_for({ time: formatDateTime(status.executeAt) })}
 					</div>
 					<div>{status.reason}</div>
 				</div>
 			) : null}
-			<div className="flex flex-wrap gap-2 py-3">
-				<Button disabled={schedule.isPending || active} leadingIcon={<Power />} size="sm" variant="secondary" onClick={() => setPendingMode("restart")}>
+			<PreferenceRow
+				label={m.settings_system_restart_button()}
+				hint={m.settings_system_restart_hint()}
+			>
+				<Button
+					disabled={disconnected || schedule.isPending || active}
+					leadingIcon={<Power aria-hidden="true" />}
+					size="sm"
+					variant="secondary"
+					onClick={() => setPendingMode("restart")}
+				>
 					{m.runtime_restart_in_minute()}
 				</Button>
-				<Button variant="primary" disabled={schedule.isPending || active} leadingIcon={<Rocket />} size="sm" onClick={() => setPendingMode("update")}>
+				<Button
+					variant="primary"
+					disabled={disconnected || schedule.isPending || active}
+					leadingIcon={<Rocket aria-hidden="true" />}
+					size="sm"
+					onClick={() => setPendingMode("update")}
+				>
 					{m.runtime_update_in_minute()}
 				</Button>
 				{active ? (
-					<Button className="text-destructive" disabled={cancel.isPending} leadingIcon={cancel.isPending ? <RefreshCw className="animate-spin" /> : <Square />} size="sm" variant="secondary" onClick={() => cancel.mutate()}>
+					<Button
+						disabled={disconnected || cancel.isPending}
+						leadingIcon={
+							cancel.isPending ? (
+								<RefreshCw aria-hidden="true" className="animate-spin" />
+							) : (
+								<Square aria-hidden="true" />
+							)
+						}
+						size="sm"
+						variant="danger"
+						onClick={() => cancel.mutate()}
+					>
 						{m.runtime_cancel_restart()}
 					</Button>
 				) : null}
-			</div>
+			</PreferenceRow>
 			<ConfirmDialog
 				open={pendingMode !== null}
 				onOpenChange={(open) => {
@@ -79,25 +124,24 @@ export function RuntimeMaintenanceCard() {
 					pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()
 				}
 				description={
-					pendingMode === "update"
-						? m.runtime_update_confirm_description()
-						: m.runtime_restart_confirm_description()
+					<>
+						<span className="block">{confirmDescription}</span>
+						{tasksWarn === null ? null : (
+							<span className="mt-2 block text-warning">{tasksWarn}</span>
+						)}
+					</>
 				}
 				confirmLabel={
 					pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()
 				}
-				loading={schedule.isPending}
-				onConfirm={() => {
+				onConfirm={async () => {
 					const mode = pendingMode;
 					if (mode === null) return;
-					schedule.mutate(
-						{
-							delaySeconds: 60,
-							mode,
-							reason: `${mode} requested from WebUI`,
-						},
-						{ onSuccess: () => setPendingMode(null) },
-					);
+					await schedule.mutateAsync({
+						delaySeconds: 60,
+						mode,
+						reason: `${mode} requested from WebUI`,
+					});
 				}}
 			/>
 		</SettingsGroup>
