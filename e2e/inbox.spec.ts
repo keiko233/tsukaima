@@ -508,11 +508,15 @@ test.describe("v2 inbox desktop", () => {
 		await page.keyboard.press("d");
 		expect(supplyCalls.length).toBe(1);
 
-		// B13: J stops at the last item.
+		// B13: J moves on from the last but one item and stops at the last (groups sort oldest first).
 		await page.goto(new URL("/inbox/memory:pending", stack.webUrl).toString());
-		await expect(page).toHaveURL(/memory(%3A|:)pending/u);
+		await expect(page.getByRole("heading", { level: 1, name: "1 memory to review" })).toBeVisible();
 		await page.keyboard.press("j");
-		await expect(page).toHaveURL(/memory(%3A|:)pending/u);
+		await expect(page).toHaveURL(/request(%3A|:)req-1/u);
+		await expect(page.getByRole("heading", { level: 1, name: /Mountain/u })).toBeVisible();
+		await page.keyboard.press("j");
+		await page.waitForTimeout(300);
+		await expect(page).toHaveURL(/request(%3A|:)req-1/u);
 	});
 
 	test("renders localized goal events, Pause toast action, and matching hints (B3, B4, B17, B18)", async ({
