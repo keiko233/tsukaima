@@ -1312,7 +1312,7 @@
 	"settings_ai_providers_cap_image": "Image input",
 	"settings_ai_providers_cap_sidechat": "Sidechat",
 	"settings_ai_providers_filter_all": "All",
-	"settings_ai_providers_filter_enabled": "Enabled only",
+	"settings_ai_providers_filter_enabled": "Enabled",
 	"settings_ai_providers_filter_chat": "Chat",
 	"settings_ai_providers_filter_reasoning": "Reasoning",
 	"settings_ai_providers_filter_multimodal": "Multimodal",

@@ -41,8 +41,8 @@ export function modelTypeLabel(type: AiProviderModelType): string {
 
 export function modelCapTags(model: AiProviderModel): string[] {
 	const tags: string[] = [];
-	if (model.supportsTools) tags.push(m.settings_ai_providers_cap_tools());
-	if (model.supportsReasoning) tags.push(m.settings_ai_providers_cap_reasoning());
+	if (model.supportsTools) tags.push(m.settings_provider_cap_tools_short());
+	if (model.supportsReasoning) tags.push(m.settings_provider_cap_thinking_short());
 	if (model.supportsImage) tags.push(m.settings_provider_cap_vision());
 	if (model.supportsImageGeneration || model.supportsVideoGeneration) {
 		tags.push(m.settings_provider_cap_gen());

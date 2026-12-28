@@ -196,3 +196,11 @@ export function isStoredKeyEndpointChanged(
 	);
 	return draft.kind !== profile.kind || draftNormalizedUrl !== savedNormalizedUrl;
 }
+
+export function formatCheckedAgo(checkedAtMs: number, nowMs: number = Date.now()): string {
+	const minutes = Math.max(0, Math.floor((nowMs - checkedAtMs) / 60_000));
+	if (minutes < 1) return m.settings_provider_checked_just_now();
+	return minutes === 1
+		? m.settings_provider_checked_minutes_one({ count: "1" })
+		: m.settings_provider_checked_minutes_other({ count: String(minutes) });
+}
