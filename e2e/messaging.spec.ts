@@ -56,7 +56,7 @@ test.describe("WebUI messaging", () => {
 		await page.getByRole("menuitem", { name: "Archive" }).click();
 
 		await expect(page.getByText(`Archived “${secondTitle}”`)).toBeVisible();
-		await page.getByRole("button", { name: "Undo" }).click();
+		await page.getByRole("button", { name: "Undo", exact: true }).click();
 		await expect(
 			page.getByRole("tree", { name: "Chats" }).getByText(secondTitle, { exact: true }),
 		).toBeVisible();
