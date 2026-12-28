@@ -11,10 +11,9 @@ import {
 	SelectTrigger,
 	SelectValue,
 	Input,
-	PluginPage,
 	PluginSection,
 	PreferenceRow,
-	cn,
+	Textarea,
 	usePluginConfig,
 	usePluginI18n,
 	usePluginRpc,
@@ -37,7 +36,6 @@ import {
 	type SemanticMode,
 	type SemanticModelRow,
 	type SemanticModelsResponse,
-	textareaClass,
 } from "./ui-types.ts";
 
 export function StickerSettingsPanel() {
@@ -231,7 +229,8 @@ export function StickerSettingsPanel() {
 	};
 
 	return (
-		<PluginPage description={t.t("settings_description")} title={t.t("panel_settings")}>
+		<div className="flex flex-col gap-6 px-4 py-5 sm:px-6">
+			<p className="text-sm text-muted-foreground">{t.t("settings_description")}</p>
 			<PluginSection
 				description={t.t("telegram_credentials_hint")}
 				title={t.t("telegram_credentials")}
@@ -359,14 +358,14 @@ export function StickerSettingsPanel() {
 						/>
 					</PreferenceRow>
 					<Field label={t.t("prompt_text")}>
-						<textarea
+						<Textarea
 							aria-label={t.t("prompt_text")}
-							className={cn("min-h-24", textareaClass)}
+							rows={4}
 							disabled={!promptEnabled}
 							maxLength={STICKER_DECISION_PROMPT_MAX_CHARS}
 							placeholder={DEFAULT_STICKER_DECISION_PROMPT}
 							value={promptText}
-							onChange={(e) => setPromptText(e.target.value)}
+							onValueChange={setPromptText}
 						/>
 					</Field>
 					<div className="flex flex-wrap gap-2">
@@ -381,6 +380,6 @@ export function StickerSettingsPanel() {
 					</div>
 				</div>
 			</PluginSection>
-		</PluginPage>
+		</div>
 	);
 }

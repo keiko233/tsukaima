@@ -2,11 +2,18 @@
 
 import {
 	Button,
+	Chip,
+	ConfirmDialog,
 	EmptyState,
+	ErrorState,
+	IconButton,
 	Input,
-	PluginPage,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuTrigger,
 	Spinner,
-	StatGrid,
 	cn,
 	usePluginI18n,
 	usePluginNavigation,
@@ -14,13 +21,20 @@ import {
 	usePluginToast,
 } from "@tsukaima/sdk/ui";
 import { pickBy } from "es-toolkit";
-import { Pencil, RefreshCw, Search, Upload } from "lucide-react";
+import { MoreHorizontal, Pencil, Search, Trash2, Upload } from "lucide-react";
 import pLimit from "p-limit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PackHeaderEditor, StickerInspector, StickerMediaPreview } from "./ui-inspector.tsx";
-import { type ItemRow, type PackRow, type PreviewRow, rpcName, type StatsRow } from "./ui-types.ts";
+import { StickerInspector, StickerMediaPreview } from "./ui-inspector.tsx";
+import { PackEditDialog } from "./ui-pack-dialog.tsx";
+import {
+	emitStickerDataChanged,
+	type ItemRow,
+	type PackRow,
+	type PreviewRow,
+	rpcName,
+} from "./ui-types.ts";
 
-type StatusFilter = "all" | "disabled" | "enabled";
+const MAX_GRID_TILES = 120;
 
 export function StickerLibraryPanel() {
 	const t = usePluginI18n();
@@ -30,35 +44,37 @@ export function StickerLibraryPanel() {
 
 	const [packs, setPacks] = useState<readonly PackRow[]>([]);
 	const [items, setItems] = useState<readonly ItemRow[]>([]);
-	const [stats, setStats] = useState<StatsRow | null>(null);
 	const [previews, setPreviews] = useState<Record<string, string>>({});
 	const [previewErrors, setPreviewErrors] = useState<Record<string, boolean>>({});
 	const [loading, setLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const [searchQuery, setSearchQuery] = useState("");
-	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+	const [disabledOnly, setDisabledOnly] = useState(false);
 	const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-	const [editingPack, setEditingPack] = useState(false);
+	const [editPackOpen, setEditPackOpen] = useState(false);
+	const [deletePackOpen, setDeletePackOpen] = useState(false);
 	const previewLoadingRef = useRef(new Set<string>());
 
 	const refresh = useCallback(async () => {
 		setLoading(true);
+		setLoadError(null);
 		try {
-			const [packResult, itemResult, statsResult] = await Promise.all([
+			const [packResult, itemResult] = await Promise.all([
 				rpc.call<{ packs: readonly PackRow[] }>(rpcName("packs.list")),
 				rpc.call<{ items: readonly ItemRow[] }>(rpcName("items.list")),
-				rpc.call<StatsRow>(rpcName("stats")),
 			]);
 			const nextPacks = packResult.packs ?? [];
 			const nextItems = itemResult.items ?? [];
 			setPacks(nextPacks);
 			setItems(nextItems);
-			setStats(statsResult);
 			setPreviews((current) => {
 				const ids = new Set(nextItems.map((item) => item.id));
 				return pickBy(current, (_value, id) => ids.has(id)) as Record<string, string>;
 			});
 		} catch (error) {
-			toast.error(t.t("load_failed"), String(error));
+			const msg = error instanceof Error ? error.message : String(error);
+			setLoadError(msg);
+			toast.error(t.t("load_failed"), msg);
 		} finally {
 			setLoading(false);
 		}
@@ -76,30 +92,21 @@ export function StickerLibraryPanel() {
 		[packs, selectedPackId],
 	);
 
-	useEffect(() => {
-		setEditingPack(false);
-	}, [selectedPackId, isUncategorizedView]);
-
 	const packIds = useMemo(() => new Set(packs.map((pack) => pack.id)), [packs]);
 
 	const visibleItems = useMemo(() => {
 		const normalizedQuery = searchQuery.trim().toLowerCase();
 		return items.filter((item) => {
-			if (selectedPackId !== null && item.packId !== selectedPackId) {
-				return false;
-			}
+			if (selectedPackId !== null && item.packId !== selectedPackId) return false;
 			if (isUncategorizedView) {
 				const isOrphan = !packIds.has(item.packId);
 				const isUntagged =
 					item.emotions.length === 0 &&
 					item.keywords.length === 0 &&
 					(item.semantic?.labels.length ?? 0) === 0;
-				if (!isOrphan && !isUntagged) {
-					return false;
-				}
+				if (!isOrphan && !isUntagged) return false;
 			}
-			if (statusFilter === "enabled" && !item.enabled) return false;
-			if (statusFilter === "disabled" && item.enabled) return false;
+			if (disabledOnly && item.enabled) return false;
 			if (normalizedQuery.length > 0) {
 				const haystack = [
 					item.name,
@@ -110,13 +117,13 @@ export function StickerLibraryPanel() {
 				]
 					.join(" ")
 					.toLowerCase();
-				if (!haystack.includes(normalizedQuery)) {
-					return false;
-				}
+				if (!haystack.includes(normalizedQuery)) return false;
 			}
 			return true;
 		});
-	}, [items, isUncategorizedView, packIds, searchQuery, selectedPackId, statusFilter]);
+	}, [disabledOnly, isUncategorizedView, items, packIds, searchQuery, selectedPackId]);
+
+	const displayItems = useMemo(() => visibleItems.slice(0, MAX_GRID_TILES), [visibleItems]);
 
 	const loadPreviews = useCallback(
 		async (batch: readonly ItemRow[]) => {
@@ -157,10 +164,10 @@ export function StickerLibraryPanel() {
 	);
 
 	useEffect(() => {
-		if (visibleItems.length > 0) {
-			void loadPreviews(visibleItems.slice(0, 60));
+		if (displayItems.length > 0) {
+			void loadPreviews(displayItems.slice(0, 60));
 		}
-	}, [visibleItems, loadPreviews]);
+	}, [displayItems, loadPreviews]);
 
 	const selectedItem = useMemo(
 		() => visibleItems.find((item) => item.id === selectedItemId) ?? null,
@@ -176,154 +183,214 @@ export function StickerLibraryPanel() {
 		navigation.setSubView(subView);
 	};
 
-	const pageTitle = activePack
-		? activePack.name
-		: isUncategorizedView
-			? t.t("uncategorized_section")
-			: t.t("title");
+	const deletePack = async (): Promise<void> => {
+		if (!activePack) return;
+		try {
+			await rpc.call(rpcName("packs.delete"), { confirm: true, packId: activePack.id });
+			toast.success(t.t("delete_success"));
+			emitStickerDataChanged();
+			navigateTo("library", "");
+			await refresh();
+		} catch (error) {
+			toast.error(t.t("delete_failed"), String(error));
+			throw error;
+		}
+	};
 
-	const pageDescription = activePack
-		? t.t("pack_items", { count: String(visibleItems.length) })
-		: isUncategorizedView
-			? t.t("uncategorized_hint")
-			: t.t("description");
+	if (loadError !== null && items.length === 0) {
+		return (
+			<div className="p-6">
+				<ErrorState
+					variant="block"
+					title={t.t("load_failed")}
+					description={loadError}
+					labels={{ retry: t.t("retry") }}
+					onRetry={() => void refresh()}
+				/>
+			</div>
+		);
+	}
 
 	return (
-		<PluginPage
-			actions={
-				<div className="flex flex-wrap items-center gap-2">
-					{activePack !== null ? (
-						<Button leadingIcon={<Pencil />} size="sm" variant={editingPack ? "primary" : "secondary"} onClick={() => setEditingPack((current) => !current)}>
-							{editingPack ? t.t("pack_edit_done") : t.t("pack_edit_button")}
-						</Button>
-					) : null}
-					<Button leadingIcon={<Upload />} size="sm" variant="secondary" onClick={() => navigateTo("import")}>
-						{t.t("go_to_import")}
-					</Button>
-					<Button disabled={loading} leadingIcon={<RefreshCw />} loading={loading} size="sm" variant="ghost" onClick={() => void refresh()}>
-						{t.t("refresh")}
-					</Button>
-				</div>
-			}
-			description={pageDescription}
-			title={pageTitle}
-		>
-			{loading && stats === null ? (
-				<div className="flex items-center border-t border-border py-3">
-					<Spinner size={14} showLabel label={t.t("loading_library")} />
-				</div>
-			) : null}
+		<div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-6">
+					<Chip
+						selected={selectedPackId === null && !isUncategorizedView}
+						count={items.length}
+						onSelectedChange={() => navigateTo("library", "")}
+					>
+						{t.t("filter_all")}
+					</Chip>
 
-			{activePack === null && !isUncategorizedView && stats !== null ? (
-				<StatGrid
-					items={[
-						{ label: t.t("stats_packs"), value: stats.packs },
-						{ label: t.t("stats_items"), value: stats.items },
-						{ label: t.t("stats_pending"), value: stats.pending },
-						{ label: t.t("stats_usage"), value: stats.usage },
-					]}
-				/>
-			) : null}
-
-			{activePack !== null && editingPack ? (
-				<PackHeaderEditor
-					pack={activePack}
-					onChanged={refresh}
-					onDeleted={() => navigateTo("library", "")}
-				/>
-			) : null}
-
-			<div className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-2.5">
-				<div className="relative min-w-52 flex-1">
-					<Search className="pointer-events-none absolute top-1/2 left-0 size-3.5 -translate-y-1/2 text-muted-foreground" />
-					<Input aria-label={t.t("search_placeholder")} className="pl-5" placeholder={t.t("search_placeholder")} value={searchQuery} onValueChange={setSearchQuery} />
-				</div>
-				<div className="flex items-center gap-1">
-					{(["all", "enabled", "disabled"] as const).map((status) => (
-						<button
-							key={status}
-							type="button"
-							className={cn(
-								"px-2.5 py-1 text-xs font-medium transition-colors",
-								statusFilter === status
-									? "bg-ink text-background"
-									: "text-muted-foreground hover:bg-hover hover:text-ink",
-							)}
-							onClick={() => setStatusFilter(status)}
-						>
-							{t.t(`filter_${status}`)}
-						</button>
-					))}
-				</div>
-			</div>
-
-			{visibleItems.length === 0 ? (
-				<EmptyState
-					description={
-						activePack !== null
-							? t.t("pack_items_empty")
-							: isUncategorizedView
-								? t.t("uncategorized_empty")
-								: t.t("packs_empty")
-					}
-					title={t.t("items_empty")}
-				/>
-			) : (
-				<div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-					<div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6">
-						{visibleItems.map((item) => {
-							const isSelected = selectedItem?.id === item.id;
-							return (
-								<button
-									key={item.id}
-									type="button"
-									className={cn(
-										"group relative flex aspect-square flex-col items-center justify-center overflow-hidden border p-2 transition-colors",
-										isSelected
-											? "border-ink bg-sunk ring-1 ring-ink"
-											: "border-border bg-sunk hover:border-line2 hover:bg-hover",
-										!item.enabled && "opacity-55",
-									)}
-									title={item.name}
-									onClick={() =>
-										setSelectedItemId((current) => (current === item.id ? null : item.id))
-									}
+					{packs.map((pack) => {
+						const isActive = selectedPackId === pack.id;
+						return (
+							<div key={pack.id} className="inline-flex items-center gap-0.5">
+								<Chip
+									selected={isActive}
+									count={pack.itemCount}
+									onSelectedChange={() => navigateTo("library", `pack:${pack.id}`)}
 								>
-									<div className="flex h-full w-full items-center justify-center">
-										<StickerMediaPreview
-											dataBase64={previews[item.id]}
-											failed={previewErrors[item.id] === true}
-											item={item}
-											size="sm"
+									{pack.name}
+								</Chip>
+								{isActive ? (
+									<Menu>
+										<MenuTrigger
+											render={
+												<IconButton
+													size="sm"
+													label={t.t("pack_menu_label")}
+													icon={<MoreHorizontal aria-hidden="true" />}
+												/>
+											}
 										/>
-									</div>
-									{!item.enabled ? (
-										<span className="absolute top-1 right-1 bg-background px-1 py-0.5 text-xs font-medium text-muted-foreground">
-											{t.t("item_disabled_short")}
-										</span>
-									) : null}
-									<span className="sr-only">{item.name}</span>
-								</button>
-							);
-						})}
-					</div>
+										<MenuContent>
+											<MenuItem
+												icon={<Pencil aria-hidden="true" />}
+												onSelect={() => setEditPackOpen(true)}
+											>
+												{t.t("pack_edit_button")}
+											</MenuItem>
+											<MenuSeparator />
+											<MenuItem
+												destructive
+												icon={<Trash2 aria-hidden="true" />}
+												onSelect={() => setDeletePackOpen(true)}
+											>
+												{t.t("delete_pack")}
+											</MenuItem>
+										</MenuContent>
+									</Menu>
+								) : null}
+							</div>
+						);
+					})}
 
-					{selectedItem !== null ? (
-						<StickerInspector
-							item={selectedItem}
-							packs={packs}
-							preview={previews[selectedItem.id]}
-							previewFailed={previewErrors[selectedItem.id] === true}
-							onChanged={refresh}
-							onClose={() => setSelectedItemId(null)}
+					<Chip
+						selected={isUncategorizedView}
+						onSelectedChange={() => navigateTo("library", "uncategorized")}
+					>
+						{t.t("sidebar_uncategorized")}
+					</Chip>
+
+					<Chip
+						selected={disabledOnly}
+						onSelectedChange={(next) => setDisabledOnly(next)}
+					>
+						{t.t("filter_disabled_only")}
+					</Chip>
+
+					<Input
+						type="search"
+						size="sm"
+						aria-label={t.t("sticker_search_short")}
+						placeholder={t.t("sticker_search_short")}
+						leadingIcon={<Search aria-hidden="true" />}
+						value={searchQuery}
+						onValueChange={setSearchQuery}
+						className="ms-auto w-56 max-w-full"
+					/>
+				</div>
+
+				<div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+					{loading && items.length === 0 ? (
+						<div className="flex items-center justify-center py-12">
+							<Spinner size={16} showLabel label={t.t("loading_library")} />
+						</div>
+					) : displayItems.length === 0 ? (
+						<EmptyState
+							title={t.t("items_empty")}
+							description={
+								activePack !== null
+									? t.t("pack_items_empty")
+									: isUncategorizedView
+										? t.t("uncategorized_empty")
+										: t.t("packs_empty")
+							}
+							action={
+								<Button
+									variant="primary"
+									leadingIcon={<Upload aria-hidden="true" />}
+									onClick={() => navigateTo("import")}
+								>
+									{t.t("tab_import")}
+								</Button>
+							}
 						/>
 					) : (
-						<div className="hidden border border-dashed border-border p-6 text-center text-xs text-muted-foreground lg:block">
-							{t.t("inspector_empty")}
+						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+							{displayItems.map((item) => {
+								const isSelected = selectedItem?.id === item.id;
+								return (
+									<Button
+										key={item.id}
+										variant="secondary"
+										aria-pressed={isSelected}
+										onClick={() =>
+											setSelectedItemId((current) => (current === item.id ? null : item.id))
+										}
+										className={cn(
+											"h-auto flex-col items-stretch justify-start gap-2 rounded-lg p-2 text-left font-normal",
+											isSelected && "border-accent-line bg-accent-soft",
+											!item.enabled && "opacity-60",
+										)}
+									>
+										<div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-md bg-sunk p-2">
+											<StickerMediaPreview
+												dataBase64={previews[item.id]}
+												failed={previewErrors[item.id] === true}
+												item={item}
+												size="sm"
+											/>
+										</div>
+										<div className="flex min-w-0 items-center justify-between gap-2 text-xs">
+											<span className="truncate font-medium text-ink">{item.name}</span>
+											<span className="shrink-0 text-muted-foreground tabular-nums">
+												{item.enabled
+													? t.t("tile_uses", { count: String(item.useCount) })
+													: t.t("item_disabled_short")}
+											</span>
+										</div>
+									</Button>
+								);
+							})}
 						</div>
 					)}
 				</div>
-			)}
-		</PluginPage>
+			</div>
+
+			{selectedItem !== null ? (
+				<StickerInspector
+					item={selectedItem}
+					packs={packs}
+					preview={previews[selectedItem.id]}
+					previewFailed={previewErrors[selectedItem.id] === true}
+					onChanged={refresh}
+					onClose={() => setSelectedItemId(null)}
+				/>
+			) : null}
+
+			{activePack !== null ? (
+				<>
+					<PackEditDialog
+						open={editPackOpen}
+						onOpenChange={setEditPackOpen}
+						pack={activePack}
+						onChanged={refresh}
+						onDeleted={() => navigateTo("library", "")}
+					/>
+					<ConfirmDialog
+						open={deletePackOpen}
+						onOpenChange={setDeletePackOpen}
+						title={t.t("pack_delete_title", { name: activePack.name })}
+						description={t.t("pack_delete_body", { count: String(activePack.itemCount) })}
+						confirmLabel={t.t("delete_pack")}
+						confirmIcon={<Trash2 aria-hidden="true" />}
+						onConfirm={deletePack}
+					/>
+				</>
+			) : null}
+		</div>
 	);
 }

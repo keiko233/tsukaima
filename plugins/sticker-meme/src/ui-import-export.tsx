@@ -1,8 +1,7 @@
 "use client";
 
 import {
-	PluginPage,
-	cn,
+	SegmentedControl,
 	usePluginConfig,
 	usePluginI18n,
 	usePluginNavigation,
@@ -105,23 +104,22 @@ export function StickerImportPanel() {
 	};
 
 	return (
-		<PluginPage description={t.t("import_description")} title={t.t("panel_import")}>
-			<div className="flex flex-wrap gap-1 border-b border-border pb-2">
-				{(["telegram", "url", "qq", "local"] as const).map((tab) => (
-					<button
-						key={tab}
-						type="button"
-						className={cn(
-							"px-3 py-1.5 text-xs font-medium transition-colors",
-							activeTab === tab
-								? "bg-ink text-background"
-								: "text-muted-foreground hover:bg-hover hover:text-ink",
-						)}
-						onClick={() => setActiveTab(tab)}
-					>
-						{t.t(`import_tab_${tab}`)}
-					</button>
-				))}
+		<div className="flex flex-col gap-5 px-4 py-5 sm:px-6">
+			<div className="flex flex-col gap-2">
+				<p className="text-sm text-muted-foreground">{t.t("import_description")}</p>
+				<div>
+					<SegmentedControl<ImportTab>
+						value={activeTab}
+						onValueChange={setActiveTab}
+						aria-label={t.t("panel_import")}
+						options={[
+							{ value: "telegram", label: t.t("import_tab_telegram") },
+							{ value: "url", label: t.t("import_tab_url") },
+							{ value: "qq", label: t.t("import_tab_qq") },
+							{ value: "local", label: t.t("import_tab_local") },
+						]}
+					/>
+				</div>
 			</div>
 
 			{activeTab === "telegram" ? (
@@ -153,6 +151,6 @@ export function StickerImportPanel() {
 					onImported={loadMeta}
 				/>
 			) : null}
-		</PluginPage>
+		</div>
 	);
 }
