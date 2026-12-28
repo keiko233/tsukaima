@@ -2,13 +2,14 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUp } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { GoalControlMode } from "@tsukaima/contracts";
 import { Button, Input, SegmentedControl, useUnsavedChanges } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { clearSentGoalText } from "./goal-steer-helpers";
 
 /** Composer for a running goal. Goals take steering through goals.send, not the chat send path. */
 export function GoalSteerBar({ goalId }: { readonly goalId: string }) {
@@ -17,13 +18,15 @@ export function GoalSteerBar({ goalId }: { readonly goalId: string }) {
 	const { disconnected } = useConnection();
 	const [text, setText] = useState("");
 	const [mode, setMode] = useState<GoalControlMode>("steer");
+	const sendingRef = useRef(false);
 
 	const send = useMutation(
 		orpc.admin.goals.send.mutationOptions({
 			onError: (error) =>
 				toast.error(m.goals_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				setText("");
+			onSuccess: async (_result, variables) => {
+				// T3: Clear only what was sent; keep anything typed while sending.
+				setText((current) => clearSentGoalText(current, variables.message));
 				await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
 			},
 		}),
@@ -31,12 +34,15 @@ export function GoalSteerBar({ goalId }: { readonly goalId: string }) {
 
 	const submit = async (): Promise<boolean> => {
 		const trimmed = text.trim();
-		if (disconnected || send.isPending || trimmed.length === 0) return false;
+		if (disconnected || send.isPending || sendingRef.current || trimmed.length === 0) return false;
+		sendingRef.current = true;
 		try {
 			await send.mutateAsync({ goalId, message: trimmed, mode });
 			return true;
 		} catch {
 			return false;
+		} finally {
+			sendingRef.current = false;
 		}
 	};
 

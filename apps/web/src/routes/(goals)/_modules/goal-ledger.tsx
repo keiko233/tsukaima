@@ -12,7 +12,6 @@ import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
-import { GoalFastPathModelHeader } from "./goal-timeline";
 
 function eventToStatus(event: GoalEvent): StatusKey {
 	if (event.eventType === "step") {
@@ -103,11 +102,6 @@ export function GoalLedgerView({
 		}),
 		refetchInterval: isActive ? 3_000 : false,
 	});
-	const routingQuery = useQuery({
-		...orpc.admin.modelRouting.get.queryOptions(),
-		enabled: goal.adapterKind === "device",
-		staleTime: 30_000,
-	});
 
 	if (eventsQuery.isPending) {
 		return (
@@ -135,9 +129,6 @@ export function GoalLedgerView({
 
 	return (
 		<div className="space-y-4">
-			{goal.adapterKind === "device" ? (
-				<GoalFastPathModelHeader events={rows} routing={routingQuery.data} />
-			) : null}
 			{steps.length === 0 ? (
 				<p className="text-sm text-muted-foreground">{m.goals_events_empty()}</p>
 			) : (
