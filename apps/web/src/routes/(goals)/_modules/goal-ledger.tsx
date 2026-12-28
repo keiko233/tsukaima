@@ -49,6 +49,8 @@ function eventToStatus(event: GoalEvent): StatusKey {
 		case "created":
 		case "step":
 			return "queue";
+		default:
+			return "queue";
 	}
 }
 
