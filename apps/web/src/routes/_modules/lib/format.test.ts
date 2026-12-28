@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatDateTime, formatTimestamp, joinList } from "./format";
+import { formatDateTime, formatTimestamp, joinList, previewText } from "./format";
 
 describe("formatTimestamp (CP-04)", () => {
 	const now = new Date("2026-12-28T15:30:00");
@@ -56,5 +56,15 @@ describe("joinList", () => {
 			"Daily 08:00",
 		);
 		expect(joinList([], { locale: "en" })).toBe("");
+	});
+});
+
+describe("previewText", () => {
+	test("strips markdown tables and formatting for list previews", () => {
+		expect(previewText("**Bold** | Col A | Col B |\n| --- | --- |\n| 1 | 2 |", "fallback")).toBe(
+			"Bold Col A Col B 1 2",
+		);
+		expect(previewText("   ", "Empty")).toBe("Empty");
+		expect(previewText("---", "Empty")).toBe("Empty");
 	});
 });
