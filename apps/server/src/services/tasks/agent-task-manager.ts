@@ -5,6 +5,7 @@ import type {
 	AgentTaskListOutput,
 	AgentTaskOutputPage,
 	AgentTaskRecord,
+	AgentTaskStatus,
 	AgentTaskSummary,
 } from "@tsukaima/contracts";
 import {
@@ -129,7 +130,7 @@ export class AgentTaskManager implements PluginToolTaskExecutorPort {
 			reconcilers: this.#reconcilers,
 			replayLaunchers: this.#replayLaunchers,
 			store: this.#store,
-			trackSummary: (row) => this.#trackSummary(row),
+			trackSummary: (row, previousStatus) => this.#trackSummary(row, previousStatus),
 			tryAcquireComputeSlot: () => {
 				if (this.#computeSlotsUsed >= this.#maxActiveGlobal) return false;
 				this.#computeSlotsUsed += 1;
@@ -171,6 +172,10 @@ export class AgentTaskManager implements PluginToolTaskExecutorPort {
 
 	registerReplayLauncher(driver: AgentTaskDriver, launcher: TaskReplayLauncher): void {
 		this.#replayLaunchers.set(driver, launcher);
+	}
+
+	hasLiveInputWaiter(taskId: string): boolean {
+		return this.#active.get(taskId)?.inputWaiter !== undefined;
 	}
 
 	listActiveTaskSummaries(): readonly AgentTaskSummary[] {
@@ -518,15 +523,16 @@ export class AgentTaskManager implements PluginToolTaskExecutorPort {
 		runtime.releaseToolSemaphore?.();
 	}
 
-	#trackSummary(row: AgentTaskRow): void {
+	#trackSummary(row: AgentTaskRow, previousStatus?: AgentTaskStatus): void {
 		const summary = toTaskSummary(row);
+		const priorStatus = previousStatus ?? this.#activeSummaries.get(row.id)?.status;
 		if (isActiveTaskStatus(row.status) || row.status === "uncertain") {
 			this.#activeSummaries.set(row.id, summary);
 		} else {
 			this.#activeSummaries.delete(row.id);
 		}
 		try {
-			this.#onTaskUpdated?.(summary);
+			this.#onTaskUpdated?.(summary, priorStatus);
 		} catch (error) {
 			this.#logger.debug("task update listener failed", {
 				error: error instanceof Error ? error.message : String(error),

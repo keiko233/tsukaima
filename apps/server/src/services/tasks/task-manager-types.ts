@@ -3,6 +3,7 @@ import type {
 	AgentTaskInputRequest,
 	AgentTaskRecord,
 	AgentTaskSideEffect,
+	AgentTaskStatus,
 	AgentTaskSummary,
 	AgentTaskSurface,
 	AgentTaskWakeupPolicy,
@@ -111,7 +112,9 @@ export interface AgentTaskManagerOptions {
 	readonly onSessionHasActiveTasks?:
 		| ((durableConversationId: string) => Promise<void> | void)
 		| undefined;
-	readonly onTaskUpdated?: ((summary: AgentTaskSummary) => void) | undefined;
+	readonly onTaskUpdated?:
+		| ((summary: AgentTaskSummary, previousStatus?: AgentTaskStatus) => void)
+		| undefined;
 	readonly resolveAuthChain?: ((durableConversationId: string) => Promise<AuthChain>) | undefined;
 	readonly resolveOriginRunId?: ((durableConversationId: string) => string | undefined) | undefined;
 	readonly store: AgentTaskStore;

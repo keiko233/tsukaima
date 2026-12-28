@@ -132,9 +132,15 @@ export const liveAgentTaskUpdatedEventSchema = liveEventTimestampSchema.extend({
 });
 export type LiveAgentTaskUpdatedEvent = z.infer<typeof liveAgentTaskUpdatedEventSchema>;
 
+export const liveInboxChangedEventSchema = liveEventTimestampSchema.extend({
+	type: z.literal("inbox.changed"),
+});
+export type LiveInboxChangedEvent = z.infer<typeof liveInboxChangedEventSchema>;
+
 export const liveEventSchema = z.discriminatedUnion("type", [
 	liveAgentTaskUpdatedEventSchema,
 	liveGoalUpdatedEventSchema,
+	liveInboxChangedEventSchema,
 	liveSnapshotEventSchema,
 	liveHeartbeatEventSchema,
 	liveMessageReceivedEventSchema,

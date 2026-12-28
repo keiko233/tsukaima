@@ -23,19 +23,19 @@ import {
 
 export async function expireDueMemories(ctx: MemoryRuntimeContext): Promise<number> {
 	const now = nowIso(ctx.now());
-	const rows = await ctx
-		.db()
-		.update(memories)
-		.set({ status: "expired", updatedAt: now })
-		.where(
-			and(
-				inArray(memories.status, ["active", "pending"]),
-				lte(memories.expiresAt, now),
-				isNull(memories.revokedAt),
-			),
-		)
-		.returning();
+	const due = (status: "active" | "pending") =>
+		and(eq(memories.status, status), lte(memories.expiresAt, now), isNull(memories.revokedAt));
+	const expire = (status: "active" | "pending") =>
+		ctx
+			.db()
+			.update(memories)
+			.set({ status: "expired", updatedAt: now })
+			.where(due(status))
+			.returning();
+	const pendingRows = await expire("pending");
+	const rows = [...pendingRows, ...(await expire("active"))];
 	for (const row of rows) await ctx.onMemoryMutated?.(row);
+	if (pendingRows.length > 0) ctx.onPendingChanged?.();
 	if (rows.length > 0) {
 		await recordAudit(
 			ctx,
@@ -107,6 +107,7 @@ export async function expireStalePendingAndTodos(
 		if (updated !== undefined) await ctx.onMemoryMutated?.(updated);
 	}
 	const pendingCount = rows.filter((row) => row.status === "pending").length;
+	if (pendingCount > 0) ctx.onPendingChanged?.();
 	await recordAudit(
 		ctx,
 		"memory.expire_stale",
@@ -271,6 +272,7 @@ export async function revokeForHygiene(
 		.returning();
 	if (row === undefined) throw new Error("Memory revoke did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (existing.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, "memory.revoke", row, "ok", "hygiene_run");
 	return row;
 }
@@ -338,6 +340,7 @@ export async function supersedeForHygiene(
 		.returning();
 	if (row === undefined) throw new Error("Memory supersede did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (existing.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, "memory.supersede", row, "ok", "hygiene_run");
 	return row;
 }
@@ -414,6 +417,7 @@ export async function mergeForHygiene(
 	});
 	await ctx.onMemoryMutated?.(updatedTarget);
 	for (const revokedRow of updatedRedundant) await ctx.onMemoryMutated?.(revokedRow);
+	if (rows.some((redundant) => redundant.status === "pending")) ctx.onPendingChanged?.();
 	for (const redundant of rows) {
 		await recordAudit(ctx, "memory.supersede", redundant, "ok", "hygiene_run");
 		await recordAudit(ctx, "memory.merge", redundant, "ok", "hygiene_run");

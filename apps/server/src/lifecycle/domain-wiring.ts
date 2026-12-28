@@ -31,6 +31,8 @@ import type { GitHubService } from "../services/github-service.ts";
 import type { GoalService } from "../services/goals/goal-service.ts";
 import { HarnessHistoryRetentionService } from "../services/harness-history-retention.ts";
 import { HookBus } from "../services/hook-bus.ts";
+import type { InboxService } from "../services/inbox/inbox-service.ts";
+import { createInboxWiring } from "./inbox-wiring.ts";
 import { MediaLibraryService } from "../services/media-library-service.ts";
 import { MediaRetentionService } from "../services/media-retention.ts";
 import type { MediaService } from "../services/media-service.ts";
@@ -106,6 +108,8 @@ export interface LifecycleDomainGraph {
 	readonly goals: GoalService;
 	readonly harnessHistoryRetention: HarnessHistoryRetentionService;
 	readonly hooks: HookBus;
+	readonly inbox: InboxService;
+	readonly inboxDispose: () => void;
 	readonly logger: Logger;
 	readonly logs: LogBuffer;
 	readonly media: MediaService;
@@ -189,10 +193,12 @@ export function createLifecycleDomainGraph(
 		modelRoleResolver?: ModelRoleResolver;
 		modelRuntime?: LifecycleModelRuntime;
 		goalCoordinator?: LifecycleGoalCoordinator;
+		goals?: GoalService;
 		pluginHost?: PluginHost;
 		pluginSettings?: PluginSettingsStore;
 		promptHooks?: PromptHookService;
 		prompts?: PromptService;
+		realtime?: RealtimeRuntimePort;
 		replyDispatcher?: ReplyDispatcher;
 		requestService?: RequestService;
 		schedules?: ScheduleService;
@@ -325,6 +331,17 @@ export function createLifecycleDomainGraph(
 	const executionLock = new ConversationExecutionLock();
 	const hooks = new HookBus(logger);
 	refs.hooks = hooks;
+	const inboxWiring = createInboxWiring({
+		channels: () => refs.channels!,
+		database: host.domainDatabase,
+		goals: () => refs.goals!,
+		hooks,
+		logger: runtimeLog,
+		realtime: () => refs.realtime,
+		taskManager: () => refs.taskRuntime!.manager,
+		taskStore: () => refs.taskRuntime!.store,
+		upgrades: () => refs.upgrades!,
+	});
 	const sessionBaselines = new SessionBaselineStore(host.domainDatabase, runtimeLog);
 	const prompts = new PromptService(host.domainDatabase, host.audit);
 	refs.prompts = prompts;
@@ -370,7 +387,9 @@ export function createLifecycleDomainGraph(
 		host,
 		modelRoleResolver,
 		modelRuntime,
+		onMemoryPendingChanged: inboxWiring.notifyChanged,
 		onNotebookPatched: (event) => refs.goalCoordinator?.noteNotebookPatched(event),
+		onRequestPendingChanged: inboxWiring.notifyChanged,
 		options,
 		pluginHost: () => refs.pluginHost!,
 		promptHooks,
@@ -434,6 +453,7 @@ export function createLifecycleDomainGraph(
 		modelRoleResolver,
 		modelRuntime,
 		modelUsageLedger,
+		onInboxChanged: inboxWiring.notifyChanged,
 		options,
 		outbound,
 		pluginDatabases,
@@ -478,6 +498,7 @@ export function createLifecycleDomainGraph(
 	refs.schedules = schedules;
 	refs.taskRuntime = taskRuntime;
 	refs.upgrades = upgrades;
+	refs.goals = goals;
 	refs.goalCoordinator = goalCoordinator;
 	refs.pluginHost = pluginHost;
 	refs.aiProviders = aiProviders;
@@ -491,8 +512,10 @@ export function createLifecycleDomainGraph(
 		leaseManager: realtimeLeaseManager,
 		ledger: modelUsageLedger,
 		memory: () => memory,
+		onPendingApprovalChanged: inboxWiring.notifyChanged,
 		runtimeLog,
 	});
+	refs.realtime = realtime;
 
 	return {
 		aiProviders,
@@ -522,6 +545,8 @@ export function createLifecycleDomainGraph(
 		goals,
 		harnessHistoryRetention,
 		hooks,
+		inbox: inboxWiring.inbox,
+		inboxDispose: inboxWiring.dispose,
 		logger,
 		logs,
 		media,
@@ -569,125 +594,4 @@ export function createLifecycleDomainGraph(
 	};
 }
 
-export class LifecycleServiceContainer {
-	readonly config: TsukaimaConfig;
-	readonly startedAtMs = Date.now();
-	readonly backupDrills: BackupDrillScheduler;
-	readonly cache: KeyvCache;
-	readonly channels: ChannelRegistry;
-	readonly contextProvider: DrizzleContextProvider;
-	readonly conversationPacing: ConversationPacingTracker;
-	readonly conversationPolicy: ConversationPolicyService;
-	readonly conversationRouter: ConversationRouter;
-	readonly conversationRuns: ConversationRunService;
-	readonly hooks: HookBus;
-	readonly aiProviders: AiProviderRegistry;
-	readonly pluginHost: PluginHost;
-	readonly pluginMigrations: MigrationRegistry;
-	readonly pluginDatabases: PluginDatabaseStore;
-	readonly pluginSettings: PluginSettingsStore;
-	readonly pluginStatuses: PluginStatusStore;
-	readonly pluginStorage: PluginStorageStore;
-	readonly pluginTasks: PluginTaskService;
-	readonly pluginConversations: PluginConversationService;
-	readonly executionLock: ConversationExecutionLock;
-	readonly memory: MemoryService;
-	readonly chatHistory: ChatHistoryService;
-	readonly socialProfiles: SocialProfileService;
-	readonly media: MediaService;
-	readonly mediaLibrary: MediaLibraryService;
-	readonly mediaRetention: MediaRetentionService;
-	readonly promptHooks: PromptHookService;
-	readonly prompts: PromptService;
-	readonly realtime: RealtimeRuntimePort | undefined;
-	readonly replyExpectations: ReplyExpectationStore;
-	readonly followUpIntents: FollowUpIntentStore;
-	readonly github: GitHubService;
-	readonly githubAuth: GitHubCliService;
-	readonly goals: GoalService;
-	readonly harnessHistoryRetention: HarnessHistoryRetentionService;
-	readonly replyDispatcher: ReplyDispatcher;
-	readonly sessionBaselines: SessionBaselineStore;
-	readonly outbound: OutboundService;
-	readonly requestService: RequestService;
-	readonly repository: RepositoryService;
-	readonly schedules: ScheduleService;
-	readonly restartCoordinator: RestartCoordinator;
-	readonly dependencyInstaller: DependencyInstaller;
-	readonly updatePreparer: NonNullable<LifecycleOptions["updatePreparer"]>;
-	readonly sessionMessaging: SessionMessagingService;
-	readonly upgrades: UpgradePort;
-	readonly agentTasks: LifecycleTaskRuntime["manager"];
-	readonly agentTaskStore: LifecycleTaskRuntime["store"];
-	readonly workspace: WorkspaceService;
-	readonly workspaceTodos: WorkspaceTodoService;
-	readonly workspaceNative: WorkspaceNativeRunner;
-	readonly toolCompression: ToolCompressionService;
-	readonly dataHygiene: DataHygieneService;
-	readonly logs: LogBuffer;
-	readonly logger: Logger;
-	readonly modelUsageLedger: ModelUsageLedger;
-	readonly modelRoleResolver: ModelRoleResolver;
-	protected readonly graph: LifecycleDomainGraph;
-
-	protected constructor(config: TsukaimaConfig, g: LifecycleDomainGraph) {
-		this.config = config;
-		this.graph = g;
-		this.aiProviders = g.aiProviders;
-		this.backupDrills = g.backupDrills;
-		this.cache = g.cache;
-		this.channels = g.channels;
-		this.chatHistory = g.chatHistory;
-		this.contextProvider = g.contextProvider;
-		this.conversationPacing = g.conversationPacing;
-		this.conversationPolicy = g.conversationPolicy;
-		this.conversationRouter = g.conversationRouter;
-		this.conversationRuns = g.conversationRuns;
-		this.dataHygiene = g.dataHygiene;
-		this.dependencyInstaller = g.dependencyInstaller;
-		this.executionLock = g.executionLock;
-		this.followUpIntents = g.followUpIntents;
-		this.github = g.github;
-		this.githubAuth = g.githubAuth;
-		this.goals = g.goals;
-		this.harnessHistoryRetention = g.harnessHistoryRetention;
-		this.hooks = g.hooks;
-		this.logger = g.logger;
-		this.logs = g.logs;
-		this.media = g.media;
-		this.mediaLibrary = g.mediaLibrary;
-		this.mediaRetention = g.mediaRetention;
-		this.memory = g.memory;
-		this.modelRoleResolver = g.modelRoleResolver;
-		this.modelUsageLedger = g.modelUsageLedger;
-		this.outbound = g.outbound;
-		this.pluginConversations = g.pluginConversations;
-		this.pluginDatabases = g.pluginDatabases;
-		this.pluginHost = g.pluginHost;
-		this.pluginMigrations = g.pluginMigrations;
-		this.pluginSettings = g.pluginSettings;
-		this.pluginStatuses = g.pluginStatuses;
-		this.pluginStorage = g.pluginStorage;
-		this.pluginTasks = g.pluginTasks;
-		this.promptHooks = g.promptHooks;
-		this.prompts = g.prompts;
-		this.realtime = g.realtime;
-		this.replyDispatcher = g.replyDispatcher;
-		this.replyExpectations = g.replyExpectations;
-		this.repository = g.repository;
-		this.requestService = g.requestService;
-		this.restartCoordinator = g.restartCoordinator;
-		this.schedules = g.schedules;
-		this.sessionBaselines = g.sessionBaselines;
-		this.sessionMessaging = g.sessionMessaging;
-		this.socialProfiles = g.socialProfiles;
-		this.agentTasks = g.taskRuntime.manager;
-		this.agentTaskStore = g.taskRuntime.store;
-		this.toolCompression = g.toolCompression;
-		this.updatePreparer = g.updatePreparer;
-		this.upgrades = g.upgrades;
-		this.workspace = g.workspace;
-		this.workspaceNative = g.workspaceNative;
-		this.workspaceTodos = g.workspaceTodos;
-	}
-}
+export { LifecycleServiceContainer } from "./service-container.ts";

@@ -223,6 +223,9 @@ export async function createMemory(
 				.returning();
 			const memory = updated ?? existing;
 			await ctx.onMemoryMutated?.(memory);
+			if (existing.status === "pending" || memory.status === "pending") {
+				ctx.onPendingChanged?.();
+			}
 			await recordAudit(ctx, "memory.merge", memory, "ok");
 			ctx.logger.debug("memory merged", {
 				kind: memory.kind,
@@ -280,6 +283,7 @@ export async function createMemory(
 		.returning();
 	if (row === undefined) throw new Error("Memory insert did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (row.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, "memory.create", row, "ok");
 	void ctx.scheduleEmbeddingBackfill();
 	if (superseded.length > 0) {
@@ -325,18 +329,21 @@ export async function updateMemory(
 					: existing.dedupeKey));
 	const summary = input.summary ?? existing.summary;
 	const content = input.content ?? existing.content;
-	const superseded = await supersedeConflicts(ctx, {
-		conversationId: existing.conversationId,
-		excludeId: existing.id,
-		kind: input.kind ?? existing.kind,
-		projectId: existing.projectId,
-		scope: existing.scope,
-		subjectUserId: existing.subjectUserId,
-		supersedes: input.supersedes,
-		supersededBy: existing.id,
-		text: `${summary}\n${content}`,
-	});
 	const status = input.status ?? existing.status;
+	const superseded =
+		status === "active" || (input.supersedes !== undefined && input.supersedes.length > 0)
+			? await supersedeConflicts(ctx, {
+					conversationId: existing.conversationId,
+					excludeId: existing.id,
+					kind: input.kind ?? existing.kind,
+					projectId: existing.projectId,
+					scope: existing.scope,
+					subjectUserId: existing.subjectUserId,
+					supersedes: input.supersedes,
+					supersededBy: existing.id,
+					text: `${summary}\n${content}`,
+				})
+			: [];
 	const [row] = await database
 		.update(memories)
 		.set({
@@ -358,6 +365,7 @@ export async function updateMemory(
 		.returning();
 	if (row === undefined) throw new Error("Memory update did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (existing.status === "pending" || row.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, "memory.update", row, "ok");
 	if (textChanged) void ctx.scheduleEmbeddingBackfill();
 	if (superseded.length > 0) {
@@ -379,6 +387,7 @@ export async function setMemoryStatus(
 	ctx: MemoryRuntimeContext,
 	id: string,
 	status: MemoryStatus,
+	previousStatus?: MemoryStatus,
 ): Promise<MemoryRow> {
 	const now = nowIso(ctx.now());
 	const [row] = await ctx
@@ -393,6 +402,7 @@ export async function setMemoryStatus(
 		.returning();
 	if (row === undefined) throw new Error("Memory status update did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (previousStatus === "pending" || row.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, `memory.${status}`, row, "ok");
 	return row;
 }
@@ -403,7 +413,7 @@ export async function approveMemory(ctx: MemoryRuntimeContext, id: string): Prom
 	if (existing.status !== "pending" && existing.status !== "active") {
 		throw new Error(`Only pending memories can be approved (current: ${existing.status})`);
 	}
-	return setMemoryStatus(ctx, id, "active");
+	return setMemoryStatus(ctx, id, "active", existing.status);
 }
 
 export async function rejectMemory(ctx: MemoryRuntimeContext, id: string): Promise<MemoryRow> {
@@ -412,7 +422,7 @@ export async function rejectMemory(ctx: MemoryRuntimeContext, id: string): Promi
 	if (existing.status !== "pending") {
 		throw new Error(`Only pending memories can be rejected (current: ${existing.status})`);
 	}
-	return setMemoryStatus(ctx, id, "rejected");
+	return setMemoryStatus(ctx, id, "rejected", existing.status);
 }
 
 export async function revokeMemory(ctx: MemoryRuntimeContext, id: string): Promise<MemoryRow> {
@@ -427,6 +437,7 @@ export async function revokeMemory(ctx: MemoryRuntimeContext, id: string): Promi
 		.returning();
 	if (row === undefined) throw new Error("Memory revoke did not return a row");
 	await ctx.onMemoryMutated?.(row);
+	if (existing.status === "pending") ctx.onPendingChanged?.();
 	await recordAudit(ctx, "memory.revoke", row, "ok");
 	ctx.logger.debug("memory revoked", {
 		kind: row.kind,

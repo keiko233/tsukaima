@@ -70,6 +70,7 @@ export interface RealtimeToolBridgeOptions {
 	readonly leaseManager: RealtimeToolBridgeLeaseManager;
 	readonly liveFenceReader: RealtimeLiveFenceReader;
 	readonly now?: (() => number) | undefined;
+	readonly onPendingApprovalChanged?: (() => void) | undefined;
 	readonly targetId: string;
 	readonly timer?: RealtimeToolBridgeTimer | undefined;
 }
@@ -252,6 +253,7 @@ export class RealtimeToolBridge {
 			leaseManager: options.leaseManager,
 			liveFenceReader: options.liveFenceReader,
 			now: this.#now,
+			onPendingChanged: options.onPendingApprovalChanged,
 			timer: this.#timer,
 		});
 	}

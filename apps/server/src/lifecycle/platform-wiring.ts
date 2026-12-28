@@ -116,6 +116,7 @@ export function createPlatformExecutionGraph(params: {
 	readonly modelRoleResolver: ModelRoleResolver;
 	readonly modelRuntime: LifecycleModelRuntime;
 	readonly modelUsageLedger: ModelUsageLedger;
+	readonly onInboxChanged?: (() => void) | undefined;
 	readonly options: LifecycleOptions | undefined;
 	readonly outbound: OutboundService;
 	readonly pluginDatabases: PluginDatabaseStore;
@@ -158,6 +159,7 @@ export function createPlatformExecutionGraph(params: {
 		modelRoleResolver,
 		modelRuntime,
 		modelUsageLedger,
+		onInboxChanged,
 		options,
 		outbound,
 		pluginDatabases,
@@ -324,6 +326,7 @@ export function createPlatformExecutionGraph(params: {
 			dependencyInstaller,
 			ensureWorktree: (taskId) => workspaceCoordinator.ensureWorkspaceWorktree(taskId),
 			logger: runtimeLog,
+			onStatusChanged: onInboxChanged,
 			repositoryRoot: config.repositoryRoot,
 			restart: { cancel: host.cancelRestart, schedule: host.scheduleRestart },
 			token: () => github.gitCredential(),
@@ -351,6 +354,7 @@ export function createPlatformExecutionGraph(params: {
 		domainDatabase: host.domainDatabase,
 		goals: () => localRefs.goals,
 		hooks,
+		onInboxChanged,
 		pluginHost: () => localRefs.pluginHost!,
 		promptHooks,
 		runtimeLog,

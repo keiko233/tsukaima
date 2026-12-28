@@ -73,7 +73,9 @@ export function createConversationMessagingGraph(input: {
 	readonly modelRoleResolver: ModelRoleResolver;
 	readonly modelRuntime: LifecycleModelRuntime;
 	readonly options: LifecycleOptions | undefined;
+	readonly onMemoryPendingChanged?: (() => void) | undefined;
 	readonly onNotebookPatched?: ((event: NotebookPatchedEvent) => void) | undefined;
+	readonly onRequestPendingChanged?: (() => void) | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly promptHooks: PromptHookService;
 	readonly prompts: PromptService;
@@ -235,6 +237,7 @@ export function createConversationMessagingGraph(input: {
 		channels,
 		database: host.domainDatabase,
 		logger: runtimeLog,
+		onPendingChanged: input.onRequestPendingChanged,
 	});
 
 	const pluginSettings = new PluginSettingsStore({
@@ -274,6 +277,7 @@ export function createConversationMessagingGraph(input: {
 			modelRuntime.memoryModel !== undefined && modelRuntime.memoryModel.providerId !== "fake",
 		logger: runtimeLog,
 		onNotebookPatched: input.onNotebookPatched,
+		onPendingChanged: input.onMemoryPendingChanged,
 		policyService: conversationPolicy,
 		tasks: pluginTasks,
 		timeZone: config.timeZone,
