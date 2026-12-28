@@ -136,7 +136,7 @@ export function MediaDetailInspectorBody({
 							{m.library_media_detail_copy()}
 						</TextLink>
 					</div>
-					<p className="max-h-40 overflow-y-auto break-words text-sm leading-5 text-ink">
+					<p className="max-h-40 overflow-y-auto wrap-anywhere text-sm leading-5 text-ink">
 						{prompt}
 					</p>
 				</section>

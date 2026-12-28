@@ -235,7 +235,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 						<div className="flex min-w-0 items-center gap-3">
 							<Avatar decorative name={displayName} size={48} />
 							<div className="flex min-w-0 flex-col gap-0.5">
-								<h2 className="text-lg font-semibold break-words text-ink">{displayName}</h2>
+								<h2 className="text-lg font-semibold wrap-anywhere text-ink">{displayName}</h2>
 								{sharedGroupsText ? (
 									<p className="text-sm text-muted-foreground">{sharedGroupsText}</p>
 								) : null}
@@ -243,7 +243,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 						</div>
 
 						{selected.comment ? (
-							<blockquote className="rounded-lg bg-sunk p-3 text-base break-words whitespace-pre-wrap text-ink">
+							<blockquote className="rounded-lg bg-sunk p-3 text-base wrap-anywhere whitespace-pre-wrap text-ink">
 								{selected.comment}
 							</blockquote>
 						) : null}

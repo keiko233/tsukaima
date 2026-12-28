@@ -32,7 +32,7 @@ export function PluginPage({
 					<h2 className="sr-only">{title}</h2>
 					{(description != null || actions != null) && (
 						<div className="flex flex-wrap items-center justify-between gap-3">
-							{description != null && <p className="text-base text-muted-foreground">{description}</p>}
+							{description != null && <p className="min-w-0 wrap-anywhere text-base text-muted-foreground">{description}</p>}
 							{actions != null && <div className="ms-auto flex items-center gap-2">{actions}</div>}
 						</div>
 					)}
@@ -239,9 +239,9 @@ export function Field({ label, hint, error, required, className, children, ...re
 			) : null}
 			{children}
 			{error ? (
-				<p className="text-xs text-destructive">{error}</p>
+				<p className="wrap-anywhere text-xs text-destructive">{error}</p>
 			) : hint ? (
-				<p className="text-xs text-muted-foreground">{hint}</p>
+				<p className="wrap-anywhere text-xs text-muted-foreground">{hint}</p>
 			) : null}
 		</div>
 	);

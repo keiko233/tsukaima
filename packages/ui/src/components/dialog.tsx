@@ -175,9 +175,9 @@ export function DialogContent({
 					</div>
 					<header className="flex shrink-0 items-start gap-3 border-b border-border py-3 ps-5 pe-3">
 						<div className="min-w-0 flex-1">
-							<UiDrawerTitle className="text-lg font-semibold text-ink">{title}</UiDrawerTitle>
+							<UiDrawerTitle className="wrap-anywhere text-lg font-semibold text-ink">{title}</UiDrawerTitle>
 							{description !== undefined ? (
-								<UiDrawerDescription className="mt-1 text-sm text-muted-foreground">
+								<UiDrawerDescription className="mt-1 wrap-anywhere text-sm text-muted-foreground">
 									{description}
 								</UiDrawerDescription>
 							) : null}
@@ -223,9 +223,9 @@ export function DialogContent({
 			>
 				<header className="flex shrink-0 items-start gap-3 border-b border-border py-3 ps-5 pe-3">
 					<div className="min-w-0 flex-1">
-						<UiDialogTitle className="text-lg font-semibold text-ink">{title}</UiDialogTitle>
+						<UiDialogTitle className="wrap-anywhere text-lg font-semibold text-ink">{title}</UiDialogTitle>
 						{description !== undefined ? (
-							<UiDialogDescription className="mt-1 text-sm text-muted-foreground">
+							<UiDialogDescription className="mt-1 wrap-anywhere text-sm text-muted-foreground">
 								{description}
 							</UiDialogDescription>
 						) : null}

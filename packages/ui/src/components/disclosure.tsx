@@ -66,7 +66,7 @@ export function DisclosureTrigger({
 				aria-hidden="true"
 				className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-120 group-data-open:rotate-90"
 			/>
-			<span className="min-w-0 flex-1">{children}</span>
+			<span className="min-w-0 flex-1 wrap-anywhere">{children}</span>
 		</CollapsibleTrigger>
 	);
 }

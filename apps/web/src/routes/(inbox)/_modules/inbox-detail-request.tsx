@@ -190,7 +190,7 @@ export function InboxDetailRequest({
 			</div>
 
 			{item.request.comment ? (
-				<blockquote className="rounded-md bg-sunk p-3 text-base whitespace-pre-wrap text-ink-soft">
+				<blockquote className="rounded-md bg-sunk p-3 text-base whitespace-pre-wrap wrap-anywhere text-ink-soft">
 					{item.request.comment}
 				</blockquote>
 			) : null}

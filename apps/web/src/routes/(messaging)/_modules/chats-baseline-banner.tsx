@@ -67,7 +67,7 @@ export function ChatsBaselineBanner({
 								/>
 							}
 						>
-							{m.baseline_source({ title: sourceTitle })}
+							<span className="max-w-48 truncate">{m.baseline_source({ title: sourceTitle })}</span>
 						</TextLink>
 					) : undefined
 				}

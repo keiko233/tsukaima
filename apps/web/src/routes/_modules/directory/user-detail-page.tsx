@@ -166,7 +166,7 @@ export function UserDetailPage({ userId }: { readonly userId: string }) {
 
 						<PreferenceRow label={m.user_notes()} align="start">
 							{user.notes ? (
-								<p className="max-w-sm text-sm break-words whitespace-pre-wrap text-ink-soft">
+								<p className="max-w-sm text-sm wrap-anywhere whitespace-pre-wrap text-ink-soft">
 									{user.notes}
 								</p>
 							) : (

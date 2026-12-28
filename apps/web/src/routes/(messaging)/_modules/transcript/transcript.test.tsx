@@ -314,6 +314,42 @@ describe("TranscriptMessageRow", () => {
 		expect(html).toContain("[overflow-wrap:anywhere]");
 		expect(html).toContain(longUrl);
 	});
+
+	test("wraps long unbroken file chip names and lurk reasons in TranscriptMessageRow", () => {
+		const longName = `report_${"x".repeat(120)}.json`;
+		const longReason = `policy_gate_skip_${"y".repeat(120)}`;
+		const msg = {
+			createdAt: new Date("2026-01-01T00:00:01.000Z"),
+			id: "m-chip-lurk",
+			metadata: meta(),
+			parts: [
+				{
+					activityType: TSUKAIMA_ACTIVITY.media,
+					content: { fileName: longName, mediaKind: "file" },
+					type: "activity",
+				},
+				{
+					activityType: TSUKAIMA_ACTIVITY.replyLurk,
+					content: { reason: longReason },
+					type: "activity",
+				},
+			],
+			role: "user",
+		} as UIMessage;
+		const html = renderRow(
+			<TranscriptMessageRow
+				active={false}
+				grouped={false}
+				markdown={false}
+				message={msg}
+				now={0}
+			/>,
+		);
+		expect(html).toContain("max-w-full min-w-0");
+		expect(html).toContain("wrap-anywhere");
+		expect(html).toContain(longName);
+		expect(html).toContain(longReason);
+	});
 });
 
 describe("TranscriptLedger (C15)", () => {

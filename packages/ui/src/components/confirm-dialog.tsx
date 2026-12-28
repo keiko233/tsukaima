@@ -109,7 +109,7 @@ export function ConfirmDialog({
 					className,
 				)}
 			>
-				<div className="flex flex-col gap-1">
+				<div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
 					<AlertDialogTitle className="text-lg font-semibold text-ink">{title}</AlertDialogTitle>
 					<AlertDialogDescription className="text-base text-muted-foreground">
 						{description}
@@ -117,10 +117,10 @@ export function ConfirmDialog({
 					{error !== null ? (
 						<p
 							role="alert"
-							className="mt-2 inline-flex items-start gap-1.5 text-sm text-destructive"
+							className="mt-2 inline-flex min-w-0 items-start gap-1.5 text-sm text-destructive"
 						>
 							<CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-							<span>{error}</span>
+							<span className="min-w-0 wrap-anywhere">{error}</span>
 						</p>
 					) : null}
 				</div>

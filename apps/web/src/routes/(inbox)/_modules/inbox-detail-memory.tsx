@@ -62,7 +62,7 @@ function MemoryReviewRow({
 		<div className="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
-					<p className="text-base break-words text-ink">{memory.summary}</p>
+					<p className="text-base wrap-anywhere text-ink">{memory.summary}</p>
 					<p className="text-xs text-muted-foreground">{metaParts.join(" · ")}</p>
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">
@@ -91,7 +91,7 @@ function MemoryReviewRow({
 				<Disclosure>
 					<DisclosureTrigger>{m.inbox_memory_expand()}</DisclosureTrigger>
 					<DisclosurePanel className="pt-1">
-						<p className="text-sm whitespace-pre-wrap break-words text-ink-soft">
+						<p className="text-sm whitespace-pre-wrap wrap-anywhere text-ink-soft">
 							{memory.content}
 						</p>
 					</DisclosurePanel>

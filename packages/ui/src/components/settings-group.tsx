@@ -37,7 +37,7 @@ export function SettingsGroup({
 		<section {...rest} className={cn("flex flex-col gap-2", className)}>
 			{hasHeader ? (
 				<header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
 						{title != null ? (
 							<h3 className="text-base font-semibold text-ink">{title}</h3>
 						) : null}

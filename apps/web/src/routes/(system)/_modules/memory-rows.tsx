@@ -84,7 +84,7 @@ export function MemoryRows({
 						description={
 							<span className="flex flex-col gap-1.5">
 								{memory.content !== memory.summary ? (
-									<span className="line-clamp-2 break-words text-sm text-muted-foreground">
+									<span className="line-clamp-2 wrap-anywhere text-sm text-muted-foreground">
 										{memory.content}
 									</span>
 								) : null}

@@ -45,7 +45,7 @@ export function ErrorState({
 			>
 				<div className="flex items-center gap-3">
 					<CircleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive" />
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
 						<div className="text-base font-medium text-ink">{title}</div>
 						{description != null ? (
 							<div className="text-sm text-muted-foreground">{description}</div>
@@ -66,7 +66,7 @@ export function ErrorState({
 					) : null}
 				</div>
 				{showDetails && details != null ? (
-					<pre className="max-h-48 overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft whitespace-pre-wrap">
+					<pre className="max-h-48 overflow-auto rounded-md bg-sunk p-3 font-mono text-xs text-ink-soft whitespace-pre-wrap wrap-anywhere">
 						{details}
 					</pre>
 				) : null}
@@ -84,7 +84,7 @@ export function ErrorState({
 			)}
 		>
 			<CircleAlert aria-hidden="true" className="size-6 shrink-0 text-destructive" />
-			<div className="flex flex-col items-center gap-1">
+			<div className="flex min-w-0 max-w-full flex-col items-center gap-1 wrap-anywhere">
 				<div className="text-base font-semibold text-ink">{title}</div>
 				{description != null ? (
 					<p className="max-w-[280px] text-sm text-muted-foreground">{description}</p>
@@ -106,7 +106,7 @@ export function ErrorState({
 				) : null}
 			</div>
 			{showDetails && details != null ? (
-				<pre className="max-h-48 w-full max-w-md overflow-auto rounded-md bg-sunk p-3 text-start font-mono text-xs text-ink-soft whitespace-pre-wrap">
+				<pre className="max-h-48 w-full max-w-md overflow-auto rounded-md bg-sunk p-3 text-start font-mono text-xs text-ink-soft whitespace-pre-wrap wrap-anywhere">
 					{details}
 				</pre>
 			) : null}

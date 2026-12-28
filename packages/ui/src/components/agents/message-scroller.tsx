@@ -450,7 +450,7 @@ export function MessageScroller({
 				aria-live="polite"
 				aria-relevant="additions text"
 				aria-busy={busy}
-				className={contentClassName}
+				className={cn("min-w-0", contentClassName)}
 				{...contentProps}
 			>
 				{children}
@@ -459,7 +459,7 @@ export function MessageScroller({
 	);
 
 	return (
-		<div data-slot="message-scroller" className={cn("min-h-0", className)} {...props}>
+		<div data-slot="message-scroller" className={cn("min-h-0 min-w-0", className)} {...props}>
 			{navigation === "rail" ? (
 				<PreviewRail
 					items={railOverflowing ? railItems : []}

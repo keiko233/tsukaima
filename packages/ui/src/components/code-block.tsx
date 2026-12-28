@@ -70,7 +70,7 @@ export function CodeBlock({
 				style={{ maxHeight }}
 				className={cn(
 					"min-w-0 flex-1 overflow-auto p-3 font-mono text-xs text-ink-soft",
-					wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+					wrap ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre",
 					"focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 				)}
 			>

@@ -156,7 +156,7 @@ export function TranscriptMessageRow({
 				<MessageContent className="min-w-0 flex-1 gap-1.5">
 					{grouped && !active ? null : (
 						<MessageHeader className="gap-2 px-0">
-							<span className="text-sm font-semibold text-ink">{name}</span>
+							<span className="min-w-0 wrap-anywhere text-sm font-semibold text-ink">{name}</span>
 							{timeIso ? (
 								<time
 									dateTime={timeIso}
@@ -291,7 +291,7 @@ export function TranscriptMessageRow({
 			<MessageContent className="min-w-0 flex-1 gap-1.5">
 				{grouped ? null : (
 					<MessageHeader className="gap-2 px-0">
-						<span className="text-sm font-semibold text-ink">{name}</span>
+						<span className="min-w-0 wrap-anywhere text-sm font-semibold text-ink">{name}</span>
 						{timeIso ? (
 							<time
 								dateTime={timeIso}
@@ -337,9 +337,9 @@ export function TranscriptMessageRow({
 					</div>
 				) : null}
 				{texts.length === 0 && media.length === 0 && replyLurk === undefined ? (
-					<p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-						<StickyNote aria-hidden="true" className="size-3.5" />
-						<span>{m.message_unsupported()}</span>
+					<p className="inline-flex max-w-full min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+						<StickyNote aria-hidden="true" className="size-3.5 shrink-0" />
+						<span className="min-w-0 wrap-anywhere">{m.message_unsupported()}</span>
 					</p>
 				) : null}
 				<ReplyDecisionRow decision={decision} lurkReason={lurkReason} stayedOut={stayedOut} />

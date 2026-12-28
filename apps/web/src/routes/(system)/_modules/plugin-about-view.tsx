@@ -187,7 +187,7 @@ export function PluginAboutView({
 							</div>
 							{message ? <p className="text-base text-ink">{message}</p> : null}
 							{status.message && plugin.kind === "third-party" ? (
-								<p className="whitespace-pre-wrap text-sm text-muted-foreground">
+								<p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">
 									{status.message}
 								</p>
 							) : null}

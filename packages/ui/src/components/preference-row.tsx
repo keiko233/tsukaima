@@ -57,7 +57,7 @@ export function PreferenceRow({
 					align === "start" ? "@min-[34rem]:items-start" : "@min-[34rem]:items-center",
 				)}
 			>
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5 break-words">
+				<div className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
 					<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
 						{htmlFor === undefined ? (
 							<div id={labelId} className="text-base font-medium text-ink">
@@ -83,7 +83,7 @@ export function PreferenceRow({
 						) : null}
 					</div>
 					{hint != null ? (
-						<div id={hintId} className="text-xs break-words text-muted-foreground">
+						<div id={hintId} className="text-xs wrap-anywhere text-muted-foreground">
 							{hint}
 						</div>
 					) : null}

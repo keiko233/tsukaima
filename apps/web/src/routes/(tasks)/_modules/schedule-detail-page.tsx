@@ -323,7 +323,7 @@ export function ScheduleDetailPage() {
 						</div>
 
 						<SettingsGroup title={m.tasks_v2_schedule_what()}>
-							<div className="px-4 py-3 text-base text-ink whitespace-pre-wrap break-words">
+							<div className="px-4 py-3 text-base text-ink whitespace-pre-wrap wrap-anywhere">
 								{schedule.prompt}
 							</div>
 						</SettingsGroup>

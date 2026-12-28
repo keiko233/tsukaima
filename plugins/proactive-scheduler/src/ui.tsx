@@ -367,7 +367,7 @@ function SchedulerPanel() {
 													{gate.status}
 												</span>
 												{gate.reason === undefined ? null : (
-													<span className="min-w-0 break-words text-muted-foreground">
+													<span className="min-w-0 wrap-anywhere text-muted-foreground">
 														{gate.reason}
 													</span>
 												)}

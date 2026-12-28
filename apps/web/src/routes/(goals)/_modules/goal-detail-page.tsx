@@ -98,7 +98,7 @@ function GoalDetailLoaded({ goal }: { readonly goal: GoalRecord }) {
 				/>
 
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					<div className="mx-auto flex h-full w-full max-w-form flex-col gap-5 px-6 py-5 max-md:px-4">
+					<div className="mx-auto flex h-full w-full max-w-form min-w-0 flex-col gap-5 px-6 py-5 max-md:px-4">
 						{goal.failureReason ? (
 							<Banner
 								tone={goal.status === "failed" ? "danger" : "warning"}

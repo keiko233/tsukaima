@@ -34,7 +34,7 @@ export function EmptyState({
 					{icon}
 				</span>
 			) : null}
-			<div className="flex flex-col items-center gap-1">
+			<div className="flex min-w-0 max-w-full flex-col items-center gap-1 wrap-anywhere">
 				<div className="text-base font-semibold text-ink">{title}</div>
 				{description != null ? (
 					<p className="max-w-[280px] text-sm text-muted-foreground">{description}</p>

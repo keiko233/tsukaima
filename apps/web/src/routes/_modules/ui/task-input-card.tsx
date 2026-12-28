@@ -71,7 +71,7 @@ export function TaskInputCard({
 				<TriangleAlert aria-hidden="true" className={compact ? "size-3 shrink-0" : "size-3.5"} />
 				<span>{agentTaskInputKindLabel(inputRequest.kind)}</span>
 			</div>
-			<p className="mt-1 whitespace-pre-wrap text-ink">{inputRequest.prompt}</p>
+			<p className="mt-1 whitespace-pre-wrap wrap-anywhere text-ink">{inputRequest.prompt}</p>
 			<div className={cn("flex flex-col", compact ? "mt-1.5 gap-1.5" : "mt-2 gap-2")}>
 				<Input
 					type="text"

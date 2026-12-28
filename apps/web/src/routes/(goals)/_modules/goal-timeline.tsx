@@ -112,7 +112,7 @@ function StepRow({
 					{kindLabel(payload.kind)}
 				</span>
 				{payload.toolName === undefined ? null : (
-					<code className="font-mono text-xs">{payload.toolName}</code>
+					<code className="min-w-0 font-mono text-xs wrap-anywhere">{payload.toolName}</code>
 				)}
 				{payload.ok === undefined ? null : (
 					<span
@@ -134,7 +134,7 @@ function StepRow({
 					{formatDuration(payload.durationMs)}
 				</span>
 				{payload.providerId === undefined || payload.modelId === undefined ? null : (
-					<span className="font-mono text-xs text-muted-foreground">
+					<span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">
 						{payload.providerId}/{payload.modelId}
 					</span>
 				)}
@@ -147,12 +147,12 @@ function StepRow({
 					</span>
 				)}
 				{payload.exitReason === undefined ? null : (
-					<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+					<span className="min-w-0 rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs wrap-anywhere text-muted-foreground">
 						{m.goals_trace_exit()}: {payload.exitReason}
 					</span>
 				)}
 			</div>
-			<p className="break-words text-xs text-muted-foreground">{payload.summary}</p>
+			<p className="wrap-anywhere text-xs text-muted-foreground">{payload.summary}</p>
 		</div>
 	);
 }
@@ -160,7 +160,7 @@ function StepRow({
 function LifecycleRow({ event }: { readonly event: GoalEvent }) {
 	return (
 		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0">
-			<div className="flex items-center gap-2">
+			<div className="flex min-w-0 items-center gap-2">
 				<span className="font-mono text-xs text-muted-foreground">#{event.seq}</span>
 				<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 					{event.eventType}
@@ -247,7 +247,7 @@ export function GoalFastPathModelHeader(props: GoalFastPathModelHeaderProps) {
 			{resolved === undefined ? (
 				<span>{m.goals_fast_path_model_unconfigured()}</span>
 			) : (
-				<span className="text-ink">
+				<span className="min-w-0 wrap-anywhere text-ink">
 					{resolved.providerId}/{resolved.modelId}
 					{resolved.source === undefined ? "" : ` · ${resolved.source}`}
 				</span>

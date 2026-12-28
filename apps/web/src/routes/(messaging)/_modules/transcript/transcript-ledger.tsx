@@ -205,7 +205,9 @@ export function TranscriptLedger({
 		return (
 			<div className="w-full max-w-full space-y-2">
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<span className="text-sm text-muted-foreground tabular-nums">{openSummary}</span>
+					<span className="min-w-0 wrap-anywhere text-sm text-muted-foreground tabular-nums">
+						{openSummary}
+					</span>
 					<div className="flex items-center gap-2">
 						{working && sessionId && !disconnected ? (
 							<TextLink onClick={() => abortMutation.mutate({ sessionId })}>

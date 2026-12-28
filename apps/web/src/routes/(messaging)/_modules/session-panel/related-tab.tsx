@@ -274,7 +274,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 					<ul className="space-y-1.5">
 						{memoryItems.map((memory) => (
 							<li key={memory.id} className="rounded-lg bg-sunk px-2.5 py-2 text-xs text-ink-soft">
-								<p className="line-clamp-2">{memory.summary}</p>
+								<p className="line-clamp-2 wrap-anywhere">{memory.summary}</p>
 								<span className="mt-1 inline-block text-muted-foreground">
 									{memoryScopeLabel(memory.scope)}
 								</span>

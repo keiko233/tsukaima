@@ -48,7 +48,7 @@ export function Banner({
 			>
 				<div className="flex min-w-0 flex-1 items-center gap-2">
 					<Icon aria-hidden="true" className={cn("size-4 shrink-0", iconClass)} />
-					<div className="min-w-0 flex-1">
+					<div className="min-w-0 flex-1 wrap-anywhere">
 						{title != null ? <span className="font-medium">{title}</span> : null}
 						{title != null && children != null ? <span className="ms-2 text-ink-soft">{children}</span> : children}
 					</div>
@@ -70,7 +70,7 @@ export function Banner({
 		>
 			<div className="flex min-w-0 flex-1 items-start gap-2.5">
 				<Icon aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0", iconClass)} />
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
 					{title != null ? <div className="text-base font-semibold text-ink">{title}</div> : null}
 					{children != null ? <div className="text-sm text-ink-soft">{children}</div> : null}
 				</div>

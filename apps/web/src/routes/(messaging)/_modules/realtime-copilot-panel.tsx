@@ -114,7 +114,7 @@ function RealtimeCopilotPanelView(props: {
 			</div>
 
 			{session.errorKey !== null ? (
-				<p role="alert" className="text-xs leading-4 text-destructive">
+				<p role="alert" className="wrap-anywhere text-xs leading-4 text-destructive">
 					{errorLabel(session.errorKey)}
 				</p>
 			) : null}
@@ -146,7 +146,7 @@ function RealtimeCopilotPanelView(props: {
 				) : (
 					<ol className="space-y-1">
 						{session.captions.rows.map((row, index) => (
-							<li key={`${row.updatedAtMs}-${index}`} className="text-xs leading-4">
+							<li key={`${row.updatedAtMs}-${index}`} className="wrap-anywhere text-xs leading-4">
 								<span
 									className={cn(
 										"font-semibold",

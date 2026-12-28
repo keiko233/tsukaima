@@ -429,7 +429,7 @@ export function ContextPanelContent({
 													: baselineMethodLabel(stats.baseline.method)}
 											</p>
 											{stats.baseline.summaryText ? (
-												<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs break-words whitespace-pre-wrap">
+												<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
 													{stats.baseline.summaryText}
 												</pre>
 											) : null}
@@ -451,7 +451,7 @@ export function ContextPanelContent({
 								) : (
 									<>
 										{stats.memories.warmTopics.length > 0 ? (
-											<p className="text-xs text-muted-foreground">
+											<p className="wrap-anywhere text-xs text-muted-foreground">
 												{m.context_memories_warm_topics({
 													topics: stats.memories.warmTopics.join(", "),
 												})}
@@ -469,7 +469,7 @@ export function ContextPanelContent({
 														{item.scope}/{item.kind}
 													</span>
 												</div>
-												<p className="mt-0.5 line-clamp-2 text-ink">{item.summary}</p>
+												<p className="mt-0.5 line-clamp-2 wrap-anywhere text-ink">{item.summary}</p>
 											</div>
 										))}
 									</>
@@ -524,7 +524,7 @@ export function ContextPanelContent({
 											</span>
 										</div>
 										{section.text && (
-											<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs break-words whitespace-pre-wrap">
+											<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs wrap-anywhere whitespace-pre-wrap">
 												{section.text}
 											</pre>
 										)}

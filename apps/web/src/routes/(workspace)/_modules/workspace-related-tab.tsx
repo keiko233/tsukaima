@@ -115,7 +115,7 @@ export function WorkspaceRelatedTab({
 			<div className="space-y-4 p-4">
 				<section className="space-y-1.5">
 					<SectionLabel className="px-0 pt-0">{m.workspace_goal_label()}</SectionLabel>
-					<p className="text-sm text-ink-soft">
+					<p className="wrap-anywhere text-sm text-ink-soft">
 						{workspace?.goal ?? m.workspace_goal_missing()}
 					</p>
 				</section>
