@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { Spinner } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { ChatPage } from "./_modules/chat-page";
+import { ChatsView } from "./_modules/chats-view";
 
 export const Route = createFileRoute("/(messaging)/chat/$sessionId")({
 	component: ChatSessionRoute,
@@ -11,14 +12,16 @@ export const Route = createFileRoute("/(messaging)/chat/$sessionId")({
 function ChatSessionRoute() {
 	const { sessionId } = Route.useParams();
 	const session = useQuery(orpc.admin.sessions.get.queryOptions({ input: { sessionId } }));
-	const isGoal = session.data?.chat.kind === "goal";
+	const kind = session.data?.chat.kind;
+	const isGoal = kind === "goal";
 	const goals = useQuery({
 		...orpc.admin.goals.list.queryOptions({ input: { limit: 1, sessionId } }),
 		enabled: isGoal,
 	});
 
-	// Goal sessions are driven from /goals; the chat inspector (context, commands, triggers…)
-	// does not apply to them, so old /chat links hand over to the goal page instead.
+	if (kind === "workspace") {
+		return <Navigate params={{ sessionId }} replace to="/workspace/$sessionId" />;
+	}
 	if (isGoal) {
 		const goal = goals.data?.[0];
 		if (goal !== undefined) {
@@ -26,12 +29,12 @@ function ChatSessionRoute() {
 		}
 		if (goals.isPending) {
 			return (
-				<div className="grid h-full place-items-center text-xs text-muted-foreground">
-					{m.loading()}
+				<div className="grid h-full place-items-center">
+					<Spinner label={m.loading()} showLabel />
 				</div>
 			);
 		}
 		return <Navigate replace to="/tasks/goals" />;
 	}
-	return <ChatPage sessionId={sessionId} />;
+	return <ChatsView sessionId={sessionId} />;
 }

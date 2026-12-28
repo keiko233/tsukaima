@@ -1,4 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChatEmptyState } from "./_modules/chat-page";
+import { ChatsEmptyState } from "./_modules/chats-view";
 
-export const Route = createFileRoute("/(messaging)/")({ component: ChatEmptyState });
+export const Route = createFileRoute("/(messaging)/")({ component: ChatsEmptyState });

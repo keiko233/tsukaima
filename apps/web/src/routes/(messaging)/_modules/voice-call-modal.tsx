@@ -1,5 +1,13 @@
 "use client";
 
+import {
+	Checkbox,
+	Dialog,
+	DialogContent,
+	IconButton,
+	Input,
+	Tag,
+} from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { Mic, MicOff, PhoneOff, Send, Square, Volume2 } from "lucide-react";
@@ -264,8 +272,6 @@ export function VoiceCallModal(props: {
 		};
 	}, [conversationId, open, toast]);
 
-	if (!open) return null;
-
 	const phaseLabel =
 		phase === "connecting"
 			? m.voice_call_connecting()
@@ -280,43 +286,72 @@ export function VoiceCallModal(props: {
 		.join(" · ");
 
 	return (
-		<div
-			role="dialog"
-			aria-modal="true"
-			aria-label={m.voice_call_title()}
-			className="fixed inset-0 z-50 grid place-items-center bg-scrim px-4"
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (!next) hangUp();
+			}}
 		>
-			<div className="flex max-h-[85vh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-xl border border-border bg-background p-5 shadow-overlay">
-				<div className="flex items-start justify-between gap-3">
-					<div className="min-w-0">
-						<div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-							{m.voice_call_title()}
-						</div>
-						<h2 className="truncate text-lg font-semibold text-ink">{sessionTitle}</h2>
-						{voiceSummary.length > 0 ? (
-							<div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-								{voiceSummary}
-							</div>
-						) : null}
-					</div>
-					<span
-						className={cn(
-							"shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium",
-							phase === "speaking"
-								? "border-accent-line bg-accent-soft text-accent-ink"
-								: phase === "thinking"
-									? "border-warning bg-warning-soft text-warning"
-									: "border-border bg-sunk text-ink",
-						)}
-					>
-						{muted && phase === "listening" ? m.voice_call_muted_badge() : phaseLabel}
+			<DialogContent
+				size="lg"
+				title={sessionTitle}
+				description={
+					<span className="inline-flex flex-wrap items-center gap-2">
+						<span>{m.voice_call_title()}</span>
+						{voiceSummary.length > 0 ? <Tag>{voiceSummary}</Tag> : null}
+						<span
+							className={cn(
+								"inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+								phase === "speaking"
+									? "bg-accent-soft text-accent-ink"
+									: phase === "thinking"
+										? "bg-warning-soft text-warning"
+										: "bg-sunk text-ink-soft",
+							)}
+						>
+							{muted && phase === "listening" ? m.voice_call_muted_badge() : phaseLabel}
+						</span>
 					</span>
-				</div>
-
-				<div className="flex flex-col items-center justify-center py-4">
+				}
+				className="max-md:h-dvh max-md:max-h-dvh max-md:rounded-none"
+				footer={
+					<div className="flex w-full items-center justify-between gap-2">
+						<Button
+							type="button"
+							size="sm"
+							variant="secondary"
+							leadingIcon={muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+							onClick={() => setMuted((prev) => !prev)}
+						>
+							{muted ? m.voice_call_unmute() : m.voice_call_mute()}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							disabled={phase !== "speaking" && phase !== "thinking"}
+							leadingIcon={<Square aria-hidden="true" />}
+							onClick={interruptAssistant}
+						>
+							{m.voice_call_interrupt()}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="danger"
+							filled
+							leadingIcon={<PhoneOff aria-hidden="true" />}
+							onClick={hangUp}
+						>
+							{m.voice_call_hangup()}
+						</Button>
+					</div>
+				}
+			>
+				<div className="flex flex-col items-center justify-center py-3">
 					<div
 						className={cn(
-							"grid size-20 place-items-center rounded-full border-2 transition-transform duration-100",
+							"grid size-20 place-items-center rounded-full border-2 transition-transform duration-120",
 							phase === "speaking"
 								? "border-accent-line bg-accent-soft text-accent-ink"
 								: muted
@@ -328,16 +363,16 @@ export function VoiceCallModal(props: {
 						}}
 					>
 						{phase === "speaking" ? (
-							<Volume2 className="size-8" />
+							<Volume2 aria-hidden="true" className="size-8" />
 						) : muted ? (
-							<MicOff className="size-7" />
+							<MicOff aria-hidden="true" className="size-7" />
 						) : (
-							<Mic className="size-7" />
+							<Mic aria-hidden="true" className="size-7" />
 						)}
 					</div>
 				</div>
 
-				<div className="min-h-24 space-y-2 rounded-lg border border-border bg-sunk p-3 text-xs">
+				<div className="min-h-24 space-y-2 rounded-lg border border-border bg-sunk p-3 text-sm">
 					{userTranscript.length === 0 && assistantCaption.length === 0 ? (
 						<p className="text-muted-foreground">{m.voice_call_waiting_hint()}</p>
 					) : (
@@ -352,7 +387,9 @@ export function VoiceCallModal(props: {
 							) : null}
 							{assistantCaption.length > 0 ? (
 								<div>
-									<span className="font-semibold text-accent-ink">{m.voice_call_assistant()}: </span>
+									<span className="font-semibold text-accent-ink">
+										{m.voice_call_assistant()}:{" "}
+									</span>
 									<span className="text-ink">{assistantCaption}</span>
 								</div>
 							) : null}
@@ -361,45 +398,35 @@ export function VoiceCallModal(props: {
 				</div>
 
 				<form
-					className="flex items-center gap-1.5"
+					className="flex items-center gap-2"
 					onSubmit={(event) => {
 						event.preventDefault();
 						submitTextTurn();
 					}}
 				>
-					<input
-						type="text"
+					<Input
 						value={textDraft}
-						onChange={(event) => setTextDraft(event.target.value)}
+						onValueChange={setTextDraft}
 						placeholder={m.voice_call_text_placeholder()}
-						className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-xs text-ink outline-none focus:border-line2"
+						aria-label={m.voice_call_text_placeholder()}
+						className="min-w-0 flex-1"
 					/>
-					<Button type="submit" size="sm" variant="secondary" disabled={textDraft.trim().length === 0 || phase === "connecting"} aria-label={m.voice_call_send_text()} title={m.voice_call_send_text()}>
-						<Send className="size-3.5" />
-					</Button>
+					<IconButton
+						type="submit"
+						size="md"
+						disabled={textDraft.trim().length === 0 || phase === "connecting"}
+						label={m.voice_call_send_text()}
+						icon={<Send aria-hidden="true" />}
+					/>
 				</form>
 
-				<div className="flex items-center justify-between gap-2 pt-1">
-					<Button type="button" size="sm" variant={muted ? "secondary" : "secondary"} onClick={() => setMuted((prev) => !prev)}>
-						{muted ? <MicOff className="size-3.5" /> : <Mic className="size-3.5" />}
-						{muted ? m.voice_call_unmute() : m.voice_call_mute()}
-					</Button>
-					<Button type="button" size="sm" variant="ghost" disabled={phase !== "speaking" && phase !== "thinking"} onClick={interruptAssistant}>
-						<Square className="size-3.5" />
-						{m.voice_call_interrupt()}
-					</Button>
-					<Button type="button" size="sm" variant="danger" onClick={hangUp}>
-						<PhoneOff className="size-3.5" />
-						{m.voice_call_hangup()}
-					</Button>
-				</div>
-
-				<label className="flex items-center gap-1.5 self-start text-xs font-medium text-muted-foreground">
-					<input type="checkbox" checked={copilotOpen} onChange={() => setCopilotOpen((v) => !v)} />
-					{m.realtime_copilot_title()}
-				</label>
+				<Checkbox
+					checked={copilotOpen}
+					onCheckedChange={setCopilotOpen}
+					label={m.realtime_copilot_title()}
+				/>
 				{copilotOpen ? <RealtimeCopilotPanel conversationId={conversationId} /> : null}
-			</div>
-		</div>
+			</DialogContent>
+		</Dialog>
 	);
 }
