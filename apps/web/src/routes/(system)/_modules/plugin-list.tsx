@@ -20,25 +20,27 @@ import {
 	Tag,
 	Tooltip,
 } from "@tsukaima/ui";
-import { orpc, type PluginRow } from "@/lib/api";
+import { client, orpc, type PluginRow } from "@/lib/api";
 import { togglePinnedPlugin, usePinnedPlugins } from "@/lib/pinned-plugins";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { hasPluginUi } from "@/plugins/registry";
 import { PluginPanelIconGlyph } from "../../_modules/shell/plugin-icon";
 import {
 	PLUGIN_GROUP_ORDER,
 	isPluginPinnable,
+	pluginDisplayName,
 	pluginGroup,
 	pluginGroupLabel,
-	pluginKindLabel,
-	pluginProblem,
+	pluginListLine,
+	pluginNeedsAttention,
 	pluginRailIcon,
 	pluginStatusPresentation,
 	pluginSurface,
 	pluginSurfaceLabel,
 	providesChannel,
-	sortPluginsByProblem,
+	sortPluginsFixed,
 	type PluginGroupId,
 } from "./plugin-groups";
 import { usePluginToggle } from "./use-plugin-toggle";
@@ -50,71 +52,80 @@ function PluginListRow({ plugin }: { readonly plugin: PluginRow }) {
 	const setEnabled = usePluginToggle(plugin);
 
 	const enabled = plugin.enabled === 1;
+	const displayName = pluginDisplayName(plugin);
 	const status = pluginStatusPresentation(plugin);
-	const pinnable = isPluginPinnable(plugin);
+	const pinnable = isPluginPinnable(plugin, hasPluginUi(plugin.id));
 	const isPinned = pinnedIds.includes(plugin.id);
-	const summary =
-		plugin.status?.summary && plugin.status.summary.trim().length > 0
-			? plugin.status.summary
-			: `${plugin.version}${plugin.kind === "builtin" ? "" : ` · ${pluginKindLabel(plugin.kind)}`}`;
+	const line = pluginListLine(plugin);
 
 	const handleTogglePin = () => {
 		const nextPinned = togglePinnedPlugin(plugin.id);
 		toast.show({
 			title: nextPinned
-				? m.plugins_undo_pinned({ name: plugin.name })
-				: m.plugins_undo_unpinned({ name: plugin.name }),
+				? m.plugins_undo_pinned({ name: displayName })
+				: m.plugins_undo_unpinned({ name: displayName }),
 			undo: () => {
 				togglePinnedPlugin(plugin.id);
 			},
 		});
 	};
 
+	const badgeNode = enabled ? (
+		status !== null ? (
+			<StatusBadge
+				state={status.state}
+				{...(status.label === undefined ? {} : { label: status.label })}
+			/>
+		) : null
+	) : (
+		<Tag>{m.plugins_tag_disabled()}</Tag>
+	);
+
 	return (
-		<li className="flex min-h-16 flex-wrap items-center gap-3 px-4 py-2.5 transition-colors duration-120 hover:bg-hover sm:flex-nowrap">
+		<li className="flex min-h-16 items-start gap-3 px-4 py-3 transition-colors duration-120 hover:bg-hover sm:items-center sm:py-2.5">
 			<span
 				aria-hidden="true"
 				className="grid size-9 shrink-0 place-items-center rounded-lg bg-sunk text-ink-soft"
 			>
 				<PluginPanelIconGlyph className="size-4.5" icon={pluginRailIcon(plugin.id)} />
 			</span>
-			<Link
-				className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:basis-[calc(100%-3.5rem)]"
-				params={{ pluginId: plugin.id }}
-				to="/plugins/$pluginId"
-			>
-				<Tooltip content={plugin.name} side="top">
-					<span className="truncate text-base font-medium text-ink">{plugin.name}</span>
-				</Tooltip>
-				<span className="line-clamp-2 text-xs text-muted-foreground">{summary}</span>
-			</Link>
-			<div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:justify-end max-sm:ps-12">
-				{enabled ? (
-					status !== null ? (
-						<StatusBadge
-							state={status.state}
-							{...(status.label === undefined ? {} : { label: status.label })}
+			<div className="flex min-w-0 flex-1 flex-col gap-1">
+				<div className="flex min-w-0 items-center justify-between gap-2">
+					<Link
+						className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+						params={{ pluginId: plugin.id }}
+						to="/plugins/$pluginId"
+					>
+						<Tooltip content={displayName} side="top">
+							<span className="truncate text-base font-medium text-ink">{displayName}</span>
+						</Tooltip>
+						{line ? (
+							<span className="line-clamp-2 text-xs text-muted-foreground">{line}</span>
+						) : null}
+					</Link>
+					<div className="flex shrink-0 items-center gap-2">
+						{badgeNode !== null ? <span className="hidden sm:inline-flex">{badgeNode}</span> : null}
+						{pinnable ? (
+							<IconButton
+								label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
+								icon={<Pin aria-hidden="true" />}
+								pressed={isPinned}
+								size="sm"
+								onClick={handleTogglePin}
+							/>
+						) : (
+							<span aria-hidden="true" className="size-8 shrink-0" />
+						)}
+						<Switch
+							aria-label={`${m.plugins_enable()} ${displayName}`}
+							checked={enabled}
+							disabled={disconnected || setEnabled.isPending}
+							loading={setEnabled.isPending}
+							onCheckedChange={(next) => setEnabled.mutate({ enabled: next, pluginId: plugin.id })}
 						/>
-					) : null
-				) : (
-					<Tag>{m.plugins_tag_disabled()}</Tag>
-				)}
-				{pinnable ? (
-					<IconButton
-						label={isPinned ? m.plugins_unpin() : m.plugins_pin()}
-						icon={<Pin aria-hidden="true" />}
-						pressed={isPinned}
-						size="sm"
-						onClick={handleTogglePin}
-					/>
-				) : null}
-				<Switch
-					aria-label={`${m.plugins_enable()} ${plugin.name}`}
-					checked={enabled}
-					disabled={disconnected || setEnabled.isPending}
-					loading={setEnabled.isPending}
-					onCheckedChange={(next) => setEnabled.mutate({ enabled: next, pluginId: plugin.id })}
-				/>
+					</div>
+				</div>
+				{badgeNode !== null ? <div className="flex sm:hidden">{badgeNode}</div> : null}
 			</div>
 		</li>
 	);
@@ -130,13 +141,15 @@ export function PluginListPage({
 	readonly title: string;
 }) {
 	const navigate = useNavigate();
+	const toast = useToast();
 	const { disconnected } = useConnection();
 	const pluginsQuery = useQuery(orpc.admin.plugins.list.queryOptions());
 	const [search, setSearch] = useState("");
+	const [reloading, setReloading] = useState(false);
 
 	const allPlugins = pluginsQuery.data ?? [];
 	const attentionCount = useMemo(
-		() => allPlugins.filter((plugin) => pluginProblem(plugin) !== null).length,
+		() => allPlugins.filter((plugin) => pluginNeedsAttention(plugin)).length,
 		[allPlugins],
 	);
 
@@ -146,30 +159,56 @@ export function PluginListPage({
 		for (const plugin of allPlugins) {
 			if (channelsOnly && !providesChannel(plugin)) continue;
 			if (surfaceFilter !== undefined && pluginSurface(plugin) !== surfaceFilter) continue;
-			if (
-				query.length > 0 &&
-				!plugin.id.toLowerCase().includes(query) &&
-				!plugin.name.toLowerCase().includes(query) &&
-				!(plugin.status?.summary ?? "").toLowerCase().includes(query)
-			) {
-				continue;
+			if (query.length > 0) {
+				const name = pluginDisplayName(plugin).toLowerCase();
+				const line = (pluginListLine(plugin) ?? "").toLowerCase();
+				if (
+					!plugin.id.toLowerCase().includes(query) &&
+					!name.includes(query) &&
+					!line.includes(query)
+				) {
+					continue;
+				}
 			}
 			const group = pluginGroup(plugin);
 			groups.set(group, [...(groups.get(group) ?? []), plugin]);
 		}
 		return PLUGIN_GROUP_ORDER.flatMap((group) => {
 			const rows = groups.get(group);
-			return rows === undefined ? [] : [{ group, rows: sortPluginsByProblem(rows) }];
+			return rows === undefined ? [] : [{ group, rows: sortPluginsFixed(rows) }];
 		});
 	}, [allPlugins, channelsOnly, search, surfaceFilter]);
+
+	const handleReload = async () => {
+		if (reloading || disconnected) return;
+		setReloading(true);
+		try {
+			const results = await Promise.allSettled(
+				allPlugins.map((plugin) => client.admin.plugins.reload({ pluginId: plugin.id })),
+			);
+			const failed = results.find((result) => result.status === "rejected");
+			await pluginsQuery.refetch();
+			if (failed !== undefined && failed.status === "rejected") {
+				toast.error(m.plugins_reload_failed(), { description: errorMessage(failed.reason) });
+			} else {
+				toast.success(m.plugins_reload_done());
+			}
+		} catch (error) {
+			toast.error(m.plugins_reload_failed(), { description: errorMessage(error) });
+		} finally {
+			setReloading(false);
+		}
+	};
 
 	const hasFilter = search.trim().length > 0 || surfaceFilter !== undefined || channelsOnly;
 	const meta = pluginsQuery.isSuccess
 		? [
-				m.plugins_list_count({ count: allPlugins.length }),
-				...(attentionCount > 0
-					? [m.plugins_list_attention({ count: attentionCount })]
-					: []),
+				attentionCount > 0
+					? m.plugins_list_count_with_attention({
+							attention: attentionCount,
+							count: allPlugins.length,
+						})
+					: m.plugins_list_count({ count: allPlugins.length }),
 			]
 		: undefined;
 
@@ -205,13 +244,13 @@ export function PluginListPage({
 				}
 				actions={[
 					{
-						id: "refresh",
-						label: m.plugins_refresh_status(),
+						id: "reload",
+						label: m.plugins_reload(),
 						icon: <RefreshCw aria-hidden="true" />,
-						disabled: disconnected,
-						loading: pluginsQuery.isFetching && !pluginsQuery.isPending,
+						disabled: disconnected || reloading,
+						loading: reloading,
 						onSelect: () => {
-							void pluginsQuery.refetch();
+							void handleReload();
 						},
 					},
 				]}
@@ -244,10 +283,7 @@ export function PluginListPage({
 							onRetry={() => void pluginsQuery.refetch()}
 						/>
 					) : allPlugins.length === 0 ? (
-						<EmptyState
-							icon={<Puzzle aria-hidden="true" />}
-							title={m.plugins_empty()}
-						/>
+						<EmptyState icon={<Puzzle aria-hidden="true" />} title={m.plugins_empty()} />
 					) : grouped.length === 0 ? (
 						<EmptyState
 							icon={<Search aria-hidden="true" />}

@@ -193,7 +193,9 @@ function ToastItemView({
 			) : null}
 			<div className="min-w-0 flex-1">
 				<UiToastTitle className="text-base font-medium text-primary-foreground" />
-				<UiToastDescription className="text-sm text-primary-foreground" />
+				{data.description !== undefined && data.description !== data.title ? (
+					<UiToastDescription className="text-sm text-primary-foreground" />
+				) : null}
 			</div>
 			<div className="flex shrink-0 items-center gap-1">
 				<UiToastAction className="inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold text-primary-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />

@@ -37,6 +37,11 @@ const builtinLoaders: Record<string, PluginUiLoader> = {
 	},
 };
 
+export function hasPluginUi(pluginId: string): boolean {
+	if (pluginId in builtinLoaders) return true;
+	return Object.keys(loaders).some((path) => path.includes(`/plugins/${pluginId}/src/ui.tsx`));
+}
+
 export function pluginUiLoader(pluginId: string): PluginUiLoader | undefined {
 	if (pluginId in builtinLoaders) return builtinLoaders[pluginId];
 	const entry = Object.entries(loaders).find(([path]) =>

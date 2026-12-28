@@ -41,6 +41,8 @@ export interface PageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, "titl
 	meta?: readonly ReactNode[];
 	actions?: readonly PageHeaderAction[];
 	extra?: ReactNode;
+	/** Keep `extra` inline with actions on compact viewports when it fits (C-PH-02). */
+	extraInline?: boolean;
 	back?: PageHeaderBack;
 	headingLevel?: 1 | 2;
 	/** Top-level compact list headers render at text-xl with no back button (C-PH-02). */
@@ -206,6 +208,7 @@ export function PageHeader({
 	meta,
 	actions,
 	extra,
+	extraInline = false,
 	back,
 	headingLevel = 1,
 	list = false,
@@ -221,8 +224,9 @@ export function PageHeader({
 		actions,
 		compact,
 	);
+	const keepExtraInline = !compact || extraInline;
 	const hasControls =
-		(!compact && extra != null) ||
+		(keepExtraInline && extra != null) ||
 		primary !== undefined ||
 		visibleSecondary.length > 0 ||
 		toggles.length > 0 ||
@@ -274,7 +278,7 @@ export function PageHeader({
 			</div>
 			{hasControls ? (
 				<div className="flex shrink-0 items-center gap-2 max-md:gap-1">
-					{!compact && extra != null ? (
+					{keepExtraInline && extra != null ? (
 						<div className="flex shrink-0 items-center gap-2">{extra}</div>
 					) : null}
 					{compact ? (
@@ -320,7 +324,7 @@ export function PageHeader({
 					{overflow.length > 0 ? renderOverflowMenu(overflow, t("moreActions")) : null}
 				</div>
 			) : null}
-			{compact && extra != null ? (
+			{!keepExtraInline && extra != null ? (
 				<div className="flex w-full min-w-0 items-center gap-2 px-3 pb-1">{extra}</div>
 			) : null}
 		</header>

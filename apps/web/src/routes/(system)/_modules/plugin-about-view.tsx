@@ -12,16 +12,57 @@ import {
 import type { PluginRow } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import { isStale, pluginKindLabel, pluginStatusPresentation } from "./plugin-groups";
+import { pluginCatalogText, resolvePluginMetricLabel } from "@/plugins/catalog";
+import {
+	isStale,
+	pluginKindLabel,
+	pluginListLine,
+	pluginRunModeLabel,
+	pluginStatusPresentation,
+} from "./plugin-groups";
 
 function statusMessage(plugin: PluginRow, i18n: PluginI18n | null): string | undefined {
 	const status = plugin.status;
 	if (status === null) return undefined;
+	if (plugin.kind !== "third-party") {
+		if (i18n !== null && status.code !== undefined) {
+			const localized = statusText(i18n, status);
+			if (localized !== undefined && localized !== status.code) return localized;
+		}
+		return pluginListLine(plugin, i18n);
+	}
 	if (i18n !== null && status.code !== undefined) {
 		const localized = statusText(i18n, status);
 		if (localized !== undefined) return localized;
 	}
 	return status.summary;
+}
+
+function formatAboutValue(
+	plugin: PluginRow,
+	key: string,
+	value: unknown,
+	i18n: PluginI18n | null,
+): string {
+	if (value === null || value === undefined) return "—";
+	if (typeof value === "boolean") return value ? m.plugins_bool_on() : m.plugins_bool_off();
+	if (typeof value === "string") {
+		if (value.trim().length === 0) return m.plugins_value_unconfigured();
+		if (key === "mode" && plugin.id !== "onebot-napcat") {
+			const modeLabel = pluginCatalogText(plugin.id, `mode_${value}`, undefined, i18n);
+			if (modeLabel !== undefined) return modeLabel;
+		}
+		if (key === "autoReplyMode") {
+			const modeLabel = pluginCatalogText(plugin.id, `auto_mode_${value}_short`, undefined, i18n);
+			if (modeLabel !== undefined) return modeLabel;
+		}
+		if (key === "mode" && plugin.id === "onebot-napcat") {
+			const modeLabel = pluginCatalogText(plugin.id, `config_mode_${value}`, undefined, i18n);
+			if (modeLabel !== undefined) return modeLabel;
+		}
+		return value;
+	}
+	return String(value);
 }
 
 function relativeTime(value: string): string {
@@ -60,8 +101,8 @@ function CapabilityTagsRow({
 }
 
 /**
- * About view for a plugin page (P-PL-02): status, metrics, details, facts,
- * capabilities (tools, RPC methods, model providers, permissions), and lifecycle/quarantine state.
+ * About view for a plugin page (P-PL-02, P-PL-23): localized status, metrics, details,
+ * facts, capabilities (tools, RPC methods, model providers, permissions), and lifecycle state.
  */
 export function PluginAboutView({
 	i18n = null,
@@ -74,22 +115,36 @@ export function PluginAboutView({
 	const badge = pluginStatusPresentation(plugin);
 	const message = statusMessage(plugin, i18n);
 	const stale = isStale(status);
-	const metrics = Object.entries(status?.metrics ?? {}).map(([label, value], index) => ({
-		id: `metric-${index}-${label}`,
-		label,
-		value: String(value),
-		mono: true,
-	}));
-	const details = Object.entries(status?.details ?? {}).map(([label, value], index) => ({
-		id: `detail-${index}-${label}`,
-		label,
-		value: value === null ? "—" : String(value),
-		mono: true,
-	}));
+	const metrics = Object.entries(status?.metrics ?? {}).map(([key, value], index) => {
+		const localizedLabel = resolvePluginMetricLabel(plugin, key, i18n);
+		return {
+			id: `metric-${index}-${key}`,
+			label:
+				localizedLabel !== undefined ? (
+					localizedLabel
+				) : (
+					<span className="font-mono">{key}</span>
+				),
+			value: formatAboutValue(plugin, key, value, i18n),
+		};
+	});
+	const details = Object.entries(status?.details ?? {}).map(([key, value], index) => {
+		const localizedLabel = resolvePluginMetricLabel(plugin, key, i18n);
+		return {
+			id: `detail-${index}-${key}`,
+			label:
+				localizedLabel !== undefined ? (
+					localizedLabel
+				) : (
+					<span className="font-mono">{key}</span>
+				),
+			value: formatAboutValue(plugin, key, value, i18n),
+		};
+	});
 	const facts = [
 		{ id: "id", label: "ID", value: plugin.id, mono: true },
 		{ id: "kind", label: m.plugins_kind(), value: pluginKindLabel(plugin.kind) },
-		{ id: "run-mode", label: m.plugins_run_mode(), value: plugin.runMode, mono: true },
+		{ id: "run-mode", label: m.plugins_run_mode(), value: pluginRunModeLabel(plugin.runMode) },
 		{ id: "api-version", label: m.plugins_api_version(), value: plugin.apiVersion, mono: true },
 	];
 
@@ -131,7 +186,7 @@ export function PluginAboutView({
 								</span>
 							</div>
 							{message ? <p className="text-base text-ink">{message}</p> : null}
-							{status.message ? (
+							{status.message && plugin.kind === "third-party" ? (
 								<p className="whitespace-pre-wrap text-sm text-muted-foreground">
 									{status.message}
 								</p>

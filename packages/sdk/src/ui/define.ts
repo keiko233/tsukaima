@@ -5,20 +5,31 @@ import type { PluginI18nSource } from "../i18n/index.ts";
 
 export type PluginPanelIcon =
 	| "activity"
-	| "plug"
-	| "settings"
-	| "list"
+	| "audio-lines"
+	| "bell-ring"
+	| "book-open"
+	| "brain"
 	| "chart"
+	| "film"
+	| "folder"
+	| "history"
+	| "image"
+	| "list"
 	| "message"
-	| "terminal"
-	| "puzzle"
+	| "message-circle"
+	| "mic"
 	| "monitor"
 	| "monitor-smartphone"
+	| "plug"
+	| "puzzle"
+	| "scan-eye"
+	| "server"
+	| "settings"
+	| "shield"
+	| "smile"
+	| "square-terminal"
 	| "sticker"
-	| "mic"
-	| "image"
-	| "folder"
-	| "shield";
+	| "terminal";
 
 /**
  * Classifies how the WebUI presents a plugin across navigation and workspace surfaces:
@@ -43,8 +54,7 @@ export interface PluginPanelDefinition {
 	readonly icon?: PluginPanelIcon;
 	readonly component: ComponentType;
 	/**
-	 * The panel renders the plugin's configuration form itself, so the host hides its generic
-	 * configuration section while the panel is shown instead of displaying the fields twice.
+	 * The panel renders the plugin's configuration form itself, or the schema has no fields.
 	 */
 	readonly rendersConfig?: boolean;
 }
@@ -62,6 +72,8 @@ export interface PluginUiModuleDefinition {
 	readonly pinnable?: boolean;
 	/** Optional sidebar behavior inside the unified AdminShell. Defaults to `{ mode: "none" }`. */
 	readonly sidebar?: PluginSidebarDefinition;
+	/** Optional predicate letting a plugin render its own header for specific sub-views (e.g. `server:<id>`). */
+	readonly selfFramedSubView?: (subView: string | undefined) => boolean;
 	/** Paraglide binding or dictionary source. Omit for host-language-only panels. */
 	readonly i18n?: PluginI18nSource;
 	readonly panels: readonly PluginPanelDefinition[];

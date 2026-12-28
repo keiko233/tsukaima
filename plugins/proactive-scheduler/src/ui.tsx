@@ -434,11 +434,11 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "activity",
+	icon: "bell-ring",
 	panels: [
 		{
 			component: SchedulerPanel,
-			icon: "puzzle",
+			icon: "bell-ring",
 			id: "scheduler",
 			title: (t) => t("panel_scheduler"),
 		},

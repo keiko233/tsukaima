@@ -22,17 +22,15 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
-import { pluginUiLoader } from "@/plugins/registry";
+import { hasPluginUi, pluginUiLoader } from "@/plugins/registry";
 import { useShellNavigation } from "@/routes/_modules/shell/admin-shell";
 import { PluginAboutView } from "./plugin-about-view";
-import {
-	PanelHost,
-	PluginConfigSection,
-	PluginCustomUiWarningDialog,
-} from "./plugin-detail-sections";
+import { PanelHost, PluginConfigSection, PluginCustomUiWarningDialog } from "./plugin-detail-sections";
 import { PluginDetailMobileTabs, PluginDetailSidebar } from "./plugin-detail-sidebar";
 import {
+	hasPluginConfigFields,
 	isPluginPinnable,
+	pluginDisplayName,
 	pluginKindLabel,
 	pluginStatusPresentation,
 } from "./plugin-groups";
@@ -113,17 +111,16 @@ export function PluginDetail({
 
 	const t = useMemo(() => (ui.state === "ready" && ui.i18n !== null ? ui.i18n : null), [ui]);
 	const translate = useCallback((key: string) => (t === null ? key : t.t(key)), [t]);
-	const displayName =
-		t !== null && ui.state === "ready" && ui.definition.displayName !== undefined
-			? ui.definition.displayName(translate)
-			: plugin.name;
+	const displayName = pluginDisplayName(plugin, t);
 	const showPanels = ui.state === "ready" && (!needsWarning || confirmed);
+	const hasSchemaFields = hasPluginConfigFields(plugin.configSchema);
 	const panelOwnsConfig =
-		showPanels &&
-		ui.state === "ready" &&
-		ui.definition.panels.some((panel) => panel.rendersConfig);
+		!hasSchemaFields ||
+		(showPanels &&
+			ui.state === "ready" &&
+			ui.definition.panels.some((panel) => panel.rendersConfig));
 	const resolvedLayout = ui.state === "ready" ? ui.resolved.layout : "narrow";
-	const pinnable = ui.state === "ready" ? ui.resolved.pinnable : isPluginPinnable(plugin);
+	const pinnable = hasPluginUi(plugin.id) || (ui.state === "ready" ? ui.resolved.pinnable : isPluginPinnable(plugin));
 	const isPinned = pinnedIds.includes(plugin.id);
 	const enabled = plugin.enabled === 1;
 	const status = pluginStatusPresentation(plugin);
@@ -240,13 +237,21 @@ export function PluginDetail({
 
 	const effectiveFullbleed =
 		!isAboutView && !isConfigView && enabled && resolvedLayout === "fullbleed";
-	const selfFramed =
-		effectiveFullbleed &&
+	const selfFramedSubView =
+		!isAboutView &&
+		!isConfigView &&
+		enabled &&
 		showPanels &&
-		trusted &&
 		ui.state === "ready" &&
-		ui.resolved.surface === "workbench" &&
-		ui.resolved.sidebar.mode === "custom";
+		ui.definition.selfFramedSubView?.(subView) === true;
+	const selfFramed =
+		selfFramedSubView ||
+		(effectiveFullbleed &&
+			showPanels &&
+			trusted &&
+			ui.state === "ready" &&
+			ui.resolved.surface === "workbench" &&
+			ui.resolved.sidebar.mode === "custom");
 	const bodyMaxClass = effectiveFullbleed
 		? "w-full max-w-none px-6 py-5 max-md:px-4"
 		: isAboutView || isConfigView || resolvedLayout === "narrow"
@@ -296,17 +301,12 @@ export function PluginDetail({
 						title={displayName}
 						meta={meta}
 						actions={headerActions}
+						extraInline
 						{...(mobile
 							? {
 									back: {
-										label:
-											plugin.id === "sticker-meme"
-												? m.shell_nav_library()
-												: m.shell_nav_plugins(),
-										onBack: () =>
-											void navigate({
-												to: plugin.id === "sticker-meme" ? "/library" : "/plugins",
-											}),
+										label: plugin.id === "sticker-meme" ? m.shell_nav_library() : m.shell_nav_plugins(),
+										onBack: () => void navigate({ to: plugin.id === "sticker-meme" ? "/library" : "/plugins" }),
 									},
 								}
 							: {})}
@@ -314,13 +314,11 @@ export function PluginDetail({
 							<label className="inline-flex items-center gap-2 text-sm text-ink-soft">
 								<span className="max-md:sr-only">{m.plugins_enable()}</span>
 								<Switch
-									aria-label={`${m.plugins_enable()} ${plugin.name}`}
+									aria-label={`${m.plugins_enable()} ${displayName}`}
 									checked={enabled}
 									disabled={disconnected || setEnabled.isPending}
 									loading={setEnabled.isPending}
-									onCheckedChange={(next) =>
-										setEnabled.mutate({ enabled: next, pluginId: plugin.id })
-									}
+									onCheckedChange={(next) => setEnabled.mutate({ enabled: next, pluginId: plugin.id })}
 								/>
 							</label>
 						}

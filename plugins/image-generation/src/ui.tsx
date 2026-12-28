@@ -440,7 +440,7 @@ export default definePluginUi({
 	panels: [
 		{
 			component: ImageGenerationPanel,
-			icon: "activity",
+			icon: "image",
 			id: "image-generation",
 			title: (t) => t("panel_image_generation"),
 		},
