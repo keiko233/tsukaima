@@ -92,6 +92,7 @@ export const workspaceSummarySchema = z.object({
 export type WorkspaceSummary = z.infer<typeof workspaceSummarySchema>;
 
 export const workspaceProposalSummarySchema = z.object({
+	baseMoved: z.boolean().optional(),
 	changedFiles: z.array(z.string()),
 	diffChecksum: z.string().optional(),
 	id: z.string(),
@@ -103,6 +104,8 @@ export const workspaceProposalSummarySchema = z.object({
 export type WorkspaceProposalSummary = z.infer<typeof workspaceProposalSummarySchema>;
 
 export const workspaceProposalRecordSchema = z.object({
+	baseUpdatedFrom: z.string().optional(),
+	baseUpdatedTo: z.string().optional(),
 	changedFiles: z.array(z.string()),
 	createdAtMs: z.number().int(),
 	diffChecksum: z.string(),
@@ -170,6 +173,8 @@ export const sessionDetailSchema = z.object({
 export type SessionDetail = z.infer<typeof sessionDetailSchema>;
 
 export const workspaceDetailSchema = z.object({
+	/** True when the live repository HEAD is not yet an ancestor of the workspace branch/head. */
+	baseMoved: z.boolean().optional(),
 	proposals: z.array(workspaceProposalSummarySchema),
 	references: z.array(workspaceReferenceSchema),
 	session: sessionDetailSchema,

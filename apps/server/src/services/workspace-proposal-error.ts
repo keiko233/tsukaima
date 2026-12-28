@@ -4,6 +4,9 @@ export const PROPOSAL_GIT_QUICK_TIMEOUT_MS = 15_000;
 export type WorkspaceProposalReasonCode =
 	| "approval_expired"
 	| "approval_not_pending"
+	| "base_conflict"
+	| "base_merge_abort_failed"
+	| "base_merge_failed"
 	| "base_moved"
 	| "dependencies_changed"
 	| "detached_head"
@@ -38,18 +41,28 @@ export type WorkspaceProposalReasonCode =
 	| "worktree_missing"
 	| "worktree_unavailable";
 
+export interface WorkspaceProposalErrorDetails {
+	readonly files?: readonly string[];
+	readonly totalFiles?: number;
+}
+
 export class WorkspaceProposalError extends Error {
 	readonly code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND";
+	readonly files?: readonly string[];
 	readonly reasonCode: WorkspaceProposalReasonCode;
+	readonly totalFiles?: number;
 
 	constructor(
 		code: "BAD_REQUEST" | "CONFLICT" | "NOT_FOUND",
 		reasonCode: WorkspaceProposalReasonCode,
 		message: string,
+		details?: WorkspaceProposalErrorDetails,
 	) {
 		super(message);
 		this.name = "WorkspaceProposalError";
 		this.code = code;
 		this.reasonCode = reasonCode;
+		if (details?.files !== undefined) this.files = details.files;
+		if (details?.totalFiles !== undefined) this.totalFiles = details.totalFiles;
 	}
 }

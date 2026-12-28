@@ -3,7 +3,6 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { IterationTask, IterationTaskPatch } from "@tsukaima/coding";
-import { GitCli } from "@tsukaima/coding";
 import type {
 	MessageDeliveryMode,
 	ThinkingLevel,
@@ -42,7 +41,7 @@ import {
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
 import { inspectWorkspaceSessionGit } from "./workspace-git.ts";
-import { resolveTargetBranch } from "./workspace-proposal-git.ts";
+import { readWorkspaceBaseStatus } from "./workspace-proposal-base.ts";
 import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
@@ -928,6 +927,7 @@ export class WorkspaceService {
 				chat: chatObjects,
 				session: conversations,
 				taskStatus: codingTasks.status,
+				worktreePath: codingTasks.worktreePath,
 				workspace: workspaceSessions,
 			})
 			.from(workspaceSessions)
@@ -943,22 +943,21 @@ export class WorkspaceService {
 			.where(eq(messages.conversationId, sessionId))
 			.orderBy(desc(messages.occurredAt), desc(messages.id))
 			.limit(1);
-		const proposals = await this.#proposals(row.workspace.taskId);
-		const targetBranch =
-			row.workspace.workspaceKind === "coding" && row.workspace.repositoryRoot.length > 0
-				? await resolveTargetBranch(
-						new GitCli({ repositoryPath: row.workspace.repositoryRoot }),
-						row.workspace.repositoryRoot,
-						row.workspace.baseRef,
-					).catch(() => null)
-				: null;
+		const rawProposals = await this.#proposals(row.workspace.taskId);
+		const baseInfo = await readWorkspaceBaseStatus({
+			baseRef: row.workspace.baseRef,
+			proposals: rawProposals,
+			repositoryRoot: row.workspace.workspaceKind === "coding" ? row.workspace.repositoryRoot : "",
+			worktreePath: row.worktreePath,
+		});
 		const effectiveTaskStatus = await this.#resolveEffectiveTaskStatus({
 			sessionId: row.workspace.id,
 			taskStatus: row.taskStatus,
 			workspaceKind: row.workspace.workspaceKind,
 		});
 		return {
-			proposals,
+			...(baseInfo.baseMoved === undefined ? {} : { baseMoved: baseInfo.baseMoved }),
+			proposals: baseInfo.proposals,
 			references: await this.#references.list(sessionId),
 			session: {
 				channelId: row.chat.channelId,
@@ -977,7 +976,7 @@ export class WorkspaceService {
 				title: row.session.title ?? row.chat.title,
 				updatedAt: row.session.updatedAt,
 			},
-			targetBranch,
+			targetBranch: baseInfo.targetBranch,
 			todos: await this.#todos.list(sessionId),
 			workspace: this.#summary({
 				chat: row.chat,

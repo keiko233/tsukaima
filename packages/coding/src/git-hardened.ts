@@ -52,6 +52,18 @@ const BASE_HARDENED_ARGS: readonly string[] = [
 	"maintenance.auto=false",
 	"-c",
 	"protocol.file.allow=never",
+	"-c",
+	"rerere.enabled=false",
+	"-c",
+	"rerere.autoupdate=false",
+	"-c",
+	"merge.autoStash=false",
+	"-c",
+	"rebase.autoStash=false",
+	"-c",
+	"merge.verifySignatures=false",
+	"-c",
+	"merge.renormalize=false",
 ];
 
 const OVERRIDE_PREFIXES = ["filter.", "diff.", "merge.", "credential.", "gpg."] as const;

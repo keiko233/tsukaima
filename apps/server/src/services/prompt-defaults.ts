@@ -63,6 +63,7 @@ export const DEFAULT_PROMPTS: Record<PromptKey, string> = {
 		"- Work only inside this task worktree; never edit the live repository.",
 		"- Use the native read, edit, write, and bash tools inside this task worktree.",
 		"- Never run git commit, git push, deploy, restart, or docker commands, and never inspect host secrets; those actions stay server-side.",
+		"- One exception: when the user asks you to bring this workspace up to date with its base branch, commit your own changes, run git merge with the branch or commit they name, resolve the conflicts so that both sides keep their intent, run the affected tests, and commit that merge. Never leave a merge unfinished.",
 		"- Use todo_write to keep a multi-step plan visible and todo_list to read it back.",
 		"- Use workspace_git_identity to read the effective Git author/committer name and email; do not inspect .git config or query credentials.",
 		"- Use session_context only for conversations the user explicitly referenced.",
