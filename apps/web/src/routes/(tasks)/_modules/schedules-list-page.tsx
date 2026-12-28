@@ -26,6 +26,7 @@ import { statusFromSchedule } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { joinList } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { ScheduleFormPanel } from "./schedule-form-panel";
 import { schedulesListQueryOptions, useTickingNow } from "./tasks-data";
@@ -140,7 +141,10 @@ export function SchedulesListPage() {
 				variant="page"
 				leading={<StatusIcon state={pres.state} size={18} />}
 				title={schedule.title}
-				description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
+				description={joinList([
+					schedule.targetSessionTitle,
+					formatRecurrence(schedule.recurrence),
+				])}
 				meta={
 					schedule.status === "paused" ? (
 						<span className="text-xs text-muted-foreground">{m.tasks_status_paused()}</span>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatDateTime, formatTimestamp } from "./format";
+import { formatDateTime, formatTimestamp, joinList } from "./format";
 
 describe("formatTimestamp (CP-04)", () => {
 	const now = new Date("2026-12-28T15:30:00");
@@ -43,5 +43,16 @@ describe("formatTimestamp (CP-04)", () => {
 	test("returns invalid strings unchanged", () => {
 		expect(formatTimestamp("not-a-date", { locale: "en", now })).toBe("not-a-date");
 		expect(formatDateTime("not-a-date", { locale: "en" })).toBe("not-a-date");
+	});
+});
+
+describe("joinList", () => {
+	test("uses localized separator and skips blank items", () => {
+		expect(joinList(["Camp chat", "Daily 08:00"], { locale: "zh-cn" })).toBe("Camp chat，Daily 08:00");
+		expect(joinList(["Camp chat", "Daily 08:00"], { locale: "en" })).toBe("Camp chat, Daily 08:00");
+		expect(joinList(["", "  ", null, undefined, "Daily 08:00"], { locale: "zh-cn" })).toBe(
+			"Daily 08:00",
+		);
+		expect(joinList([], { locale: "en" })).toBe("");
 	});
 });

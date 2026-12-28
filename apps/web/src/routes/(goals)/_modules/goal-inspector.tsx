@@ -13,7 +13,7 @@ import {
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { formatDateTime } from "../../_modules/lib/format";
+import { formatDateTime, joinList } from "../../_modules/lib/format";
 import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
 import { GoalFastPathModelHeader } from "./goal-timeline";
@@ -193,7 +193,7 @@ export function GoalInspector({
 					{
 						id: "capabilities",
 						label: m.tasks_v2_goal_fact_capabilities(),
-						value: goal.allowedCapabilities.join(", "),
+						value: joinList(goal.allowedCapabilities),
 					},
 				]
 			: []),

@@ -30,7 +30,7 @@ import {
 import { statusFromSchedule } from "@/lib/status";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
+import { formatTimestamp, joinList } from "../../_modules/lib/format";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { useShellActions } from "../../_modules/shell/shell-navigation";
 import { GoalsSidebar } from "../../(goals)/_modules/goals-sidebar";
@@ -115,7 +115,10 @@ function SchedulesSidebarList({
 											<StatusIcon state={statusFromSchedule(schedule.status).state} size={14} />
 										}
 										title={schedule.title}
-										description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
+										description={joinList([
+											schedule.targetSessionTitle,
+											formatRecurrence(schedule.recurrence),
+										])}
 										meta={
 											schedule.status === "paused"
 												? m.tasks_status_paused()

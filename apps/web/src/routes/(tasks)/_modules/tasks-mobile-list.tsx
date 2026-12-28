@@ -19,7 +19,7 @@ import { statusFromAgentTask, statusFromGoal, statusFromSchedule } from "@/lib/s
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
+import { formatTimestamp, joinList } from "../../_modules/lib/format";
 import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import {
 	HISTORY_SOURCE_LIMIT,
@@ -350,7 +350,10 @@ function MobileSchedulesList({ onNavigate }: { readonly onNavigate: () => void }
 					variant="page"
 					leading={<StatusIcon state={statusFromSchedule(schedule.status).state} size={18} />}
 					title={schedule.title}
-					description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
+					description={joinList([
+						schedule.targetSessionTitle,
+						formatRecurrence(schedule.recurrence),
+					])}
 					meta={
 						schedule.nextRunAt ? (
 							<div className="flex flex-col items-end tabular-nums">
