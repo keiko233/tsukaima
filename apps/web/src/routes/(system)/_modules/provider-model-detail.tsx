@@ -155,7 +155,7 @@ export function ModelDetailEditor({
 						size="sm"
 						disabled={disabled}
 						aria-label={m.settings_models_panel_effort()}
-						className="h-auto flex-wrap"
+						className="h-auto flex-wrap touch:h-auto"
 						value={model.defaultReasoningLevel}
 						onValueChange={(value) =>
 							onUpdate({
