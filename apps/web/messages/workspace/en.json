@@ -7,6 +7,7 @@
 	"workspace_restore_action": "Restore",
 	"workspace_archived_empty": "No archived workspaces.",
 	"workspace_based_on": "Based on {baseRef}",
+	"workspace_files_changed_one": "1 file changed",
 	"workspace_files_changed": "{count} files changed",
 	"workspace_from_chat": "From “{title}”",
 	"workspace_stop_action": "Stop",

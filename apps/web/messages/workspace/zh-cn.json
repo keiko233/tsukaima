@@ -7,6 +7,7 @@
 	"workspace_restore_action": "恢复",
 	"workspace_archived_empty": "没有已归档的工作区。",
 	"workspace_based_on": "基于 {baseRef}",
+	"workspace_files_changed_one": "改了 1 个文件",
 	"workspace_files_changed": "改了 {count} 个文件",
 	"workspace_from_chat": "来自对话「{title}」",
 	"workspace_stop_action": "停止",

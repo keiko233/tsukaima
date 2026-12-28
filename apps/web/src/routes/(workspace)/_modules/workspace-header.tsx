@@ -67,7 +67,9 @@ export function buildWorkspaceHeaderMeta({
 	if (!nonCoding && changedFileCount !== undefined && changedFileCount > 0) {
 		meta.push(
 			<span key="files" className="shrink-0 whitespace-nowrap tabular-nums">
-				{m.workspace_files_changed({ count: changedFileCount })}
+				{changedFileCount === 1
+					? m.workspace_files_changed_one()
+					: m.workspace_files_changed({ count: changedFileCount })}
 			</span>,
 		);
 	}
