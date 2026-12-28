@@ -623,4 +623,28 @@ describe("Transcript active running segment (C14)", () => {
 		expect(html).toContain("<pre");
 		expect(html).toContain("AssertionError: expected 1 to be 2");
 	});
+
+	test("renders modelId rather than [object Object] for round thinking step (item 3)", () => {
+		const html = renderRow(
+			<TranscriptLedger
+				defaultOpen
+				rounds={[
+					{
+						active: false,
+						durationMs: 2_400,
+						model: { modelId: "coding-model", providerId: "synth" },
+						roundIndex: 0,
+						texts: [],
+						thinking: "Checking constraints",
+						tools: [],
+					},
+				]}
+				segmentStatus="completed"
+				stepCount={1}
+				working={false}
+			/>,
+		);
+		expect(html).toContain("Thinking · coding-model");
+		expect(html).not.toContain("[object Object]");
+	});
 });
