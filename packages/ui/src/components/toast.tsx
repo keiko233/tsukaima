@@ -166,6 +166,37 @@ export interface ToastProviderProps {
 	children: ReactNode;
 }
 
+const TOAST_REGION_CLASS = cn(
+	"pointer-events-none fixed z-70 w-[calc(100vw-2rem)] max-w-[28rem] outline-none",
+	"[--toast-gap:0.625rem]",
+	"[&>[data-slot=toast-list]]:relative [&>[data-slot=toast-list]]:m-0 [&>[data-slot=toast-list]]:w-full [&>[data-slot=toast-list]]:list-none [&>[data-slot=toast-list]]:p-0",
+	"[&>[data-slot=toast-list]]:[height:calc(var(--toast-stack-height,0px)+max(var(--toast-count,1)-1,0)*var(--toast-gap))]",
+	"[&>[data-slot=toast-list]]:transition-[height] [&>[data-slot=toast-list]]:duration-260 [&>[data-slot=toast-list]]:ease-out",
+	// Keep the sole leaving toast anchored to the bottom edge instead of riding height down to 0.
+	"[&>[data-slot=toast-list]:not(:has(>[data-slot=toast]:not([data-ending-style])))]:h-0",
+	"[&>[data-slot=toast-list]:not(:has(>[data-slot=toast]:not([data-ending-style])))]:transition-none",
+	"[&>[data-slot=toast-list]:not(:has(>[data-slot=toast]:not([data-ending-style])))>[data-slot=toast]]:top-auto",
+	"[&>[data-slot=toast-list]:not(:has(>[data-slot=toast]:not([data-ending-style])))>[data-slot=toast]]:bottom-0",
+	"motion-reduce:[&>[data-slot=toast-list]]:transition-none",
+);
+
+const TOAST_ITEM_CLASS = cn(
+	"pointer-events-auto absolute inset-x-0 top-0 z-10 mx-auto flex min-h-12 w-fit max-w-full items-center gap-3 rounded-xl bg-primary py-2.5 ps-4 text-primary-foreground shadow-floating outline-none select-none",
+	"[--toast-y:calc(var(--toast-offset,0px)+var(--toast-index,0)*var(--toast-gap,0.625rem))]",
+	"[--toast-enter-y:0px] [--toast-exit-x:0px]",
+	"[translate:calc(var(--toast-swipe-x,0px)+var(--toast-exit-x))_calc(var(--toast-y)+var(--toast-swipe-y,0px)+var(--toast-enter-y))]",
+	"scale-100 opacity-100",
+	"transition-[translate,scale,opacity] duration-260 ease-out",
+	"data-starting-style:scale-95 data-starting-style:opacity-0 data-starting-style:transition-none data-starting-style:[--toast-enter-y:14px]",
+	"data-ending-style:pointer-events-none data-ending-style:z-0 data-ending-style:scale-95 data-ending-style:opacity-0 data-ending-style:duration-200 data-ending-style:ease-in-out data-ending-style:[--toast-enter-y:8px]",
+	"data-ending-style:data-[swipe-direction=down]:[--toast-enter-y:100%]",
+	"data-ending-style:data-[swipe-direction=up]:[--toast-enter-y:-100%]",
+	"data-ending-style:data-[swipe-direction=left]:[--toast-exit-x:-100%]",
+	"data-ending-style:data-[swipe-direction=right]:[--toast-exit-x:100%]",
+	"data-swiping:transition-none",
+	"motion-reduce:transition-opacity motion-reduce:data-starting-style:scale-100 motion-reduce:data-starting-style:[--toast-enter-y:0px] motion-reduce:data-ending-style:scale-100 motion-reduce:data-ending-style:[--toast-enter-y:0px]",
+);
+
 function ToastItemView({
 	data,
 	dismissLabel,
@@ -175,12 +206,17 @@ function ToastItemView({
 }) {
 	const isError = data.type === "error";
 	const isLoading = data.type === "loading";
+	const hasAction = data.action !== undefined;
+	const hasVisibleTrailing = hasAction || isError;
+	const hasClose = isError || Boolean(data.dismissible);
 
 	return (
 		<UiToast
 			className={cn(
-				"pointer-events-auto flex min-h-12 w-fit min-w-64 max-w-[calc(100vw-2rem)] items-center gap-3 rounded-xl bg-primary py-2 ps-4 pe-2 text-primary-foreground shadow-floating outline-none",
-				"transition-opacity duration-160 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0",
+				TOAST_ITEM_CLASS,
+				hasVisibleTrailing
+					? "pe-2"
+					: "pe-4 has-[>[data-slot=toast-close]:focus-visible]:pe-2",
 			)}
 		>
 			{isError ? (
@@ -191,26 +227,37 @@ function ToastItemView({
 					className="size-4 shrink-0 animate-spin text-primary-foreground"
 				/>
 			) : null}
-			<div className="min-w-0 flex-1">
-				<UiToastTitle className="text-base font-medium text-primary-foreground" />
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<UiToastTitle className="text-base font-medium leading-snug text-primary-foreground" />
 				{data.description !== undefined && data.description !== data.title ? (
-					<UiToastDescription className="text-sm text-primary-foreground" />
+					<UiToastDescription className="text-sm leading-snug text-primary-foreground" />
 				) : null}
 			</div>
-			<div className="flex shrink-0 items-center gap-1">
-				<UiToastAction className="inline-flex h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold text-primary-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />
-				{isError || data.dismissible ? (
-					<UiToastClose
-						aria-label={dismissLabel}
-						className={cn(
-							"inline-flex size-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-foreground hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-							!isError && "sr-only focus-visible:not-sr-only",
-						)}
-					>
-						<X aria-hidden="true" className="size-4" />
-					</UiToastClose>
-				) : null}
-			</div>
+			{hasVisibleTrailing ? (
+				<div className="ms-1 flex shrink-0 items-center gap-1">
+					{hasAction ? (
+						<UiToastAction className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold whitespace-nowrap text-primary-foreground underline underline-offset-3 transition-opacity duration-120 hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />
+					) : null}
+					{hasClose ? (
+						<UiToastClose
+							aria-label={dismissLabel}
+							className={cn(
+								"inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-foreground transition-opacity duration-120 hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+								!isError && "sr-only focus-visible:not-sr-only",
+							)}
+						>
+							<X aria-hidden="true" className="size-4" />
+						</UiToastClose>
+					) : null}
+				</div>
+			) : hasClose ? (
+				<UiToastClose
+					aria-label={dismissLabel}
+					className="sr-only inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-primary-foreground transition-opacity duration-120 hover:opacity-75 focus-visible:not-sr-only focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+				>
+					<X aria-hidden="true" className="size-4" />
+				</UiToastClose>
+			) : null}
 		</UiToast>
 	);
 }
@@ -311,7 +358,7 @@ export function ToastProvider({ labels, children }: ToastProviderProps) {
 				expanded
 				aria-label={t("regionLabel")}
 				style={{ bottom: getBottomChromeOffsetCss(20) }}
-				className="pointer-events-none fixed z-70 flex flex-col items-center gap-2 px-4 outline-none"
+				className={TOAST_REGION_CLASS}
 			>
 				{(data) => <ToastItemView data={data} dismissLabel={t("dismiss")} />}
 			</UiToastRegion>
