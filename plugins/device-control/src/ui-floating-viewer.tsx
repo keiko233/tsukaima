@@ -10,9 +10,10 @@ import {
 	type Modifier,
 } from "@dnd-kit/core";
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
-import { IconButton, StatusBadge, usePluginI18n } from "@tsukaima/sdk/ui";
+import { Banner, IconButton, StatusBadge, usePluginI18n } from "@tsukaima/sdk/ui";
 import { ExternalLink, GripHorizontal, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DeviceEmergencyStopButton } from "./ui-emergency-stop-button.tsx";
 import { DeviceLiveViewer } from "./ui-live-viewer.tsx";
 import { getCachedDeviceSnapshot, subscribeDeviceSnapshot } from "./ui-snapshot-store.ts";
 import {
@@ -78,6 +79,7 @@ function FloatingViewerWindow(props: {
 	const t = usePluginI18n();
 	const { state, target } = props;
 	const { attributes, listeners, setNodeRef, transform } = useDraggable({ id: target.targetId });
+	const [stopError, setStopError] = useState<string | null>(null);
 	const height = floatingViewerHeight(target, state.width);
 
 	const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -127,23 +129,23 @@ function FloatingViewerWindow(props: {
 			onPointerDownCapture={() => focusFloatingViewer(target.targetId)}
 		>
 			<div
-				{...attributes}
-				{...listeners}
-				className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-border bg-sidebar px-2 select-none active:cursor-grabbing"
+				className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-sidebar px-2 select-none"
 				style={{ height: FLOATING_HEADER_PX }}
-				title={t.t("viewer_drag")}
 			>
-				<span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink">
+				<div
+					{...attributes}
+					{...listeners}
+					className="flex min-w-0 flex-1 cursor-grab touch-none items-center gap-1.5 text-xs font-medium text-ink active:cursor-grabbing"
+					title={t.t("viewer_drag")}
+				>
 					<GripHorizontal aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 					<span className="truncate">{target.label}</span>
 					{props.online ? null : (
 						<StatusBadge label={t.t("viewer_target_offline_short")} state="bad" />
 					)}
-				</span>
-				<span
-					className="flex shrink-0 items-center gap-0.5"
-					onPointerDown={(e) => e.stopPropagation()}
-				>
+				</div>
+				<span className="flex shrink-0 items-center gap-0.5">
+					<DeviceEmergencyStopButton iconOnly onError={setStopError} />
 					<IconButton
 						icon={<ExternalLink />}
 						label={t.t("viewer_popout")}
@@ -161,6 +163,14 @@ function FloatingViewerWindow(props: {
 					/>
 				</span>
 			</div>
+
+			{stopError !== null ? (
+				<Banner
+					tone="danger"
+					variant="bar"
+					title={t.t("emergency_stop_failed", { error: stopError })}
+				/>
+			) : null}
 
 			<DeviceLiveViewer
 				className="flex-1"
