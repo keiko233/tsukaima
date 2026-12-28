@@ -29,7 +29,7 @@ Needs the feed procedure [GAP-01](README.md#backend-gaps) below it in the stack.
 | --- | --- | --- |
 | Sidebar | SidebarHeader "待处理"; row of Chips; `ul` with SectionLabels 卡住了运行, 可以稍后, 今天处理过 | list screen titled `text-xl`, search IconButton |
 | Row | ListRow `item`: 32 icon tile, title, one-line description, `meta` time (CP-04) | first blocking item is a card (below); others ListRow `page` with `chevron-right`, at least 64 high |
-| Main | PageHeader (title; meta: context and waiting time; `secondary` "打开…" action), then a scrolling column `max-w-reading`, padding 24, blocks 24 apart | pushed screen with back; action buttons full width, 44 high |
+| Main | PageHeader (title; meta: context and waiting time; one action "打开…", a link through `render`), then a scrolling column `max-w-reading`, padding 24, blocks 24 apart | pushed screen with back; action buttons full width, 44 high |
 
 **P-IN-05** Icons: task and voice `square-terminal`, task request `image` when the schema asks for media (GAP-03), else `message-circle-question`; goal `target`; request `user-plus` (`users` for group kinds); memory `brain`; upgrade `arrow-up-circle`; handled `circle-check`.
 
@@ -68,19 +68,19 @@ The lead, a CodeBlock of the call arguments, a countdown from `expiresAt`, butto
 
 ### `goal`
 
-Lead: `failureReason`, else `checkpoint.lastReason`, else the default line. Then the objective, the checklist as KeyValue, RunLedger from `admin.goals.events({goalId, tail:true, limit:8})`, Textarea 补充指示 with `secondary` 发送指示 (`admin.goals.send`, mode `steer`). Actions: `primary` 继续目标 (`resume`; toast undo → `pause`), `danger` 停止目标 (`stop` behind ConfirmDialog). Header action 打开目标.
+Lead: `failureReason`, else `checkpoint.lastReason`, else the default line. Then the objective, the checklist as KeyValue, RunLedger from `admin.goals.events({goalId, tail:true, limit:8})`, Textarea 补充指示 with `secondary` 发送指示 (`admin.goals.send`, mode `steer`). Actions: `primary` 继续目标 (`resume`; toast undo → `pause`), `danger` 停止目标 (`stop` behind ConfirmDialog). One header action, 打开目标.
 
 ### `request`
 
-Requester Avatar 40 and name, kind as meta, comment as a quote on `bg-sunk`, KeyValue (账号, 群, 时间; ids `mono`), Textarea "理由（可选）" at most 300, buttons `primary` 同意, `danger` 拒绝, each → ConfirmDialog → `admin.requests.respond({requestId, action, reason?})`. Offline channel: buttons disabled with the offline line. Result `failed` keeps the item with the server message; `uncertain` moves it out with a toast (ERR-05, never retried). Header action 打开联系人.
+Requester Avatar 40 and name, kind as meta, comment as a quote on `bg-sunk`, KeyValue (账号, 群, 时间; ids `mono`), Textarea "理由（可选）" at most 300, buttons `primary` 同意, `danger` 拒绝, each → ConfirmDialog → `admin.requests.respond({requestId, action, reason?})`. Offline channel: buttons disabled with the offline line. Result `failed` keeps the item with the server message; `uncertain` moves it out with a toast (ERR-05, never retried). One header action, 打开联系人.
 
 ### `memory`
 
-Header action TextLink 全部记住. One row per pending memory: `summary` (`text-base`), `content` in a Disclosure when it differs, meta "来自「{conversation}」· {kind} · {time}", `secondary` `sm` 记住 and `ghost` `sm` 不记. 记住 → `memory.approve`, 不记 → `memory.reject`; both toast 撤销 → `memory.update({id, status:"pending"})`. 全部记住 approves one by one and offers one undo for those that succeeded; failures stay listed with a count.
+One header action, 全部记住. One row per pending memory: `summary` (`text-base`), `content` in a Disclosure when it differs, meta "来自「{conversation}」· {kind} · {time}", `secondary` `sm` 记住 and `ghost` `sm` 不记. 记住 → `memory.approve`, 不记 → `memory.reject`; both toast 撤销 → `memory.update({id, status:"pending"})`. 全部记住 approves one by one and offers one undo for those that succeeded; failures stay listed with a count.
 
 ### `upgrade`
 
-Lead line, KeyValue current and target version and mode, `primary` 升级并重启 → ConfirmDialog → `admin.upgrade.finalize({upgradeId})`. Header action 打开更新与维护.
+Lead line, KeyValue current and target version and mode, `primary` 升级并重启 → ConfirmDialog → `admin.upgrade.finalize({upgradeId})`. One header action, 打开更新与维护.
 
 ## Handled today
 

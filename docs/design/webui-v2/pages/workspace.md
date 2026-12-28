@@ -36,8 +36,10 @@ New session: `admin.workspace.create({})`, one click, then navigate (`toast_work
 | --- | --- |
 | title | `admin.workspace.get` → `workspace.title` |
 | meta | `git-branch` 基于 {baseRef} / Based on {baseRef}; "改了 {count} 个文件" / "{count} files changed" from `admin.workspace.git`; 来自对话「{title}」 / From “{title}” linking `parentSessionId`; kind `Tag`; StatusBadge of `taskStatus` |
-| actions | 停止 (only while running, `admin.sessions.abort`); panel toggle; overflow |
-| overflow | `rename`, `workspace_tags` (dialog), `voice_call_open`, `archive` or `restore`, delete, 记录密度 |
+| actions | in priority order: 停止 (only while running, `admin.sessions.abort`); 提交审核 / Submit for review (`primary`, P-WS-19); panel toggle (P-SH-04) |
+| overflow actions | `overflow: true`, in this order: `rename`, `workspace_tags` (dialog), `voice_call_open`, `archive` or `restore`, delete (`destructive`), 记录密度 简洁, 标准, 详细 (`pressed` marks the current one) |
+
+**P-WS-19** 提交审核 calls `admin.workspace.proposals.submit({ sessionId })`. It is listed for a `coding` workspace with a started task, not running, with changed files, whose newest proposal is not `pending_approval`, `approved` or `deploying`. It runs at once with `loading`. The server also requires a clean worktree and a clean live checkout; a refusal shows its message in an error toast and changes nothing. A successful submit shows the proposal under 关联.
 
 Admin-session procedures `admin.workspace.proposals.{submit,review,merge}` are available for governed coding proposals ([GAP-08](README.md#backend-gaps)); merge requires an approved proposal and a clean, unmoved base and never pushes or restarts. Sandbox and maintenance workspaces show no repository meta and no 改动.
 

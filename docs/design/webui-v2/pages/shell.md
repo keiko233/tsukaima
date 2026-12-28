@@ -16,7 +16,7 @@ The shell is its own layer and lands before every page layer. Pages not yet rede
 
 **P-SH-01** The root is `h-dvh overflow-clip`; only panes scroll. Sidebar `bg-sidebar` with a right border; main `bg-background`; panel `bg-sidebar` with a left border.
 
-**P-SH-02** Frames live in `apps/web/src/routes/_modules/shell/`: `app-frame.tsx`, `app-rail.tsx`, `tab-bar.tsx`, `sidebar-frame.tsx`, `inspector-frame.tsx`, `log-dock.tsx`, `connection-banner.tsx`. Page headers use [PageHeader](../components-content.md#pageheader).
+**P-SH-02** Frames live in `apps/web/src/routes/_modules/shell/`: `app-frame.tsx`, `app-rail.tsx`, `tab-bar.tsx`, `sidebar-frame.tsx`, `inspector-frame.tsx`, `log-dock.tsx`, `connection-banner.tsx`. Page headers use [PageHeader](../components-content.md#pageheader) and pass `actions` as `PageHeaderAction[]` plus `extra` ([C-PH](../components-content.md#pageheader)); `SidebarHeader` actions stay a node. Sidebar and panel splits use `Resizable`, `ResizablePanel` and `ResizableHandle`; the drawer and sheet forms of the panel use `Drawer` (`side="right"` or `"bottom"`). `tab-bar.tsx` publishes its height the way SaveBar does ([C-TST-02](../components-overlays.md#toast)). `ToastProvider`, `UnsavedChangesProvider` (`main.tsx`) and `UnsavedChangesBlocker` (`__root.tsx`) stay mounted as they are.
 
 **P-SH-03** Each destination is one file, `shell/destinations/<id>.tsx`, so page layers change only their own:
 
@@ -33,7 +33,9 @@ interface Destination {
 }
 ```
 
-**P-SH-04** A page renders its right panel as `<Inspector title actions>`; `inspector-frame.tsx` decides docked, drawer or sheet, adds the `panel-right` toggle to the page header, and keeps open state per destination (`tsukaima.webui.panel.<id>.v1`, open by default when wide). Widths are stored as `tsukaima.webui.sidebar-width.v3` and `tsukaima.webui.inspector-width.v1`.
+The inbox `useBadge` returns the number of `items` from `admin.inbox.list` ([P-IN-04](inbox.md#what-is-in-the-feed)); it shows nothing while the feed is loading or has failed.
+
+**P-SH-04** A page renders its right panel as `<Inspector title actions>`; `inspector-frame.tsx` decides docked, drawer or sheet and keeps open state per destination (`tsukaima.webui.panel.<id>.v1`, open by default when wide). Its header toggle is a `PageHeaderAction` (icon `panel-right`, `pressed` while open) that `useInspectorToggle()` returns; the page puts it in its `actions`, after the primary. Widths are stored as `tsukaima.webui.sidebar-width.v3` and `tsukaima.webui.inspector-width.v1`.
 
 **P-SH-05** Until a page layer replaces it, a destination shows the existing page: 待处理 the pending requests list, 资料库 the memories page, 联系人 the users and groups lists with a segmented switch, 任务 the existing tasks, schedules and goals screens behind a section switch in its sidebar. No empty stubs.
 
@@ -62,20 +64,22 @@ Exactly [IA-01…08](../README.md#information-architecture). Additions:
 
 ## Command palette
 
-[CommandPalette](../components-overlays.md#commandpalette) opened by the rail search button, `Ctrl K`, the search IconButton in compact list headers, and the More search field. Data providers: `routes/_modules/palette/providers/<group>.ts`, one per group.
+[CommandPalette](../components-overlays.md#commandpalette) opened by the rail search button, `Ctrl K`, the search IconButton in compact list headers, and the More search field. Data providers: `routes/_modules/palette/providers/<group>.ts`, one per group. The shell owns `open` and `query`, passes all providers' rows as one `items` list and `loading` while any provider fetches. Filter chips, group labels, group order, highlight, `Esc` steps, the compact close button and the item action list are the component's; its strings come from the app's `LocaleProvider` messages.
 
-**P-SH-12** Groups in this order. Contacts has no filter chip and shows only under 全部.
+**P-SH-27** The component filters items by title and detail. Rows a server query already matched (chats, library) and failed-group rows set `matched: true`, so they are not filtered out again. The shell layer adds `matched` to `PaletteItem` if it is not there yet.
+
+**P-SH-12** Groups in the component's order (`PALETTE_GROUP_ORDER`). Library and Contacts have no filter chip and show only under 全部.
 
 | Group | Source and match | Row detail | Opens | Max |
 | --- | --- | --- | --- | --- |
-| 对话 Chats | `admin.sessions.search({query, limit:8})`; with no query, the 6 it returns by default | "{sessionTitle}，{time}"; title `chatTitle`; icon `message-square`, or `square-terminal` for `kind` `workspace` | `/workspace/$id` for workspace, else `/chat/$id` | 8 |
-| 联系人 Contacts | `admin.users.list`, `admin.groups.list`, filtered on name in the browser | "人" / "群，{count} 人" | the contact | 5 |
+| 对话 Chats | `admin.sessions.search({ query, limit: 8 })`, with no query `{ limit: 6 }`; active sessions, matched on chat title, session title, id and kind, not on message text | "{title}，{time of updatedAt}"; title `chatTitle`; icon `message-square`, or `square-terminal` for `kind` `workspace` | `/workspace/$id` for workspace, else `/chat/$id` | 8 |
 | 任务与目标 Tasks and goals | `admin.schedules.list({limit:500})`, `admin.goals.list({limit:200})`, filtered on title | schedule: "{next run}，{targetSessionTitle}"; goal: "{status}，{updated}" | detail page | 5 |
 | 设置 Settings | static index of settings pages and group titles | section name | that page | 5 |
-| 资料库 Library | `admin.media.list({query, limit:5})` (matches the prompt) | "{kind}，{time}"; title is the first 40 characters of `latestOrigin.prompt`, else the kind | media detail | 5 |
+| 资料库 Library | `admin.media.list({ query, limit: 5 })`, matched on the prompt by the server; only with a query | "{kind}，{time}"; title is the first 40 characters of `latestOrigin.prompt`, else the kind | media detail | 5 |
+| 联系人 Contacts | `admin.users.list` (`preferredName`, else `displayName`) and `admin.groups.list` (`title`), filtered on name in the browser; only with a query | "人" / "群，{memberCount} 人" | `/contacts/people/$userId`, `/contacts/groups/$groupId` | 5 |
 | 命令 Commands | below, filtered on label | context | runs | all |
 
-**P-SH-13** Queries are debounced 150 ms; earlier results stay while loading. A failed group shows one row "这一组没加载出来" / "Could not load this group" with 重试; other groups work. Library and media rows are omitted until the library page exists (IA-04).
+**P-SH-13** Queries are debounced 150 ms; earlier results stay while loading. A failed group contributes one row in that group, "这一组没加载出来" / "Could not load this group" with detail 重试; choosing it refetches and leaves the palette open: the row sets `keepOpen: true`, which the shell layer adds to `PaletteItem` with `matched`. Other groups work. Library rows are omitted until the library page exists (IA-04).
 
 | Command | zh-CN | en | Calls | Listed when |
 | --- | --- | --- | --- | --- |
@@ -122,7 +126,9 @@ Exactly [IA-01…08](../README.md#information-architecture). Additions:
 
 ## Connection state
 
-**P-SH-17** When the event stream has been in error for 3 s, a `Banner tone="warning" variant="bar"` sits at the top of the content area ([ERR-04](../README.md#errors-loading-and-offline)) with "现在重试" (reopens the stream). `{time}` is the last event's time. Save, send and every action button are disabled through one `useConnection()` flag from `lib/use-event-stream.ts`; reading and drafting still work. The banner leaves on the next `snapshot` event.
+**P-SH-17** When the event stream has been in error for 3 s, a `Banner tone="warning" variant="bar"` sits at the top of the content area ([ERR-04](../README.md#errors-loading-and-offline)) with "现在重试" (reopens the stream). `{time}` is the last event's time. Save, send and every action button are disabled through one `useConnection()` flag from `lib/use-event-stream.ts`; reading and drafting still work. The banner leaves on the next `snapshot` event. `useEventStream` exposes no state today: the shell adds it, with `useConnection()`.
+
+**P-SH-28** The shell also registers the event types the stream ignores today: `inbox.changed` invalidates `admin.inbox`, and `queue.changed` invalidates `admin.sessions.queue`. The inbox query refreshes on the events in [P-IN-13](inbox.md#data-and-live-updates).
 
 **P-SH-18** Before the session is known, the screen is a centred Spinner named "正在加载" / "Loading".
 

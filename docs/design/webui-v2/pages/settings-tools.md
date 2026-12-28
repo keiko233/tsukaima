@@ -4,7 +4,7 @@
 
 ## Layout
 
-Column max 960. Header 工具与压缩, meta "缩短工具说明，省下上下文" / "Shorter tool descriptions save context", actions 检查更新 (`tools_compression_check_updates`), 让代理压缩 (`tools_compression_compress_agent`, primary).
+Column max 960. Header 工具与压缩, meta "缩短工具说明，省下上下文" / "Shorter tool descriptions save context", actions in priority order: 让代理压缩 (`primary`, `tools_compression_compress_agent`), 检查更新 (`tools_compression_check_updates`).
 
 | Block | Content | Source |
 | --- | --- | --- |

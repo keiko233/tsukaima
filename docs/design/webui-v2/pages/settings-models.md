@@ -7,11 +7,11 @@ Boards: `SettingsModels`, `SettingsProvider`. Rule ids `P-SE-` (shared by every 
 Sidebar per [IA-17](../README.md#information-architecture): title 设置, search "搜索设置项" / "Search settings", groups Tsukaima (模型, 会话默认值, 人设与提示词, 工具与压缩), 系统 (更新与维护, 日志), 这台浏览器 (外观与语言, 退出登录). 日志 opens the log dock and is not a route. `/settings` redirects to `/settings/models`.
 
 **P-SE-01** Search matches page names, group titles and field labels from a static index (the same one the palette uses); a result opens the page with the field in view. No match: "没有找到设置项" / "No setting matches".
-**P-SE-02** Each page says how it saves: meta "改动立即生效" / "Changes apply at once" with the saving and saved mark in the header, or a SaveBar. On compact, `/settings` is the sidebar list.
+**P-SE-02** Each page says how it saves: meta "改动立即生效" / "Changes apply at once" with the saving and saved mark in the header's `extra`, or a SaveBar. On compact, `/settings` is the sidebar list.
 
 ## Models (`/settings/models`)
 
-Column max 960; immediate surface; panel 344 for the selected use. Header 模型, primary action 添加提供商 (`settings_ai_providers_add`).
+Column max 960; immediate surface; panel 344 for the selected use. Header 模型, one action, 添加提供商 (`primary`, `settings_ai_providers_add`).
 
 ### Providers
 
@@ -63,7 +63,7 @@ The links to multimodal plugin settings shown today stay as a last group 插件�
 
 ## Provider (`/settings/models/providers/$providerId`, `new`)
 
-Column max 848; draft surface with SaveBar ("保存并应用" / "Save and apply"). Header: back 回到模型, name, status, 启用 Switch, overflow 删除.
+Column max 848; draft surface with SaveBar ("保存并应用" / "Save and apply"). Header: back 回到模型, name, status (meta); `extra`: 启用 Switch; one action, 删除 (`destructive`, `overflow`).
 
 | Field | Control | `admin.aiProviders.upsert` |
 | --- | --- | --- |

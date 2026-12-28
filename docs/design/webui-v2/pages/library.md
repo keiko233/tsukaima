@@ -24,7 +24,7 @@ Footer: "媒体占用 {size}" / "Media uses {size}" from `totalBytes`. **P-LB-01
 
 ## Media grid
 
-`PageHeader` title of the sidebar row, meta "{count} 个" / "{count} items"; search Input "搜索提示词" / "Search prompts"; view toggle grid or list (browser preference). `Toolbar`: Chips 全部, 图片, 视频, 音频, 文件 (All, Images, Video, Audio, Files); Selects 来源 (six origins: 生成 Generated, 收到 Received, 上传 Uploaded, 设备截图 Screenshot, 头像 Avatar, 发出的文件 Sent file), 对话 (`admin.chats.list`), 模型 (`facets.models`); trailing "按时间，最新在前" / "Newest first".
+`PageHeader` title of the sidebar row, meta "{count} 个" / "{count} items"; `extra`: search Input "搜索提示词" / "Search prompts" and the view toggle grid or list (browser preference). No header actions (上传 is in the sidebar). `Toolbar`: Chips 全部, 图片, 视频, 音频, 文件 (All, Images, Video, Audio, Files); Selects 来源 (six origins: 生成 Generated, 收到 Received, 上传 Uploaded, 设备截图 Screenshot, 头像 Avatar, 发出的文件 Sent file), 对话 (`admin.chats.list`), 模型 (`facets.models`); trailing "按时间，最新在前" / "Newest first".
 
 | Element | Source (`admin.media.list`, `limit` 60, `cursor` on scroll) |
 | --- | --- |
@@ -64,7 +64,7 @@ List view: `Table` with 预览, 名称, 类型, 大小, 对话, 时间.
 
 ## Media detail
 
-Column max 960; panel 344. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}", previous and next (`←` `→`), favorite, delete.
+Column max 960; panel 344. Header: back 回到媒体 / Back to media, title as the tile, meta time and "{i} / {loaded}". `extra`: previous and next IconButtons (`←` `→`). Actions in priority order: 收藏 (`pressed` when favorite), 删除 (`destructive`).
 
 | Region | Content (`admin.media.get`) |
 | --- | --- |
@@ -84,7 +84,7 @@ Column max 960; panel 344. Header: back 回到媒体 / Back to media, title as t
 
 | Region | Content | Plugin RPC |
 | --- | --- | --- |
-| header | 表情包, meta "{packs} 套，{items} 张，累计发出 {uses} 次" / "{packs} packs, {items} stickers, sent {uses} times"; 导入 | `packs.list` |
+| header | 表情包, meta "{packs} 套，{items} 张，累计发出 {uses} 次" / "{packs} packs, {items} stickers, sent {uses} times"; one action, 导入 (`primary`) | `packs.list` |
 | tabs | 素材, 等待审核 {n}, 导入, 设置 (`panel_library`, `panel_review`, `panel_import`, `panel_settings`) | `candidates.list` |
 | pack chips | 全部 and each pack with counts; 只看已停用 / Disabled only; search name, emotion, keyword | `items.list` |
 | grid | 120 tiles, name and "{count} 次"; `item_disabled_short` | |
@@ -96,7 +96,7 @@ Plugin strings stay in the plugin's catalog; new ones are added there.
 
 ## Memories
 
-`PageHeader` 记忆, meta "{count} 条，{pending} 条等你审核" / "{count} memories, {pending} to review"; search (`memories_search_placeholder`); overflow 清理过期, 压缩会话记忆. `Toolbar`: Chips 全部, 人, 群和对话, 项目, 人格, 通用, 临时 (`user`, `conversation`, `project`, `persona`, `global`, `ephemeral`); Selects 类型 (`memories_filter_kind`), 状态 (default 有效). A `projectId` param shows a removable Chip.
+`PageHeader` 记忆, meta "{count} 条，{pending} 条等你审核" / "{count} memories, {pending} to review"; `extra`: search (`memories_search_placeholder`). Actions, both `overflow`, in this order: 清理过期, 压缩会话记忆. `Toolbar`: Chips 全部, 人, 群和对话, 项目, 人格, 通用, 临时 (`user`, `conversation`, `project`, `persona`, `global`, `ephemeral`); Selects 类型 (`memories_filter_kind`), 状态 (default 有效). A `projectId` param shows a removable Chip.
 
 | Group | Rows |
 | --- | --- |

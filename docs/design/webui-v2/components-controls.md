@@ -39,7 +39,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 | State | Behaviour |
 | --- | --- |
 | focus-visible | ring per F-FOC-01 |
-| loading | spinning `loader-circle` replaces the leading icon (or is added), label and width unchanged, `aria-busy="true"`, clicks ignored, stays focusable |
+| loading | spinning `loader-circle`, `aria-busy="true"`, clicks ignored, stays focusable. It replaces the leading icon; without one it sits over the label, which keeps its space and its accessible name. The width never changes |
 | disabled | `opacity-45`; if the reason is not obvious, a Tooltip or adjacent text states it |
 
 **C-BTN-03** `Enter` and `Space` activate. A link rendered as a button keeps link semantics.
@@ -64,7 +64,7 @@ interface IconButtonProps extends Omit<ButtonProps, "children" | "leadingIcon" |
 | `lg` | 40 × 40 | 20 |
 
 **C-ICB-02** Radius 6, no border, `text-muted-foreground`, hover `bg-hover`. `pressed`: `bg-accent-soft text-accent-ink`.
-**C-ICB-03** `label` sets `aria-label`; a Tooltip shows it (never the `title` attribute). For toggles the label stays the same in both states.
+**C-ICB-03** `label` sets `aria-label`; a Tooltip shows it (never the `title` attribute). A disabled IconButton uses `aria-disabled` rather than `disabled`, so it stays focusable and its tooltip stays reachable. For toggles the label stays the same in both states.
 
 ## TextLink
 
@@ -243,6 +243,8 @@ interface SegmentedControlProps<V extends string> {
 | `md` | 32 | 28 |
 | touch | 44 | 40 |
 
+On touch the segment is drawn 40 high and its hit area is 44 (F-LAY-06), without overlapping its neighbours.
+
 **C-SEG-02** Radio group semantics (`@ui-sdk/react/segmented-control`). It never wraps: if labels do not fit, use Select.
 
 ## Tabs
@@ -272,4 +274,4 @@ interface ChipProps {
 ```
 
 **C-CHP-01** 28 high (44 touch, padding x 14), pill, padding x 10, gap 6, `text-sm`. Default `bg-card text-ink-soft border-line2`; selected `bg-accent-soft text-accent-ink border-accent-line` 500. Count `text-xs muted-foreground tabular-nums`; icon 14.
-**C-CHP-02** A filter chip is a button with `aria-pressed`. A removable chip has its own remove button with `x` 12 and a name ("移除「催促」" / "Remove “urge”"); `Backspace`/`Delete` on the focused chip removes it. A group of chips is a labelled `role="group"` (from `@ui-sdk/react/toolbar` when arrow navigation is wanted).
+**C-CHP-02** A filter chip is a button with `aria-pressed`. A removable chip has its own remove button with `x` 12 and a name ("移除「催促」" / "Remove “urge”"); `Backspace`/`Delete` on the focused chip removes it and moves focus to the next chip, else the previous one, else the group. The remove button's hit area is 44 on touch. A group of chips is a labelled `role="group"` (from `@ui-sdk/react/toolbar` when arrow navigation is wanted).

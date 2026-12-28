@@ -15,7 +15,7 @@ The selection is search `persona=<id>` or `prompt=<key>`.
 
 ## Persona editor
 
-Draft surface with SaveBar. Header: name, 全局默认 `Tag`, overflow 复制, 设为全局默认 (`prompts_bind_global`).
+Draft surface with SaveBar. Header: name, 全局默认 `Tag` (meta); actions, both `overflow`, in this order: 设为全局默认 (`prompts_bind_global`), 复制.
 
 | Field | Control | `admin.personas.upsert` |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Draft surface with SaveBar. Header: name, 全局默认 `Tag`, overflow 复制, �
 
 ## Prompt editor
 
-Header: prompt name, state Tag, 恢复内置 (`prompts_reset`). Textarea mono autoGrow with the effective text; Disclosure 查看内置版本 (`prompts_builtin`); a Switch 允许 Tsukaima 修改 (`prompts_agent_access`, hint `prompts_agent_description`, `admin.prompts.setAgentAccess`).
+Header: prompt name, state Tag (meta); one action, 恢复内置 (`prompts_reset`). Textarea mono autoGrow with the effective text; Disclosure 查看内置版本 (`prompts_builtin`); a Switch 允许 Tsukaima 修改 (`prompts_agent_access`, hint `prompts_agent_description`, `admin.prompts.setAgentAccess`).
 
 **P-SE-25** Save calls `admin.prompts.update({key, override, expectedOverride})`. A conflict keeps the draft, says "这段提示词刚被别处改过" / "This prompt was changed elsewhere" and offers 查看最新 / Show latest.
 **P-SE-26** 恢复内置 runs at once with **undo** (saving the previous override again), replacing the interim confirmation.

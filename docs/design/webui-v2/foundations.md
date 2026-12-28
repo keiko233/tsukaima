@@ -111,7 +111,7 @@ Implemented once in `apps/web/src/app.css`. Board: `Foundations`.
 | `rounded-2xl` | 12 | dialogs, palette, sheets (top corners) |
 | `rounded-full` | | status badges, chips, switches, meters, people avatars |
 
-**F-SIZ-04** Icons are Lucide only, stroke 1.75 (set once: `svg.lucide { stroke-width: 1.75 }`); 2.25 in status badges, 2 in status glyphs.
+**F-SIZ-04** Icons are Lucide only, stroke 1.75 (set once: `svg.lucide { stroke-width: 1.75 }`); 2.25 in status badges, 2 in status glyphs. The global rule must not override the status strokes: a CSS declaration beats the SVG `stroke-width` attribute, so scope the global rule or set the status strokes in CSS, and test the computed value.
 
 | Utility | Size | Use |
 | --- | --- | --- |
@@ -179,7 +179,7 @@ Implemented once in `apps/web/src/app.css`. Board: `Foundations`.
 **F-LAY-03** Page frame: header (min 56) + scrolling body (padding 24 inline, 20 block; blocks 24 or 28 apart) + optional bar. Only panes scroll; the shell never does.
 **F-LAY-04** Breakpoints: compact `< 768` (`max-md:`), medium 768–1199, wide `≥ 1200` (`--breakpoint-wide: 75rem`, `wide:`). The right panel is docked only when wide. Behaviour per IA-19.
 **F-LAY-05** Components that live in panes respond to their container, not the viewport (for example, a preference row stacks below 34rem). Nothing scrolls horizontally except tables, code and chip rows inside their own box.
-**F-LAY-06** Touch: `@custom-variant touch` matches `(max-width: 767px), (pointer: coarse)`. Under it every interactive target is at least 44 × 44, either by size or by an expanded hit area, and text inputs use 16 px type to avoid focus zoom (the only non-scale size, set in the Input component).
+**F-LAY-06** Touch: `@custom-variant touch` matches `(max-width: 767px), (pointer: coarse)`. Under it every interactive target is at least 44 × 44, either by size or by an expanded hit area (hit areas of neighbours never overlap), and text inputs use 16 px type to avoid focus zoom (the only non-scale size, set in the Input component).
 
 ## Drift rules
 
