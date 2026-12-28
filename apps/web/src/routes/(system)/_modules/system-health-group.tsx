@@ -30,6 +30,7 @@ import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { formatAmount } from "./data-hygiene-shared";
 import { healthLifecycleStatusKey, runningTasksWarning } from "./system-format";
+import { canStartUpgrade, upgradeReasonLabel } from "./upgrade-center";
 
 function localizeRestartReason(reason: string | undefined): string | undefined {
 	if (reason === undefined || reason.trim().length === 0) return undefined;
@@ -113,6 +114,11 @@ export function SystemHealthGroup({ runningTaskCount = 0 }: { readonly runningTa
 
 	const diagnostics = useQuery(orpc.admin.diagnostics.status.queryOptions());
 	const hygiene = useQuery(orpc.admin.hygiene.status.queryOptions());
+	const upgradeCheck = useQuery({
+		...orpc.admin.upgrade.check.queryOptions(),
+		staleTime: 15_000,
+	});
+	const upgradeStatus = useQuery(orpc.admin.upgrade.status.queryOptions());
 	const restart = useQuery({
 		...orpc.admin.runtime.restartStatus.queryOptions(),
 		refetchInterval: (query) =>
@@ -189,6 +195,29 @@ export function SystemHealthGroup({ runningTaskCount = 0 }: { readonly runningTa
 		restartStatus?.status === "scheduled" || restartStatus?.status === "executing";
 	const localizedReason = localizeRestartReason(restartStatus?.reason);
 	const tasksWarn = runningTasksWarning(runningTaskCount);
+	const canScheduleUpgrade = canStartUpgrade(
+		upgradeCheck.data,
+		upgradeStatus.data,
+		disconnected,
+		scheduleRestart.isPending,
+	);
+	const upgradeDisabledReason = canScheduleUpgrade
+		? undefined
+		: upgradeStatus.data !== null &&
+			  upgradeStatus.data !== undefined &&
+			  (upgradeStatus.data.status === "running" ||
+					upgradeStatus.data.status === "ready" ||
+					upgradeStatus.data.status === "merging" ||
+					upgradeStatus.data.status === "restarting")
+			? upgradeStatus.data.status === "ready"
+				? m.settings_system_upgrade_ready_title()
+				: m.settings_system_upgrade_running_title()
+			: (upgradeReasonLabel(upgradeCheck.data?.reason) ??
+				(upgradeCheck.data?.status === "up_to_date"
+					? m.settings_system_upgrade_up_to_date()
+					: upgradeCheck.data?.status === "diverged"
+						? m.upgrade_status_diverged()
+						: m.upgrade_status_unavailable()));
 
 	return (
 		<>
@@ -292,6 +321,8 @@ export function SystemHealthGroup({ runningTaskCount = 0 }: { readonly runningTa
 								<MenuContent align="end">
 									<MenuItem
 										icon={<Rocket aria-hidden="true" />}
+										disabled={!canScheduleUpgrade}
+										description={upgradeDisabledReason}
 										onSelect={() => setPendingRestartMode("update")}
 									>
 										{m.runtime_update_in_minute()}

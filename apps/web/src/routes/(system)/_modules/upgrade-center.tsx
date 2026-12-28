@@ -58,7 +58,7 @@ function modeLabel(mode: UpgradeRecord["mode"]): string {
 	}
 }
 
-function reasonLabel(reason: string | undefined): string | undefined {
+export function upgradeReasonLabel(reason: string | undefined): string | undefined {
 	switch (reason) {
 		case "detached_head":
 			return m.upgrade_reason_detached_head();
@@ -91,6 +91,25 @@ function modeDescription(mode: UpgradeCheck["mode"]): string {
 	if (mode === "fast_forward") return m.upgrade_fast_forward_description();
 	if (mode === "image") return m.upgrade_image_description();
 	return m.upgrade_workspace_description();
+}
+
+export function canStartUpgrade(
+	check: UpgradeCheck | undefined,
+	latest: UpgradeRecord | null | undefined,
+	disconnected: boolean,
+	starting: boolean,
+): boolean {
+	return (
+		!disconnected &&
+		check !== undefined &&
+		check.canUpgrade &&
+		!starting &&
+		latest !== undefined &&
+		(latest === null ||
+			latest.status === "completed" ||
+			latest.status === "failed" ||
+			latest.status === "cancelled")
+	);
 }
 
 export interface UpgradeCardViewProps {
@@ -144,15 +163,7 @@ export function UpgradeCardView({
 		latest !== undefined &&
 		latest.mode !== "image" &&
 		(latest.status === "ready" || latest.status === "running");
-	const canStart =
-		!disconnected &&
-		check.canUpgrade &&
-		!starting &&
-		latest !== undefined &&
-		(latest === null ||
-			latest.status === "completed" ||
-			latest.status === "failed" ||
-			latest.status === "cancelled");
+	const canStart = canStartUpgrade(check, latest, disconnected, starting);
 	const canFinalize = !disconnected && showFinalize && !finalizing;
 	const hasUpdate = check.status === "available";
 	const targetVersion = check.upstreamVersion ?? check.currentVersion;
@@ -243,7 +254,7 @@ export function UpgradeCardView({
 						<span className="text-xs text-muted-foreground">
 							{check.status === "up_to_date"
 								? m.settings_system_upgrade_up_to_date_hint({ version: check.currentVersion || "—" })
-								: (reasonLabel(check.reason) ?? modeDescription(check.mode))}
+								: (upgradeReasonLabel(check.reason) ?? modeDescription(check.mode))}
 						</span>
 					</div>
 					<Button
