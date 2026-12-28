@@ -282,5 +282,14 @@
 	"event_watcher_triggered": "Watcher triggered",
 	"event_human_intervened": "Human takeover",
 	"event_autopilot_status": "Action policy",
-	"event_node_disconnected": "Node disconnected"
+	"event_node_disconnected": "Node disconnected",
+	"last_seen_just_now": "Online just now",
+	"last_seen_minutes_ago": "Last seen {count}m ago",
+	"last_seen_hours_ago": "Last seen {count}h ago",
+	"last_seen_days_ago": "Last seen {count}d ago",
+	"fullscreen_exit": "Exit fullscreen",
+	"disconnected_readonly_hint": "Disconnected. Controls are paused; Emergency stop all will still try.",
+	"emergency_stop_failed": "Emergency stop failed: {error}",
+	"back_to_plugins": "All plugins",
+	"back_to_devices": "Devices"
 }

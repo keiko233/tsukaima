@@ -154,6 +154,19 @@ export function isSameDay(a: Date, b: Date): boolean {
 	);
 }
 
+/** P-PL-10 relative last-seen format: "6 小时前在线" / "Last seen 6h ago". */
+export function formatLastSeen(timestampMs: number, t: PluginI18n, nowMs = Date.now()): string {
+	const diffMs = Math.max(0, nowMs - timestampMs);
+	if (Number.isNaN(diffMs)) return t.t("state_offline");
+	const minutes = Math.floor(diffMs / 60_000);
+	if (minutes < 1) return t.t("last_seen_just_now");
+	if (minutes < 60) return t.t("last_seen_minutes_ago", { count: minutes });
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return t.t("last_seen_hours_ago", { count: hours });
+	const days = Math.floor(hours / 24);
+	return t.t("last_seen_days_ago", { count: days });
+}
+
 /** CP-04 time format: HH:mm today, Yesterday, weekday within 7 days, else short date. */
 export function formatRelativeTime(timestampMs: number, t: PluginI18n, nowMs = Date.now()): string {
 	const date = new Date(timestampMs);

@@ -9,7 +9,7 @@
 	"stat_autopilots": "自主操作循环",
 	"gateway_endpoint": "主服务 WebSocket 接入端点",
 	"gateway_inactive": "宿主单端口接入路由已在插件配置中停用。",
-	"emergency_stop": "全局紧急停止",
+	"emergency_stop": "全部急停",
 	"emergency_stop_done": "已向所有在线设备节点广播紧急停止指令。",
 	"disconnect_node": "断开节点",
 	"node_disconnected": "已断开边缘设备节点。",
@@ -282,5 +282,14 @@
 	"event_watcher_triggered": "监视器触发",
 	"event_human_intervened": "人工接管",
 	"event_autopilot_status": "自主操作策略",
-	"event_node_disconnected": "节点断开"
+	"event_node_disconnected": "节点断开",
+	"last_seen_just_now": "刚刚在线",
+	"last_seen_minutes_ago": "{count} 分钟前在线",
+	"last_seen_hours_ago": "{count} 小时前在线",
+	"last_seen_days_ago": "{count} 天前在线",
+	"fullscreen_exit": "退出全屏",
+	"disconnected_readonly_hint": "连接已断开，暂不可操作；全部急停仍会尝试执行。",
+	"emergency_stop_failed": "急停失败：{error}",
+	"back_to_plugins": "全部插件",
+	"back_to_devices": "设备"
 }
