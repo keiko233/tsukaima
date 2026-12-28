@@ -752,9 +752,9 @@ test.describe("v2 library desktop", () => {
 		expect(previewImgBox?.height ?? 0).toBeLessThanOrEqual((previewBox?.height ?? 0) + 1);
 
 		await page.getByRole("button", { name: "Delete" }).click();
-		const deleteDialog = page.getByRole("alertdialog");
+		// The unsaved-changes dialog may still be animating out, so match this one by name.
+		const deleteDialog = page.getByRole("alertdialog", { name: "Delete “Synthetic Candidate”?" });
 		await expect(deleteDialog).toBeVisible();
-		await expect(deleteDialog).toContainText("Delete “Synthetic Candidate”?");
 		expect(candidateReviewCalls).toHaveLength(0);
 		await deleteDialog.getByRole("button", { name: "Delete" }).click();
 		await expect.poll(() => candidateReviewCalls.length).toBe(1);
