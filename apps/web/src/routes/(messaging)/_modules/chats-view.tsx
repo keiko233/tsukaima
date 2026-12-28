@@ -21,11 +21,7 @@ import { ChatsBackgroundTasks } from "./chats-background-tasks";
 import { ChatsBaselineBanner } from "./chats-baseline-banner";
 import { ChatsFooter } from "./chats-footer";
 import { buildChatsHeaderActions, buildChatsHeaderMeta } from "./chats-header-actions";
-import {
-	SessionInspectorSidebar,
-	storedInspectorTab,
-	type InspectorTab,
-} from "./session-inspector-sidebar";
+import { SessionPanel } from "./session-panel/session-panel";
 import { Transcript } from "./transcript/transcript";
 import { setLedgerDensity, useLedgerDensity } from "./transcript/transcript-density";
 import { useSessionTranscript } from "./transcript/use-session-transcript";
@@ -44,7 +40,6 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 	const [voiceCallOpen, setVoiceCallOpen] = useState(false);
 	const [renameOpen, setRenameOpen] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
-	const [inspectorTab, setInspectorTab] = useState<InspectorTab>(() => storedInspectorTab("chat"));
 
 	const transcript = useSessionTranscript(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
@@ -301,14 +296,8 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 				/>
 			</div>
 
-			<Inspector title={m.inspector_title()}>
-				<SessionInspectorSidebar
-					activeTab={inspectorTab}
-					isRunning={transcript.active}
-					onTabChange={setInspectorTab}
-					session={detail}
-					surface="chat"
-				/>
+			<Inspector title={m.chats_panel_title()}>
+				<SessionPanel sessionId={detail.id} surface="chat" />
 			</Inspector>
 
 			<RenameSessionDialog
