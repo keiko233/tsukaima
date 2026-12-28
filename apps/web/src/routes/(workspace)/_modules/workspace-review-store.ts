@@ -98,27 +98,63 @@ export interface ProposalMergeRequest {
 	readonly targetBranch?: string | null | undefined;
 }
 
+/**
+ * Reads the optional `baseMoved` flag that the server adds for GAP-26.
+ * Remove the property cast once `packages/contracts` exports `baseMoved` on proposal summaries.
+ */
+export function isProposalBaseMoved(proposal: WorkspaceProposalSummary | undefined): boolean {
+	if (!proposal) return false;
+	return Reflect.get(proposal, "baseMoved") === true;
+}
+
+function sameFileSet(a: readonly string[], b: readonly string[]): boolean {
+	if (a.length !== b.length) return false;
+	const sortedA = [...a].toSorted();
+	const sortedB = [...b].toSorted();
+	return sortedA.every((value, index) => value === sortedB[index]);
+}
+
 export function getWorkspaceSubmitState({
 	workspaceDetail,
 	isRunning,
 	changedFileCount,
+	currentDiffChecksum,
+	currentFiles,
 }: {
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
 	readonly isRunning: boolean;
 	readonly changedFileCount: number;
+	readonly currentDiffChecksum?: string | undefined;
+	readonly currentFiles?: readonly string[] | undefined;
 }): WorkspaceSubmitState {
 	if (!workspaceDetail) return { disabled: false, reason: null, show: false };
 	const ws = workspaceDetail.workspace;
 	if (ws.workspaceKind !== "coding") return { disabled: false, reason: null, show: false };
 	if (!ws.taskId || changedFileCount <= 0) return { disabled: false, reason: null, show: false };
 	const newest = workspaceDetail.proposals[0];
-	if (
-		newest &&
-		(newest.status === "pending_approval" ||
+	if (newest && !isProposalBaseMoved(newest)) {
+		if (
+			newest.status === "pending_approval" ||
 			newest.status === "approved" ||
-			newest.status === "deploying")
-	) {
-		return { disabled: false, reason: null, show: false };
+			newest.status === "deploying"
+		) {
+			return { disabled: false, reason: null, show: false };
+		}
+		if (newest.status === "deployed") {
+			const unchangedByChecksum =
+				currentDiffChecksum !== undefined &&
+				newest.diffChecksum !== undefined &&
+				currentDiffChecksum === newest.diffChecksum;
+			const unchangedByFiles =
+				currentFiles !== undefined && sameFileSet(currentFiles, newest.changedFiles);
+			if (
+				unchangedByChecksum ||
+				unchangedByFiles ||
+				(currentDiffChecksum === undefined && currentFiles === undefined)
+			) {
+				return { disabled: false, reason: null, show: false };
+			}
+		}
 	}
 	if (isRunning) {
 		return { disabled: true, reason: "running", show: true };

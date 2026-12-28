@@ -51,6 +51,7 @@ const {
 	formatReviewCommentsMessage,
 	getWorkspaceSubmitState,
 	hasOpenTopOverlay,
+	isProposalBaseMoved,
 } = await import("./workspace-review-store");
 const { formatProposalError } = await import("./workspace-proposal-errors");
 
@@ -173,6 +174,62 @@ describe("workspace-review-store", () => {
 				}),
 			}).show,
 		).toBe(false);
+		const movedPending = {
+			baseMoved: true,
+			changedFiles: ["a.ts"],
+			id: "p-moved",
+			requiresRestart: false,
+			status: "pending_approval",
+			title: "P",
+		};
+		expect(isProposalBaseMoved(movedPending)).toBe(true);
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 1,
+				isRunning: false,
+				workspaceDetail: baseDetail({ proposals: [movedPending] }),
+			}),
+		).toEqual({ disabled: false, reason: null, show: true });
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 1,
+				currentDiffChecksum: "chk-same",
+				currentFiles: ["a.ts"],
+				isRunning: false,
+				workspaceDetail: baseDetail({
+					proposals: [
+						{
+							changedFiles: ["a.ts"],
+							diffChecksum: "chk-same",
+							id: "p-deployed",
+							requiresRestart: false,
+							status: "deployed",
+							title: "D",
+						},
+					],
+				}),
+			}).show,
+		).toBe(false);
+		expect(
+			getWorkspaceSubmitState({
+				changedFileCount: 2,
+				currentDiffChecksum: "chk-new",
+				currentFiles: ["a.ts", "b.ts"],
+				isRunning: false,
+				workspaceDetail: baseDetail({
+					proposals: [
+						{
+							changedFiles: ["a.ts"],
+							diffChecksum: "chk-old",
+							id: "p-deployed",
+							requiresRestart: false,
+							status: "deployed",
+							title: "D",
+						},
+					],
+				}),
+			}).show,
+		).toBe(true);
 		expect(
 			getWorkspaceSubmitState({
 				changedFileCount: 2,

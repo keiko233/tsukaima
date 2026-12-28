@@ -181,6 +181,8 @@ export function WorkspacePage({
 	const doneTodos = todos.filter((todo) => todo.status === "completed").length;
 	const submitState = getWorkspaceSubmitState({
 		changedFileCount: changedFileCount ?? 0,
+		currentDiffChecksum: gitStatus.data?.diffChecksum,
+		currentFiles: gitStatus.data?.files.map((item) => item.path),
 		isRunning: transcript.active,
 		workspaceDetail,
 	});
