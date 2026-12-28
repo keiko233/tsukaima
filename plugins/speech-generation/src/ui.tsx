@@ -96,6 +96,11 @@ function SpeechOverviewPanel() {
 	const profiles = snapshot?.profiles ?? [];
 	const bindings = snapshot?.conversationBindings ?? [];
 
+	const autoReplyModeLabel =
+		snapshot?.autoReplyMode === "mirror-audio"
+			? t.t("auto_mode_mirror_short")
+			: t.t("auto_mode_off_short");
+
 	return (
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_overview_title")}>
 			<PluginSection>
@@ -109,7 +114,7 @@ function SpeechOverviewPanel() {
 							{ label: t.t("profiles_heading"), value: profiles.length },
 							{
 								label: t.t("config_auto_reply_mode"),
-								value: snapshot?.autoReplyMode ?? "off",
+								value: autoReplyModeLabel,
 							},
 							{
 								label: t.t("stat_conversation_overrides"),
@@ -133,11 +138,15 @@ function SpeechOverviewPanel() {
 									{backend.driver}
 								</span>
 							</div>
-							<div className="mt-1 font-mono text-xs text-muted-foreground">
-								id={backend.id}
-								{backend.baseUrl ? ` · ${backend.baseUrl}` : ""}
-								{backend.defaultModel ? ` · ${backend.defaultModel}` : ""}
-								{backend.fishModel ? ` · ${backend.fishModel}` : ""}
+							<div className="mt-1 text-xs text-muted-foreground">
+								{[
+									backend.id === "host-models" ? t.t("host_models_label") : backend.id,
+									backend.baseUrl,
+									backend.defaultModel,
+									backend.fishModel,
+								]
+									.filter((part): part is string => typeof part === "string" && part.length > 0)
+									.join(" · ")}
 							</div>
 						</div>
 					))}
@@ -239,7 +248,7 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "mic",
+	icon: "audio-lines",
 	layout: "wide",
 	pinnable: true,
 	sidebar: {
@@ -256,7 +265,7 @@ export default definePluginUi({
 		},
 		{
 			component: SpeechProfilesPanel,
-			icon: "mic",
+			icon: "audio-lines",
 			id: "profiles",
 			title: (t) => t("panel_profiles_title"),
 		},

@@ -343,8 +343,11 @@ describe("built-in plugin panels", () => {
 		};
 		const en = renderPanel(mediaUnderstandingUi, mediaUnderstandingI18n.bind("en"), mediaPlugin);
 		expect(en).toContain("Media understanding");
+		expect(en).toContain("On");
+		expect(en).not.toContain(">1<");
 		const zh = renderPanel(mediaUnderstandingUi, mediaUnderstandingI18n.bind("zh-cn"), mediaPlugin);
-		expect(zh).toContain("媒体理解");
+		expect(zh).toContain("看图和看视频");
+		expect(zh).toContain("开启");
 	});
 
 	test("shows configured badge on secret fields without exposing stored values (P-PL-14)", () => {

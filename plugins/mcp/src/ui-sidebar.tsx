@@ -1,15 +1,15 @@
 "use client";
 
 import {
+	IconButton,
 	ListRow,
-	SectionLabel,
 	StatusIcon,
 	type StatusKey,
 	usePluginI18n,
 	usePluginNavigation,
 	usePluginRpc,
 } from "@tsukaima/sdk/ui";
-import { Plug, Plus, Server } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MCP_PLUGIN_ID } from "./manifest.ts";
 
@@ -28,6 +28,8 @@ function serverStatusKey(state: string): StatusKey {
 	if (state === "disconnected") return "off";
 	return "unknown";
 }
+
+export const MCP_SERVERS_CHANGED_EVENT = "tsukaima:mcp-servers-changed";
 
 export function McpSidebar() {
 	const t = usePluginI18n();
@@ -48,6 +50,12 @@ export function McpSidebar() {
 
 	useEffect(() => {
 		void loadServers();
+		if (typeof globalThis.window === "undefined") return;
+		const onChanged = () => {
+			void loadServers();
+		};
+		globalThis.window.addEventListener(MCP_SERVERS_CHANGED_EVENT, onChanged);
+		return () => globalThis.window.removeEventListener(MCP_SERVERS_CHANGED_EVENT, onChanged);
 	}, [loadServers]);
 
 	const activePanel = navigation.activePanelId ?? "servers";
@@ -71,55 +79,43 @@ export function McpSidebar() {
 	});
 
 	return (
-		<div className="space-y-3">
-			<div>
-				<SectionLabel>{t.t("sidebar_workspace")}</SectionLabel>
-				<ul className="space-y-0.5">
-					<ListRow
-						variant="nav"
-						selected={activePanel === "servers" && activeSubView === ""}
-						leading={<Plug aria-hidden="true" />}
-						title={t.t("servers")}
-						meta={servers.length}
-						render={<a {...linkProps("servers", "")} />}
-					/>
-					<ListRow
-						variant="nav"
-						selected={activePanel === "add"}
-						leading={<Plus aria-hidden="true" />}
-						title={t.t("panel_add")}
-						render={<a {...linkProps("add")} />}
-					/>
-				</ul>
+		<div className="space-y-2">
+			<div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1">
+				<a
+					{...linkProps("servers", "")}
+					className="truncate text-lg font-semibold text-ink hover:text-accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+				>
+					{t.t("plugin_name")}
+				</a>
+				<IconButton
+					label={t.t("panel_add")}
+					icon={<Plus aria-hidden="true" />}
+					size="sm"
+					onClick={() => navigateTo("add")}
+				/>
 			</div>
 
-			<div className="border-t border-border pt-1">
-				<SectionLabel count={servers.length}>{t.t("sidebar_servers")}</SectionLabel>
-				{servers.length === 0 ? (
-					<p className="px-3 py-1 text-xs text-muted-foreground">
-						{t.t("sidebar_no_servers")}
-					</p>
-				) : (
-					<ul className="space-y-0.5">
-						{servers.map((server) => {
-							const subView = `server:${server.id}`;
-							const isActive = activePanel === "servers" && activeSubView === subView;
-							return (
-								<ListRow
-									key={server.id}
-									variant="nav"
-									selected={isActive}
-									leading={<Server aria-hidden="true" />}
-									title={server.name || server.id}
-									meta={server.tools.length}
-									status={<StatusIcon state={serverStatusKey(server.state)} size={14} />}
-									render={<a {...linkProps("servers", subView)} />}
-								/>
-							);
-						})}
-					</ul>
-				)}
-			</div>
+			{servers.length === 0 ? (
+				<p className="px-2 py-1 text-xs text-muted-foreground">{t.t("sidebar_no_servers")}</p>
+			) : (
+				<ul className="space-y-0.5">
+					{servers.map((server) => {
+						const subView = `server:${server.id}`;
+						const isActive = activePanel === "servers" && activeSubView === subView;
+						return (
+							<ListRow
+								key={server.id}
+								variant="nav"
+								selected={isActive}
+								title={server.name || server.id}
+								meta={t.t("tools_count", { count: server.tools.length })}
+								status={<StatusIcon state={serverStatusKey(server.state)} size={14} />}
+								render={<a {...linkProps("servers", subView)} />}
+							/>
+						);
+					})}
+				</ul>
+			)}
 		</div>
 	);
 }

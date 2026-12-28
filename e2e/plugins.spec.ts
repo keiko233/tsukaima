@@ -6,7 +6,7 @@ const BUILTIN_PLUGINS = [
 	{
 		control: "Reconnect now",
 		id: "onebot-napcat",
-		name: "OneBot / NapCat",
+		name: "OneBot",
 	},
 	{
 		control: "Library",
@@ -17,22 +17,22 @@ const BUILTIN_PLUGINS = [
 	{
 		control: "Run simulation",
 		id: "proactive-scheduler",
-		name: "Proactive scheduler",
+		name: "Proactive messages",
 	},
 	{
-		control: "Add server",
+		control: "No MCP servers are configured yet.",
 		id: "mcp",
 		name: "MCP servers",
 	},
 	{
 		control: "CLI & ACP runtime manager",
 		id: "acp",
-		name: "ACP CLI providers",
+		name: "Coding agents",
 	},
 	{
 		control: "Rescan",
 		id: "skills",
-		name: "Agent Skills",
+		name: "Skills",
 	},
 	{
 		control: "Available models",
@@ -47,12 +47,12 @@ const BUILTIN_PLUGINS = [
 	{
 		control: "Media understanding",
 		id: "media-understanding",
-		name: "Media Understanding",
+		name: "Media understanding",
 	},
 	{
 		control: "Configured TTS Backends",
 		id: "speech-generation",
-		name: "Speech & Persona Voice",
+		name: "Voice",
 	},
 ] as const;
 
@@ -164,7 +164,7 @@ test.describe("plugin toggle undo and disabled state (P-PL-02, P-PL-13)", () => 
 		await expect(mcpSwitch).not.toBeChecked();
 		await page
 			.locator('[data-slot="toast"], [role="status"], [aria-live="polite"]')
-			.filter({ hasText: /Disabled.*mcp/i })
+			.filter({ hasText: /Disabled.*MCP servers/i })
 			.getByRole("button", { name: "Undo" })
 			.first()
 			.click();
@@ -183,7 +183,7 @@ test.describe("onebot settings panel (P-PL-14)", () => {
 
 		await page.goto(new URL("/settings/plugins/onebot-napcat", stack.webUrl).toString());
 		await expect(page).toHaveURL(/\/plugins\/onebot-napcat$/u);
-		const sidebar = page.getByRole("complementary", { name: "OneBot / NapCat" });
+		const sidebar = page.getByRole("complementary", { name: "OneBot" });
 		await sidebar.getByRole("link", { name: "Settings" }).click();
 		await expect(sidebar.getByRole("link", { name: "Configuration" })).toHaveCount(0);
 
@@ -220,6 +220,61 @@ async function hasHorizontalOverflow(page: Page): Promise<boolean> {
 		return el.scrollWidth > el.clientWidth + 1;
 	});
 }
+
+test.describe("zh plugins display names and fixed row order (P-PL-27)", () => {
+	test("shows localized display names without plugin ids and keeps row order on toggle", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page);
+		const stack = await readStackRuntime();
+		await page.evaluate(() => {
+			(
+				globalThis as unknown as {
+					readonly localStorage: { setItem(k: string, v: string): void };
+				}
+			).localStorage.setItem("tsukaima.webui.locale-pref", "zh-cn");
+		});
+		await page.goto(new URL("/plugins", stack.webUrl).toString());
+		await expect(page.getByRole("heading", { name: "插件", level: 1 })).toBeVisible();
+
+		const listText = await page.locator("main").innerText();
+		for (const forbidden of [
+			"onebot-napcat",
+			"proactive-scheduler",
+			"image-generation",
+			"video-generation",
+			"speech-generation",
+			"media-understanding",
+			"结果不确定",
+		]) {
+			expect(listText).not.toContain(forbidden);
+		}
+
+		const orderBefore = await page
+			.locator("main ul li a")
+			.evaluateAll((els) =>
+				els.map((el) =>
+					(el as unknown as { getAttribute(name: string): string | null }).getAttribute("href"),
+				),
+			);
+		const skillsSwitch = page
+			.locator("li", { has: page.locator('a[href$="/plugins/skills"]') })
+			.getByRole("switch");
+		await skillsSwitch.click();
+		await expect(skillsSwitch).not.toBeChecked();
+		const orderAfter = await page
+			.locator("main ul li a")
+			.evaluateAll((els) =>
+				els.map((el) =>
+					(el as unknown as { getAttribute(name: string): string | null }).getAttribute("href"),
+				),
+			);
+		expect(orderAfter).toEqual(orderBefore);
+
+		await page.getByRole("button", { name: "撤销" }).first().click();
+		await expect(skillsSwitch).toBeChecked();
+	});
+});
 
 test.describe("plugins compact viewport", () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

@@ -25,23 +25,25 @@ import { ONEBOT_PLUGIN_ID } from "./manifest.ts";
 const rpcName = (method: string): string => `${ONEBOT_PLUGIN_ID}.${method}`;
 
 function ConnectionPanel() {
-	const { plugin, status, refresh } = usePluginPanel();
+	const { status, refresh } = usePluginPanel();
 	const i18nValue = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
 	const [busy, setBusy] = useState(false);
 	const metrics = status?.metrics ?? {};
 	const details = status?.details ?? {};
+	const unconfigured = status?.code === "status_unconfigured";
 	const statusState =
 		status?.level === "ok"
 			? "on"
-			: status?.level === "warning"
+			: unconfigured || status?.level === "warning"
 				? "wait"
 				: status?.level === "error"
 					? "bad"
 					: "unknown";
-	const statusLabel =
-		status !== null && status.level === "ok"
+	const statusLabel = unconfigured
+		? i18nValue.t("status_unconfigured")
+		: status !== null && status.level === "ok"
 			? i18nValue.t("status_connected")
 			: i18nValue.t("status_disconnected");
 
@@ -50,7 +52,11 @@ function ConnectionPanel() {
 			actions={
 				<>
 					<StatusBadge state={statusState} label={statusLabel} />
-					<Button loading={busy} size="sm" variant="secondary" onClick={async () => {
+					<Button
+						loading={busy}
+						size="sm"
+						variant="secondary"
+						onClick={async () => {
 							setBusy(true);
 							try {
 								await rpc.call(rpcName("reconnect"));
@@ -61,7 +67,8 @@ function ConnectionPanel() {
 							} finally {
 								setBusy(false);
 							}
-						}}>
+						}}
+					>
 						{i18nValue.t("reconnect")}
 					</Button>
 				</>
@@ -75,7 +82,10 @@ function ConnectionPanel() {
 					{ label: i18nValue.t("reconnects"), value: String(metrics.reconnects ?? "—") },
 					{
 						label: i18nValue.t("endpoint"),
-						value: typeof details.endpoint === "string" ? details.endpoint : plugin.runMode,
+						value:
+							typeof details.endpoint === "string" && details.endpoint.trim().length > 0
+								? details.endpoint
+								: i18nValue.t("unset"),
 					},
 				]}
 			/>
@@ -148,14 +158,14 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "plug",
+	icon: "message-circle",
 	layout: "narrow",
 	sidebar: { mode: "none" },
 	surface: "channel",
 	panels: [
 		{
 			component: ConnectionPanel,
-			icon: "plug",
+			icon: "message-circle",
 			id: "connection",
 			title: (t) => t("panel_connection"),
 		},

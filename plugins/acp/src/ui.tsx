@@ -1,7 +1,7 @@
 "use client";
 
-import { Alert, Button, CompactModelRow, ConfirmDialog, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, StatusIcon, Textarea, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
-import { ExternalLink, LogIn, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
+import { Alert, Button, CompactModelRow, ConfirmDialog, SaveBar, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Field, Input, ModelGroupSection, ModelListToolbar, PluginPage, PluginSection, PreferenceRow, Textarea, capabilityChips, definePluginUi, filterModels, groupModels, modelListFilters, useModelListState, usePluginConfig, usePluginI18n, usePluginNavigation, usePluginRpc, usePluginToast, type CompactModelSummary, IconButton } from "@tsukaima/sdk/ui";
+import { ExternalLink, LogIn, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import type {
 	AcpAuthLoginResult,
@@ -23,6 +23,7 @@ import {
 	type AcpToolBridgeMode,
 } from "./config.ts";
 import { i18n } from "./i18n.ts";
+import { CustomPackageRow, RuntimeRow } from "./ui-runtimes.tsx";
 import { AcpSidebar } from "./ui-sidebar.tsx";
 import {
 	errorMessage,
@@ -111,17 +112,6 @@ function presetLabel(t: (key: string) => string, preset: AcpPreset): string {
 	}
 }
 
-function sourceLabel(t: (key: string) => string, source: AcpRuntimeBinaryStatus["source"]): string {
-	switch (source) {
-		case "managed":
-			return t("runtime_source_managed");
-		case "system":
-			return t("runtime_source_system");
-		case "none":
-			return t("runtime_source_none");
-	}
-}
-
 function effortLabel(t: (key: string) => string, level: AcpReasoningLevel): string {
 	switch (level) {
 		case "minimal":
@@ -201,142 +191,6 @@ const LOGIN_RUNTIME_IDS: Readonly<Record<string, AcpAuthPreset>> = {
 
 function isAuthPreset(preset: AcpPreset): preset is AcpAuthPreset {
 	return preset === "antigravity" || preset === "codex" || preset === "claude-code";
-}
-
-function RuntimeRow({
-	authStatus,
-	busy,
-	loggingIn,
-	onCheck,
-	onInstall,
-	onLogin,
-	onUninstall,
-	runtime,
-}: {
-	readonly authStatus?: AcpAuthProviderStatus;
-	readonly busy: boolean;
-	readonly loggingIn: boolean;
-	readonly onCheck: () => void;
-	readonly onInstall: () => void;
-	readonly onLogin?: () => void;
-	readonly onUninstall: () => void;
-	readonly runtime: AcpRuntimeBinaryStatus;
-}) {
-	const t = usePluginI18n();
-	const toast = usePluginToast();
-	const installed = runtime.source !== "none";
-
-	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
-			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1">
-					<StatusIcon state={installed ? "on" : "unknown"} size={14} />
-				</span>
-				<div className="min-w-0 space-y-1">
-					<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-						<span className="font-mono text-base font-medium">{runtime.binaryName}</span>
-						<span className="text-xs text-muted-foreground">{runtime.displayName}</span>
-					</div>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-						<span>{sourceLabel(t.t, runtime.source)}</span>
-						<span className="font-mono">{runtime.version ?? t.t("version_unknown")}</span>
-						{authStatus === undefined || authStatus.authenticated === null ? null : (
-							<span
-								className={
-									authStatus.authenticated
-										? "font-medium text-success"
-										: "text-warning"
-								}
-							>
-								{authStatus.authenticated ? t.t("auth_signed_in") : t.t("auth_signed_out")}
-								{authStatus.detail === undefined ? "" : ` · ${authStatus.detail}`}
-							</span>
-						)}
-					</div>
-					{runtime.binaryPath === undefined ? null : (
-						<div className="font-mono text-xs break-all text-muted-foreground">
-							{t.t("binary_path")}: {runtime.binaryPath}
-						</div>
-					)}
-					{runtime.installMethod === "system" && runtime.installHint !== undefined ? (
-						<p className="text-xs text-muted-foreground">{runtime.installHint}</p>
-					) : null}
-				</div>
-			</div>
-			<div className="flex flex-wrap items-center gap-1.5">
-				{installed && onLogin !== undefined ? (
-					<Button disabled={busy || loggingIn} leadingIcon={<LogIn />} loading={loggingIn} size="sm" variant="secondary" onClick={onLogin}>
-						{loggingIn ? t.t("auth_logging_in") : t.t("auth_login")}
-					</Button>
-				) : null}
-				{runtime.installMethod === "system" ? (
-					<>
-						<Button disabled={busy} size="sm" variant="secondary" onClick={onCheck}>
-							{t.t("runtime_check")}
-						</Button>
-						{runtime.installHint === undefined ? null : (
-							<Button disabled={busy} size="sm" variant="ghost" onClick={() => toast.info(t.t("runtime_install_guide"), runtime.installHint)}>
-								{t.t("runtime_install_guide")}
-							</Button>
-						)}
-					</>
-				) : (
-					<>
-						<Button disabled={busy} size="sm" variant={installed ? "secondary" : "primary"} onClick={onInstall}>
-							{installed ? t.t("runtime_update") : t.t("runtime_install")}
-						</Button>
-						{runtime.source === "managed" ? (
-							<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
-								{t.t("runtime_uninstall")}
-							</Button>
-						) : null}
-					</>
-				)}
-			</div>
-		</div>
-	);
-}
-
-function CustomPackageRow({
-	busy,
-	onUninstall,
-	pkg,
-}: {
-	readonly busy: boolean;
-	readonly onUninstall: () => void;
-	readonly pkg: AcpCustomPackageStatus;
-}) {
-	const t = usePluginI18n();
-	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
-			<div className="flex min-w-0 items-start gap-3">
-				<span className="mt-1">
-					<StatusIcon state={pkg.source === "none" ? "unknown" : "on"} size={14} />
-				</span>
-				<div className="min-w-0 space-y-1">
-					<div className="font-mono text-base font-medium break-all">{pkg.packageName}</div>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-						<span>{sourceLabel(t.t, pkg.source)}</span>
-						<span>
-							{t.t("package_version_spec")}: <span className="font-mono">{pkg.versionSpec}</span>
-						</span>
-						<span>
-							{t.t("package_binary")}: <span className="font-mono">{pkg.binaryName}</span>
-						</span>
-						{pkg.version === undefined ? null : <span className="font-mono">{pkg.version}</span>}
-					</div>
-					{pkg.binaryPath === undefined ? null : (
-						<div className="font-mono text-xs break-all text-muted-foreground">
-							{pkg.binaryPath}
-						</div>
-					)}
-				</div>
-			</div>
-			<Button disabled={busy} size="sm" variant="ghost" onClick={onUninstall}>
-				{t.t("runtime_uninstall")}
-			</Button>
-		</div>
-	);
 }
 
 function AuthLoginCard({
@@ -1066,12 +920,12 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 		}
 	};
 
-	const save = async () => {
-		if (saving || config.saving) return;
+	const save = async (): Promise<boolean> => {
+		if (saving || config.saving) return false;
 		for (const profile of profiles) {
 			if (parseEnvText(profile.envText).invalid.length > 0) {
 				toast.error(t.t("save_failed"), t.t("env_format_error"));
-				return;
+				return false;
 			}
 		}
 		const payloadProfiles = [];
@@ -1085,7 +939,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						issue: parsed.error.issues[0]?.message ?? t.t("unknown_error"),
 					}),
 				);
-				return;
+				return false;
 			}
 			payloadProfiles.push(parsed.data);
 		}
@@ -1096,7 +950,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 			const parsed = parseEnvText(text);
 			if (parsed.invalid.length > 0 || Object.keys(parsed.env).length === 0) {
 				toast.error(t.t("save_failed"), t.t("secret_env_format_error"));
-				return;
+				return false;
 			}
 			profileEnvSecrets[profileId] = parsed.env;
 		}
@@ -1114,20 +968,35 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 			setSecretEnvDrafts({});
 			setProbeState(null);
 			toast.success(t.t("save_success"));
+			return true;
 		} catch (error) {
 			toast.error(t.t("save_failed"), errorMessage(error));
+			return false;
 		} finally {
 			setSaving(false);
 		}
 	};
 
+	const baselineProfiles = useMemo(() => readDraftProfiles(config.value), [configSnapshot]);
+	const dirtyCount = useMemo(() => {
+		let count = 0;
+		if (JSON.stringify(profiles.map(profilePayload)) !== JSON.stringify(baselineProfiles.map(profilePayload))) {
+			count += 1;
+		}
+		for (const text of Object.values(secretEnvDrafts)) {
+			if (text.trim().length > 0) count += 1;
+		}
+		return count;
+	}, [baselineProfiles, profiles, secretEnvDrafts]);
+
+	const discardDraft = () => {
+		setProfiles(baselineProfiles);
+		setSecretEnvDrafts({});
+		setProbeState(null);
+	};
+
 	return (
 		<PluginPage
-			actions={
-				<Button variant="primary" disabled={saving || config.saving} leadingIcon={<Save />} size="sm" onClick={() => void save()}>
-					{t.t("save")}
-				</Button>
-			}
 			description={t.t("plugin_description")}
 			title={t.t("panel_acp")}
 		>
@@ -1193,13 +1062,13 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 									})}
 								</div>
 							)}
-							<div className="pt-2 font-mono text-xs break-all text-muted-foreground">
+							<div className="px-4 py-2 font-mono text-xs break-all text-muted-foreground">
 								{t.t("tools_root_dir")}: {runtimeStatus.toolsRootDir}
 							</div>
 						</>
 					)}
 
-					<div className="mt-4 space-y-2 border-t border-border pt-3">
+					<div className="mt-2 space-y-2 border-t border-border px-4 py-3">
 						<div>
 							<div className="text-xs font-medium">{t.t("custom_packages")}</div>
 							<p className="text-xs text-muted-foreground">{t.t("custom_packages_hint")}</p>
@@ -1606,6 +1475,14 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 						removeActiveProfile();
 					}}
 				/>
+			<SaveBar
+				dirtyCount={dirtyCount}
+				name={t.t("plugin_name")}
+				saving={saving || config.saving}
+				saveLabel={t.t("save")}
+				onDiscard={discardDraft}
+				onSave={save}
+			/>
 		</PluginPage>
 	);
 }
@@ -1618,7 +1495,7 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "terminal",
+	icon: "square-terminal",
 	layout: "wide",
 	pinnable: true,
 	sidebar: { component: AcpSidebar, mode: "custom" },
@@ -1626,7 +1503,7 @@ export default definePluginUi({
 	panels: [
 		{
 			component: AcpRuntimesPanel,
-			icon: "terminal",
+			icon: "square-terminal",
 			id: "runtimes",
 			title: (t) => t("panel_runtimes"),
 		},

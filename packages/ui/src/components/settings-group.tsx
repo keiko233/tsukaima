@@ -50,7 +50,7 @@ export function SettingsGroup({
 					) : null}
 				</header>
 			) : null}
-			<div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+			<div className="min-w-0 overflow-clip rounded-xl border border-border bg-card">
 				{children}
 			</div>
 		</section>

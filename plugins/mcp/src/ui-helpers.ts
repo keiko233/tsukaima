@@ -185,9 +185,9 @@ export function buildServerInput(form: FormState) {
 	const allowedTools = splitList(form.allowedTools);
 	const disabledTools = splitList(form.disabledTools);
 	return {
-		...(allowedTools.length === 0 ? {} : { allowedTools }),
+		allowedTools,
 		deferred: form.deferred,
-		...(disabledTools.length === 0 ? {} : { disabledTools }),
+		disabledTools,
 		enabled: form.enabled,
 		name: form.name.trim(),
 		scope: form.scope,

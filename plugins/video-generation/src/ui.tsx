@@ -420,11 +420,11 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "image",
+	icon: "film",
 	panels: [
 		{
 			component: VideoGenerationPanel,
-			icon: "activity",
+			icon: "film",
 			id: "video-generation",
 			title: (t) => t("panel_video_generation"),
 		},

@@ -152,11 +152,11 @@ function MediaUnderstandingPanel() {
 				<div className="p-4">
 					<StatGrid
 						items={[
-							{ label: t.t("enabled"), value: enabled ? 1 : 0 },
+							{ label: t.t("enabled"), value: enabled ? t.t("on_label") : t.t("off_label") },
 							{ label: t.t("active_modalities"), value: active.length },
 							{
 								label: t.t("cache_results"),
-								value: snapshot?.cacheResults === false ? 0 : 1,
+								value: snapshot?.cacheResults === false ? t.t("off_label") : t.t("on_label"),
 							},
 							{ label: t.t("max_video_frames"), value: snapshot?.maxVideoFrames ?? 0 },
 						]}
@@ -188,9 +188,6 @@ function MediaUnderstandingPanel() {
 					</div>
 				)}
 			</PluginSection>
-			<p className="text-xs text-muted-foreground">
-				{t.t("config_modalities_hint")}
-			</p>
 		</PluginPage>
 	);
 }
@@ -199,14 +196,14 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "image",
+	icon: "scan-eye",
 	layout: "narrow",
 	sidebar: { mode: "none" },
 	surface: "extension",
 	panels: [
 		{
 			component: MediaUnderstandingPanel,
-			icon: "activity",
+			icon: "scan-eye",
 			id: "media-understanding",
 			title: (t) => t("panel_media"),
 		},

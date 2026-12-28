@@ -261,14 +261,14 @@ export default definePluginUi({
 	description: (t) => t("plugin_description"),
 	displayName: (t) => t("plugin_name"),
 	i18n,
-	icon: "puzzle",
+	icon: "book-open",
 	layout: "narrow",
 	sidebar: { mode: "none" },
 	surface: "extension",
 	panels: [
 		{
 			component: SkillsPanel,
-			icon: "puzzle",
+			icon: "book-open",
 			id: "skills",
 			title: (t) => t("panel_skills"),
 		},

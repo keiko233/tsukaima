@@ -9,7 +9,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { usePinnedPlugins } from "@/lib/pinned-plugins";
 import { m } from "@/paraglide/messages";
-import { pluginRailIcon } from "../../(system)/_modules/plugin-groups";
+import { pluginDisplayName, pluginRailIcon } from "../../(system)/_modules/plugin-groups";
 import { BOTTOM_DESTINATIONS, PRIMARY_DESTINATIONS, type Destination } from "./destinations";
 import { PluginPanelIconGlyph } from "./plugin-icon";
 import { useShellActions } from "./shell-navigation";
@@ -126,15 +126,16 @@ export function AppRail() {
 			<div className="mt-auto flex w-full shrink-0 flex-col items-center gap-1 pt-2">
 				{pinnedPlugins.map((plugin) => {
 					const active = activePinnedId === plugin.id;
+					const displayName = pluginDisplayName(plugin);
 					const shortLabel =
-						plugin.id === "device-control" ? m.shell_plugin_devices_label() : plugin.name;
+						plugin.id === "device-control" ? m.shell_plugin_devices_label() : displayName;
 					return (
-						<Tooltip key={plugin.id} content={plugin.name} side="right">
+						<Tooltip key={plugin.id} content={displayName} side="right">
 							<Link
 								to="/plugins/$pluginId"
 								params={{ pluginId: plugin.id }}
 								aria-current={active ? "page" : undefined}
-								aria-label={plugin.name}
+								aria-label={displayName}
 								className={cn(RAIL_ITEM_BASE, active ? RAIL_ACTIVE : RAIL_INACTIVE)}
 							>
 								<PluginPanelIconGlyph
