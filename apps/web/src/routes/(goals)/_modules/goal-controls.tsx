@@ -1,26 +1,42 @@
+"use client";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Hand, OctagonAlert, Pause, Play, Square } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Hand, OctagonAlert, Pause, Play, Smartphone, Square } from "lucide-react";
 import { useState } from "react";
 import { TERMINAL_GOAL_STATUSES, type GoalRecord } from "@tsukaima/contracts";
-import { ConfirmDialog } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/button";
+import { ConfirmDialog, type PageHeaderAction } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 
-export function GoalControls({ goal }: { goal: GoalRecord }) {
+export function useGoalHeaderActions(goal: GoalRecord): {
+	readonly actions: PageHeaderAction[];
+	readonly confirmDialog: React.ReactNode;
+} {
 	const toast = useToast();
 	const queryClient = useQueryClient();
+	const { disconnected } = useConnection();
 	const [pendingStop, setPendingStop] = useState<"stop" | "emergency" | null>(null);
+
 	const refresh = async () => {
 		await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
 	};
 	const onError = (error: unknown) => {
 		toast.error(m.goals_action_failed(), { description: errorMessage(error) });
 	};
+
 	const pause = useMutation(orpc.admin.goals.pause.mutationOptions({ onError, onSuccess: refresh }));
-	const resume = useMutation(
-		orpc.admin.goals.resume.mutationOptions({ onError, onSuccess: refresh }),
+	const resume = useMutation(orpc.admin.goals.resume.mutationOptions({ onError, onSuccess: refresh }));
+	const takeover = useMutation(
+		orpc.admin.goals.takeover.mutationOptions({
+			onError,
+			onSuccess: async () => {
+				toast.success(m.tasks_v2_goal_takeover_toast({ title: goal.title }));
+				await refresh();
+			},
+		}),
 	);
 	const stop = useMutation(
 		orpc.admin.goals.stop.mutationOptions({
@@ -31,59 +47,114 @@ export function GoalControls({ goal }: { goal: GoalRecord }) {
 			},
 		}),
 	);
-	const takeover = useMutation(
-		orpc.admin.goals.takeover.mutationOptions({ onError, onSuccess: refresh }),
+
+	const terminal = TERMINAL_GOAL_STATUSES.has(goal.status);
+	const pausedOrAttention = goal.status === "paused" || goal.status === "needs_attention";
+
+	const handlePause = () => {
+		void pause.mutateAsync({ goalId: goal.id }).then(() => {
+			toast.show({
+				title: m.tasks_v2_goal_pause_toast({ title: goal.title }),
+				undo: async () => {
+					await resume.mutateAsync({ goalId: goal.id });
+				},
+			});
+		});
+	};
+
+	const handleResume = () => {
+		void resume.mutateAsync({ goalId: goal.id }).then(() => {
+			toast.show({
+				title: m.tasks_v2_goal_resume_toast({ title: goal.title }),
+				undo: async () => {
+					await pause.mutateAsync({ goalId: goal.id });
+				},
+			});
+		});
+	};
+
+	const actions: PageHeaderAction[] = terminal
+		? []
+		: [
+				pausedOrAttention
+					? {
+							id: "resume",
+							label: m.goals_action_resume(),
+							icon: <Play aria-hidden="true" />,
+							disabled: disconnected || resume.isPending,
+							onSelect: handleResume,
+						}
+					: {
+							id: "pause",
+							label: m.goals_action_pause(),
+							icon: <Pause aria-hidden="true" />,
+							disabled: disconnected || pause.isPending,
+							onSelect: handlePause,
+						},
+				{
+					id: "takeover",
+					label: m.goals_action_takeover(),
+					icon: <Hand aria-hidden="true" />,
+					disabled: disconnected || takeover.isPending,
+					onSelect: () => takeover.mutate({ goalId: goal.id }),
+				},
+				{
+					id: "emergency-stop",
+					label: m.goals_action_emergency_stop(),
+					icon: <OctagonAlert aria-hidden="true" />,
+					destructive: true,
+					disabled: disconnected || stop.isPending,
+					onSelect: () => setPendingStop("emergency"),
+				},
+				...(goal.adapterKind === "device"
+					? [
+							{
+								id: "open-device",
+								label: m.tasks_v2_goal_open_device(),
+								icon: <Smartphone aria-hidden="true" />,
+								overflow: true,
+								render: <Link to="/plugins/$pluginId" params={{ pluginId: "device-control" }} />,
+							},
+						]
+					: []),
+				{
+					id: "stop",
+					label: m.goals_action_stop(),
+					icon: <Square aria-hidden="true" />,
+					destructive: true,
+					overflow: true,
+					disabled: disconnected || stop.isPending,
+					onSelect: () => setPendingStop("stop"),
+				},
+			];
+
+	const confirmDialog = (
+		<ConfirmDialog
+			open={pendingStop !== null}
+			onOpenChange={(open) => {
+				if (!open) setPendingStop(null);
+			}}
+			title={
+				pendingStop === "emergency"
+					? m.tasks_v2_goal_emergency_title({ title: goal.title })
+					: m.tasks_v2_goal_stop_title({ title: goal.title })
+			}
+			description={
+				pendingStop === "emergency"
+					? m.goals_action_emergency_stop_confirm()
+					: m.goals_action_stop_confirm()
+			}
+			confirmLabel={
+				pendingStop === "emergency" ? m.goals_action_emergency_stop() : m.goals_action_stop()
+			}
+			confirmDisabled={disconnected}
+			loading={stop.isPending}
+			onConfirm={async () => {
+				if (pendingStop === null) return;
+				await stop.mutateAsync({ emergency: pendingStop === "emergency", goalId: goal.id });
+			}}
+		/>
 	);
 
-	if (TERMINAL_GOAL_STATUSES.has(goal.status)) return null;
-	const pausedOrAttention = goal.status === "paused" || goal.status === "needs_attention";
-	return (
-		<div className="flex shrink-0 items-center gap-1">
-			{pausedOrAttention ? (
-				<Button variant="primary" type="button" size="sm" disabled={resume.isPending} onClick={() => resume.mutate({ goalId: goal.id })}>
-					<Play className="size-3.5" />
-					{m.goals_action_resume()}
-				</Button>
-			) : (
-				<Button type="button" variant="ghost" size="sm" disabled={pause.isPending} onClick={() => pause.mutate({ goalId: goal.id })}>
-					<Pause className="size-3.5" />
-					{m.goals_action_pause()}
-				</Button>
-			)}
-			<Button type="button" variant="ghost" size="sm" disabled={takeover.isPending} onClick={() => takeover.mutate({ goalId: goal.id })}>
-				<Hand className="size-3.5" />
-				{m.goals_action_takeover()}
-			</Button>
-			<Button type="button" variant="ghost" size="sm" disabled={stop.isPending} onClick={() => setPendingStop("stop")}>
-				<Square className="size-3.5" />
-				{m.goals_action_stop()}
-			</Button>
-			<Button type="button" variant="danger" size="sm" disabled={stop.isPending} onClick={() => setPendingStop("emergency")}>
-				<OctagonAlert className="size-3.5" />
-				{m.goals_action_emergency_stop()}
-			</Button>
-			<ConfirmDialog
-				open={pendingStop !== null}
-				onOpenChange={(open) => {
-					if (!open) setPendingStop(null);
-				}}
-				title={
-					pendingStop === "emergency" ? m.goals_action_emergency_stop() : m.goals_action_stop()
-				}
-				description={
-					pendingStop === "emergency"
-						? m.goals_action_emergency_stop_confirm()
-						: m.goals_action_stop_confirm()
-				}
-				confirmLabel={
-					pendingStop === "emergency" ? m.goals_action_emergency_stop() : m.goals_action_stop()
-				}
-				loading={stop.isPending}
-				onConfirm={() => {
-					if (pendingStop === null) return;
-					stop.mutate({ emergency: pendingStop === "emergency", goalId: goal.id });
-				}}
-			/>
-		</div>
-	);
+	return { actions, confirmDialog };
 }

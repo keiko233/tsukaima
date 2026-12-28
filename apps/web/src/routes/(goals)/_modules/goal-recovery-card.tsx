@@ -1,6 +1,7 @@
 import type { GoalRecord, GoalRecoveryClass } from "@tsukaima/contracts";
-import { RefreshCw } from "lucide-react";
+import { KeyValue, StatusBadge } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
+import { formatDateTime } from "../../_modules/lib/format";
 
 function classificationLabel(classification: GoalRecoveryClass | undefined): string {
 	switch (classification) {
@@ -24,7 +25,7 @@ function nextRetryLabel(goal: GoalRecord): string {
 	if (targetMs === undefined || !Number.isFinite(targetMs)) {
 		return m.goals_recovery_not_scheduled();
 	}
-	return m.goals_recovery_retry_at({ time: new Date(targetMs).toLocaleString() });
+	return m.goals_recovery_retry_at({ time: formatDateTime(new Date(targetMs).toISOString()) });
 }
 
 export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
@@ -38,59 +39,46 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 	const reason = recovery?.lastReason ?? goal.failureReason;
 
 	return (
-		<section className="rounded-lg border border-border bg-card p-3.5 text-xs">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex items-center gap-1.5 font-medium">
-					<RefreshCw className="size-3.5 text-accent-ink" />
-					{m.goals_recovery_heading()}
-				</div>
-				<span
-					className={
-						enabled
-							? "rounded-sm bg-success-soft px-1.5 py-0.5 font-mono text-xs text-success"
-							: "rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
-					}
-				>
-					{enabled ? m.goals_recovery_enabled() : m.goals_recovery_disabled()}
-				</span>
+		<section className="space-y-2 border-t border-border pt-4">
+			<div className="flex items-center justify-between gap-2">
+				<h3 className="text-sm font-semibold text-ink">{m.goals_recovery_heading()}</h3>
+				<StatusBadge
+					state={enabled ? "on" : "pause"}
+					label={enabled ? m.goals_recovery_enabled() : m.goals_recovery_disabled()}
+				/>
 			</div>
-			<div className="mt-2.5 grid gap-x-4 gap-y-1.5 sm:grid-cols-3">
-				<div>
-					<div className="text-xs uppercase tracking-wide text-muted-foreground">
-						{m.goals_recovery_attempts()}
-					</div>
-					<div className="font-mono text-xs">
-						{m.goals_recovery_attempts_value({
+			<KeyValue
+				items={[
+					{
+						id: "attempts",
+						label: m.goals_recovery_attempts(),
+						value: m.goals_recovery_attempts_value({
 							attempts: String(attempts),
 							max: String(maxAttempts),
-						})}
-					</div>
-				</div>
-				<div>
-					<div className="text-xs uppercase tracking-wide text-muted-foreground">
-						{m.goals_recovery_next_retry()}
-					</div>
-					<div className="font-mono text-xs">{nextRetryLabel(goal)}</div>
-				</div>
-				<div>
-					<div className="text-xs uppercase tracking-wide text-muted-foreground">
-						{m.goals_recovery_classification()}
-					</div>
-					<div className="text-xs">
-						{classificationLabel(recovery?.lastClassification)}
-					</div>
-				</div>
-			</div>
-			{reason ? (
-				<div className="mt-2.5 border-t border-border pt-2">
-					<div className="text-xs uppercase tracking-wide text-muted-foreground">
-						{m.goals_recovery_reason()}
-					</div>
-					<code className="mt-0.5 block break-words font-mono text-xs text-muted-foreground">
-						{reason}
-					</code>
-				</div>
-			) : null}
+						}),
+					},
+					{
+						id: "nextRetry",
+						label: m.goals_recovery_next_retry(),
+						value: nextRetryLabel(goal),
+					},
+					{
+						id: "classification",
+						label: m.goals_recovery_classification(),
+						value: classificationLabel(recovery?.lastClassification),
+					},
+					...(reason
+						? [
+								{
+									id: "reason",
+									label: m.goals_recovery_reason(),
+									value: reason,
+									mono: true,
+								},
+							]
+						: []),
+				]}
+			/>
 		</section>
 	);
 }
