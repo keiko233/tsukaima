@@ -5,15 +5,16 @@ import {
 	type AgentTaskDriver,
 	type AgentTaskStatus,
 } from "@tsukaima/contracts";
-import type { TasksTab } from "@/lib/agent-task-display";
-import { AgentTasksPanel } from "../_modules/agent-tasks-panel";
+import { NowPage } from "../_modules/now-page";
+import type { TasksSourceFilter } from "../_modules/tasks-format";
 
 export type TasksPageSearch = {
 	create?: boolean;
 	driver?: AgentTaskDriver;
 	sessionId?: string;
+	source?: TasksSourceFilter;
 	status?: AgentTaskStatus;
-	tab?: TasksTab;
+	tab?: "live" | "schedules";
 	taskId?: string;
 };
 
@@ -25,14 +26,12 @@ function isStatus(value: unknown): value is AgentTaskStatus {
 	return typeof value === "string" && (AGENT_TASK_STATUSES as readonly string[]).includes(value);
 }
 
+function isSource(value: unknown): value is TasksSourceFilter {
+	return value === "all" || value === "chat" || value === "workspace" || value === "goal";
+}
+
 function TasksRouteComponent() {
-	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<div className="min-h-0 flex-1 overflow-y-auto">
-				<AgentTasksPanel />
-			</div>
-		</div>
-	);
+	return <NowPage />;
 }
 
 export const Route = createFileRoute("/(tasks)/tasks/")({
@@ -55,6 +54,7 @@ export const Route = createFileRoute("/(tasks)/tasks/")({
 		...(typeof search.sessionId === "string" && search.sessionId.length > 0
 			? { sessionId: search.sessionId }
 			: {}),
+		...(isSource(search.source) ? { source: search.source } : {}),
 		...(isStatus(search.status) ? { status: search.status } : {}),
 		...(search.tab === "live" || search.tab === "schedules" ? { tab: search.tab } : {}),
 		...(typeof search.taskId === "string" && search.taskId.length > 0
