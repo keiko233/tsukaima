@@ -89,7 +89,7 @@ describe("plugin config form", () => {
 	test("shows configured and unset placeholders for secret fields", () => {
 		const configured = renderToStaticMarkup(
 			<PluginConfigForm
-				labels={{ configured: "Stored", unset: "Missing" }}
+				labels={{ configured: "Stored", configuredBadge: "Configured", unset: "Missing" }}
 				onSave={() => {}}
 				schema={schema}
 				secretKeys={["accessToken"]}
@@ -98,9 +98,10 @@ describe("plugin config form", () => {
 			/>,
 		);
 		expect(configured).toContain("Stored");
+		expect(configured).toContain("Configured");
 		const unset = renderToStaticMarkup(
 			<PluginConfigForm
-				labels={{ configured: "Stored", unset: "Missing" }}
+				labels={{ configured: "Stored", configuredBadge: "Configured", unset: "Missing" }}
 				onSave={() => {}}
 				schema={schema}
 				secretKeys={["accessToken"]}
@@ -109,6 +110,7 @@ describe("plugin config form", () => {
 			/>,
 		);
 		expect(unset).toContain("Missing");
+		expect(unset).not.toContain(">Configured<");
 	});
 
 	test("renders grouped sections and appends unlisted keys", () => {
