@@ -199,6 +199,7 @@
 	"tasks_v2_goal_fact_stop_open": "Open-ended until paused",
 	"tasks_v2_goal_fact_recovery": "Auto-recovery",
 	"tasks_v2_goal_fact_recovery_value": "Used {attempts} of {max}",
+	"tasks_v2_goal_fact_recovery_attempts_only": "Used {attempts}",
 	"tasks_v2_goal_fact_capabilities": "Capabilities",
 	"tasks_v2_goal_fact_created": "Created",
 	"tasks_v2_goal_fact_heartbeat": "Last heartbeat",

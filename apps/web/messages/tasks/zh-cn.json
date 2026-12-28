@@ -199,6 +199,7 @@
 	"tasks_v2_goal_fact_stop_open": "持续运行直到暂停",
 	"tasks_v2_goal_fact_recovery": "自动恢复",
 	"tasks_v2_goal_fact_recovery_value": "已用 {attempts} 次，最多 {max} 次",
+	"tasks_v2_goal_fact_recovery_attempts_only": "已用 {attempts} 次",
 	"tasks_v2_goal_fact_capabilities": "可用能力",
 	"tasks_v2_goal_fact_created": "创建时间",
 	"tasks_v2_goal_fact_heartbeat": "最近心跳",

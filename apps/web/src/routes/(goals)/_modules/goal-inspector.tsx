@@ -15,8 +15,19 @@ import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
-import { GoalRecoveryCard } from "./goal-recovery-card";
 import { GoalFastPathModelHeader } from "./goal-timeline";
+
+function nextRetryLabel(goal: GoalRecord): string {
+	const recovery = goal.checkpoint.recovery;
+	if (recovery?.pending !== true) return m.goals_recovery_not_scheduled();
+	const targetMs =
+		recovery.nextResumeAtMs ??
+		(goal.nextRunAt === null ? undefined : Date.parse(goal.nextRunAt));
+	if (targetMs === undefined || !Number.isFinite(targetMs)) {
+		return m.goals_recovery_not_scheduled();
+	}
+	return m.goals_recovery_retry_at({ time: formatDateTime(new Date(targetMs).toISOString()) });
+}
 
 function budgetExhaustedNote(mode: GoalRecord["stopPolicy"]["onBudgetExhausted"]): string {
 	switch (mode) {
@@ -123,8 +134,45 @@ export function GoalInspector({
 	const { budget, usage } = goal;
 	const policy = goal.stopPolicy.autoRecover;
 	const recovery = goal.checkpoint.recovery;
+	const showRecovery = policy?.enabled === true || recovery !== undefined;
 	const attempts = recovery?.attempts ?? 0;
-	const maxAttempts = policy?.maxAttempts ?? 5;
+	const recoveryReason = recovery?.lastReason?.trim();
+
+	const recoveryFactItems = showRecovery
+		? [
+				{
+					id: "recovery",
+					label: m.tasks_v2_goal_fact_recovery(),
+					value:
+						policy?.maxAttempts !== undefined
+							? m.tasks_v2_goal_fact_recovery_value({
+									attempts: String(attempts),
+									max: String(policy.maxAttempts),
+								})
+							: m.tasks_v2_goal_fact_recovery_attempts_only({
+									attempts: String(attempts),
+								}),
+				},
+				...(recovery !== undefined
+					? [
+							{
+								id: "nextRetry",
+								label: m.goals_recovery_next_retry(),
+								value: nextRetryLabel(goal),
+							},
+							...(recoveryReason
+								? [
+										{
+											id: "recoveryReason",
+											label: m.goals_recovery_reason(),
+											value: recoveryReason,
+										},
+									]
+								: []),
+						]
+					: []),
+			]
+		: [];
 
 	const factItems = [
 		...(goal.targetId
@@ -138,14 +186,7 @@ export function GoalInspector({
 					? m.tasks_v2_goal_fact_stop_open()
 					: m.tasks_v2_goal_fact_stop_done(),
 		},
-		{
-			id: "recovery",
-			label: m.tasks_v2_goal_fact_recovery(),
-			value: m.tasks_v2_goal_fact_recovery_value({
-				attempts: String(attempts),
-				max: String(maxAttempts),
-			}),
-		},
+		...recoveryFactItems,
 		...(goal.allowedCapabilities.length > 0
 			? [
 					{
@@ -248,8 +289,6 @@ export function GoalInspector({
 			<div className="border-t border-border pt-3">
 				<KeyValue items={factItems} />
 			</div>
-
-			<GoalRecoveryCard goal={goal} />
 		</div>
 	);
 }
