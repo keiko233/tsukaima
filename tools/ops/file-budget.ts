@@ -173,7 +173,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"plugins/onebot-napcat/src/protocol/normalize.ts": 1164,
 	"plugins/proactive-scheduler/src/scheduler.test.ts": 1401,
 	"plugins/proactive-scheduler/src/service.ts": 1892,
-	"plugins/proactive-scheduler/src/ui.tsx": 648,
 	"plugins/sticker-meme/src/import-service.ts": 892,
 	"plugins/sticker-meme/src/rpc.ts": 1147,
 	"plugins/sticker-meme/src/semantic.ts": 1381,
