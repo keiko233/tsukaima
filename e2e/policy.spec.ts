@@ -9,22 +9,24 @@ test.describe("conversation policy and approval state", () => {
 		const title = `E2E policy ${Date.now()}`;
 		await createLocalChat(page, title);
 
-		// The conversation policy lives in the session inspector's Triggers tab.
-		const inspector = page.getByRole("complementary", { name: "Session inspector" });
-		await inspector.getByRole("tab", { name: "Triggers" }).click();
-		const privateAccess = inspector.getByRole("combobox", { name: "Private access" });
+		// The conversation policy lives in the session panel's Behaviour tab.
+		const panel = page.getByRole("complementary", { name: "Session panel" });
+		await panel.getByRole("tab", { name: "Behaviour" }).click();
+		await panel.getByRole("button", { name: /When to speak/u }).click();
+
+		const privateAccess = panel.getByRole("combobox", { name: "Private access" });
 		await expect(privateAccess).toHaveText("Open");
 		await privateAccess.click();
 		await page.getByRole("option", { name: "Allowlist only" }).click();
 		await expect(privateAccess).toHaveText("Allowlist only");
-		await inspector.getByLabel("Allowlist IDs").fill("e2e-approved-peer");
-		await inspector.getByRole("button", { name: "Save policy" }).click();
+		await panel.getByLabel("Allowlist IDs").fill("e2e-approved-peer");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
 		await expect(page.getByText("Policy saved")).toBeVisible();
 
-		// The persona tab carries the WebUI's audit view for policy revisions.
-		await inspector.getByRole("tab", { name: "Persona" }).click();
-		await expect(inspector.getByRole("heading", { name: "Policy history" })).toBeVisible();
-		const historyRows = inspector
+		// The Related tab carries the WebUI's audit view for policy revisions.
+		await panel.getByRole("tab", { name: "Related" }).click();
+		await expect(panel.getByRole("heading", { name: "Policy history" })).toBeVisible();
+		const historyRows = panel
 			.getByRole("list")
 			.getByRole("listitem")
 			.filter({ hasText: /Version \d+/u });
@@ -33,19 +35,45 @@ test.describe("conversation policy and approval state", () => {
 
 		await page.reload();
 		await expect(page.getByRole("heading", { name: title })).toBeVisible();
-		const reloadedInspector = page.getByRole("complementary", { name: "Session inspector" });
-		await reloadedInspector.getByRole("tab", { name: "Triggers" }).click();
-		await expect(reloadedInspector.getByRole("combobox", { name: "Private access" })).toHaveText(
+		const reloadedPanel = page.getByRole("complementary", { name: "Session panel" });
+		await reloadedPanel.getByRole("tab", { name: "Behaviour" }).click();
+		await reloadedPanel.getByRole("button", { name: /When to speak/u }).click();
+		await expect(reloadedPanel.getByRole("combobox", { name: "Private access" })).toHaveText(
 			"Allowlist only",
 		);
-		await expect(reloadedInspector.getByLabel("Allowlist IDs")).toHaveValue("e2e-approved-peer");
+		await expect(reloadedPanel.getByLabel("Allowlist IDs")).toHaveValue("e2e-approved-peer");
 		// A second save must append a revision and keep exactly one active row.
-		await reloadedInspector.getByLabel("Allowlist IDs").fill("e2e-approved-peer-2");
-		await reloadedInspector.getByRole("button", { name: "Save policy" }).click();
+		await reloadedPanel.getByLabel("Allowlist IDs").fill("e2e-approved-peer-2");
+		await page.getByRole("button", { name: "Save", exact: true }).click();
 		await expect(page.getByText("Policy saved")).toBeVisible();
-		await reloadedInspector.getByRole("tab", { name: "Persona" }).click();
+		await reloadedPanel.getByRole("tab", { name: "Related" }).click();
 		await expect(historyRows).toHaveCount(2);
 		await expect(historyRows.filter({ hasText: "Version 2" })).toHaveCount(1);
 		await expect(historyRows.filter({ hasText: "Active" })).toHaveCount(1);
+	});
+
+	test("marks modified behaviour row, counts it in banner, and resets to default (P-CH-24)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page);
+		const title = `E2E reset ${Date.now()}`;
+		await createLocalChat(page, title);
+
+		const panel = page.getByRole("complementary", { name: "Session panel" });
+		await panel.getByRole("tab", { name: "Behaviour" }).click();
+
+		const busySelect = panel.getByRole("combobox", { name: "Messages during a run" });
+		await busySelect.click();
+		await page.getByRole("option", { name: "Queue until the run ends" }).click();
+
+		await expect(panel.getByText("This session overrides 1 settings")).toBeVisible();
+		await expect(panel.getByText("Modified", { exact: true })).toBeVisible();
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Policy saved")).toBeVisible();
+
+		await panel.getByRole("button", { name: "Reset to default" }).first().click();
+		await page.getByRole("button", { name: "Save", exact: true }).click();
+		await expect(page.getByText("Policy saved")).toBeVisible();
+		await expect(panel.getByText("This session overrides")).toHaveCount(0);
 	});
 });
