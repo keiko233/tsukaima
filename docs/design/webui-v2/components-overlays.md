@@ -173,7 +173,7 @@ interface SaveBarProps {
 ```ts
 interface PaletteItem {
 	id: string;
-	group: "chats" | "tasks" | "settings" | "library" | "commands";
+	group: "chats" | "tasks" | "settings" | "library" | "contacts" | "commands";
 	icon: ReactNode;
 	title: string;
 	detail?: string;
@@ -192,6 +192,6 @@ interface CommandPaletteProps {
 
 The shell is in `@tsukaima/ui`; data providers live in `apps/web/src/routes/_modules/palette/`.
 
-**C-PAL-01** (board `Palette`) Width 640, top 112, radius 12, `shadow-overlay`. Input row 56 high, padding x 20, `search` 20, `text-lg`, `Esc` Kbd. Filter chips 全部, 对话, 任务, 设置, 命令 (All, Chats, Tasks, Settings, Commands). Group labels `text-xs muted-foreground`: 对话, 任务与目标, 设置, 资料库, 命令 (Chats, Tasks and goals, Settings, Library, Commands). Item 40 high, radius 8, padding x 12, icon 16, title `text-base`, detail `text-xs muted-foreground`; highlighted `bg-accent-soft` with `Enter` Kbd. Footer 40 high, top border: "↑ ↓ 选择 / Select", "Ctrl K 对选中项的操作 / Actions for selection".
+**C-PAL-01** (board `Palette`) Width 640, top 112, radius 12, `shadow-overlay`. Input row 56 high, padding x 20, `search` 20, `text-lg`, `Esc` Kbd. Filter chips 全部, 对话, 任务, 设置, 命令 (All, Chats, Tasks, Settings, Commands). Group labels `text-xs muted-foreground`: 对话, 任务与目标, 设置, 资料库, 联系人, 命令 (Chats, Tasks and goals, Settings, Library, Contacts, Commands). Groups without a chip (资料库, 联系人) show only under 全部. Item 40 high, radius 8, padding x 12, icon 16, title `text-base`, detail `text-xs muted-foreground`; highlighted `bg-accent-soft` with `Enter` Kbd. Footer 40 high, top border: "↑ ↓ 选择 / Select", "Ctrl K 对选中项的操作 / Actions for selection".
 **C-PAL-02** Built on `@ui-sdk/react/command` inside a dialog: combobox and listbox semantics, result count announced, empty state "没有匹配「{query}」的结果" / "No results for “{query}”".
 **C-PAL-03** Commands call the same services as the visible controls, obey the same confirm and undo rules, and are listed only when the action is currently available. On compact screens the palette is full screen.

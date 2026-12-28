@@ -1,0 +1,147 @@
+# Page: workspace
+
+`/workspace`, `/workspace/$sessionId`: coding sessions with a run ledger, a composer and a change review. Boards: `Workspace`, `WorkspaceDiff`, `MWorkspace`. Rule ids `P-WS-`. Reuses `Transcript`, `SessionPanel` and `SessionActions` from [chats](chats.md#components-for-other-pages).
+
+Keys in backticks are existing messages (PG-07).
+
+## Layout
+
+| Region | Wide | Medium | Compact |
+| --- | --- | --- | --- |
+| Sidebar | 288 | 288 | list screen |
+| Main | header 56, transcript max 808, composer max 808 | same | header 60, tabs, content, composer |
+| Right panel 工作区面板 | docked 344 | drawer | bottom sheet |
+| Change review (`?view=changes`) | file list 272 + diff, panel closed | file list 240 | file list screen, then diff screen |
+
+## Sidebar
+
+`SidebarHeader` 工作区 with a new IconButton, search (`search_workspaces`), then groups with `SectionLabel`.
+
+| Group (zh / en) | `taskStatus` |
+| --- | --- |
+| 进行中 / Active | `pending`, `approved`, `in_progress`, `awaiting_approval`, `deploying`, none |
+| 已结束 / Finished | `completed`, `failed`, `cancelled` |
+
+**P-WS-01** Rows: StatusIcon from ST-12 (none for no status), title, `updatedAt`, one preview line from `latestMessage`, else `workspaces_empty_preview`; `awaiting_approval` shows 等你确认 / Waiting for you. Sandbox and maintenance rows add a `Tag` (`workspace_sandbox_badge`, `workspace_maintenance_badge`). Source `admin.workspace.list`, refreshed by `workspace.status`. Search matches title, goal, task id and tags.
+
+**P-WS-02** A Disclosure at the end, 显示已归档 / Show archived, refetches with `includeArchived` and lists archived sessions with a restore action.
+
+**P-WS-03** The board's 可以合并 group and its "改了 3 个文件，测试 12/14" subline are omitted: the list carries no proposal state and no check results ([GAP-08](README.md#backend-gaps), [GAP-10](README.md#backend-gaps)).
+
+New session: `admin.workspace.create({})`, one click, then navigate (`toast_workspace_created`, `toast_workspace_create_failed`).
+
+## Header
+
+| Part | Source |
+| --- | --- |
+| title | `admin.workspace.get` → `workspace.title` |
+| meta | `git-branch` 基于 {baseRef} / Based on {baseRef}; "改了 {count} 个文件" / "{count} files changed" from `admin.workspace.git`; 来自对话「{title}」 / From “{title}” linking `parentSessionId`; kind `Tag`; StatusBadge of `taskStatus` |
+| actions | 停止 (only while running, `admin.sessions.abort`); panel toggle; overflow |
+| overflow | `rename`, `workspace_tags` (dialog), `voice_call_open`, `archive` or `restore`, delete, 记录密度 |
+
+The board's 提交审核 is omitted: no procedure submits or reviews a proposal (GAP-08). Sandbox and maintenance workspaces show no repository meta and no 改动.
+
+## Transcript and ledger
+
+**P-WS-04** `Transcript` with `markdown` and `onRequestMode`. The newest run's ledger is open, older ones collapsed; the density switch sits on the open ledger's summary line "第 {n} 步，共用时 {duration}" / "Step {n}, {duration} total".
+
+**P-WS-05** A step whose output is a unified diff renders with diff highlighting and a `+a −d` header; other output is a `CodeBlock`. Step titles are the tool name and its first argument, as recorded.
+
+## Composer
+
+Only for a session that is not archived. A card with `border-border-strong`, radius 10: `Textarea autoGrow` (1 to 8 lines), then a tool row.
+
+| Control | zh-CN / en | Behaviour |
+| --- | --- | --- |
+| reference `at-sign` | 引用会话 / Reference a session | Popover with search over `admin.sessions.search`, up to 10, chips above the field |
+| voice `mic` | `composer_voice_*` | today's record, transcribe, send |
+| placeholder idle | `composer_placeholder` | |
+| placeholder running | Tsukaima 正在工作，你的消息会先排队 / Tsukaima is working; your message will queue | |
+| send idle | 发送 / Send | `admin.sessions.send` mode `follow-up` |
+| send running | 排队发送 / Queue | `Enter`; mode `follow-up` |
+| steer | `Ctrl Enter` 插话 / Steer | mode `steer`, shown as `Kbd` and TextLink while running |
+| send menu | 打断并发送 / Interrupt and send | chevron beside send; mode `interrupt` |
+
+**P-WS-06** Keys follow KB-04, KB-05, KB-11. The stored per-session delivery mode is dropped: the key or menu states the mode each time (today's default, steer, is `Ctrl Enter`). On compact a chip 先排队，跑完再看 opens the three modes with their `delivery_mode_*_hint` lines.
+
+**P-WS-07** The draft stays in `tsukaima.webui.draft.<sessionId>` and is cleared only on success; a `failed` or `uncertain` result keeps it and toasts. Above 7 500 characters a counter "{count} / 8000" shows; over 8000 disables send.
+
+**P-WS-08** The board's attach button is omitted (no upload procedure, [GAP-09](README.md#backend-gaps)). Its queue bar with edit, delete and 现在就说 is omitted: queued messages cannot be listed or changed ([GAP-07](README.md#backend-gaps)); they appear in the transcript with the 排队等待 tag.
+
+## Panel
+
+Tabs 进度, 改动 {n}, 行为, 关联 (Progress, Changes, Behaviour, Related).
+
+| Tab | Content | Source |
+| --- | --- | --- |
+| 进度 | 待办 with "{done} / {total}", StatusIcon per todo | `workspace.todos` |
+| 进度 | 改动: up to eight file paths with 新增, 修改, 删除, 未跟踪 (Added, Modified, Deleted, Untracked); a row opens the review | `admin.workspace.git` |
+| 进度 | `KeyValue` 模型, 上下文 {percent}% with 上下文明细 disclosure, 开始于 | `admin.policies.get`, `admin.sessions.contextStats`, `createdAt` |
+| 进度 | 会话操作 (`SessionActions`) | |
+| 改动 | the full file list | `admin.workspace.git` |
+| 行为 | the chats behaviour tab, without 什么时候说话 and 回复节奏; model and thinking first | [chats](chats.md#行为-behaviour) |
+| 关联 | 任务目标 (`goal`, else `workspace_goal_missing`), 标签, 引用会话 (`references`), 提案 (`proposals`: title, status, "{count} 个文件", 需要重启 / Needs restart), then the chats related sections | `admin.workspace.get` |
+
+The board's 检查 block (type check, tests, lint) is omitted (GAP-10). Line counts per file are omitted from lists: the status call returns none.
+
+**P-WS-09** Tags: a Field with comma-separated values, saved through `admin.workspace.update({tags})`, undo restores the previous list.
+
+## Change review
+
+`?view=changes&file=<path>`; `Esc` or a back button returns to the transcript.
+
+| Region | Content |
+| --- | --- |
+| file list | name, directory below in `muted-foreground`, status word, comment count; selected `bg-accent-soft` |
+| diff header 48 | path in `font-mono`, `+a −d` from the loaded diff, SegmentedControl 改动 / 全文 (`workspace_git_diff`, `workspace_git_code`), SegmentedControl 合并 / 并排 (Unified / Split, wide only), 标为已读 / Mark as read |
+| diff | line numbers, added `success-soft`, removed `destructive-soft`, `+` and `−` marks, syntax highlighting |
+| footer | "{count} 条意见会一起发给 Tsukaima" / "{count} comments will be sent to Tsukaima", 要求修改 / Request changes |
+
+**P-WS-10** Data: `admin.workspace.git({sessionId, path})`, refreshed every 5 s without moving the scroll. Untracked files show full text only. `truncated`: `workspace_git_truncated`; no source: `workspace_git_code_unavailable`; no worktree: `workspace_git_unavailable`; clean: `workspace_git_clean`.
+
+**P-WS-11** A comment is started on a line (hover or keyboard focus shows `message-square-plus`), written in a Textarea, and kept in the browser per session until sent. Its card offers 让 Tsukaima 改 / Ask Tsukaima to change (sends that one) and 删除 / Delete. 要求修改 sends all as one `admin.sessions.send` follow-up: one block per comment with path, line number, the line and the text. Sent comments leave the list; failure keeps them.
+
+**P-WS-12** 标为已读 is browser state per file and content; it dims the row and clears when the file changes. The board's 通过并合并 and 标为已解决 are omitted (GAP-08; a comment is deleted, not resolved).
+
+## States
+
+| Situation | Behaviour |
+| --- | --- |
+| first-run empty | sidebar EmptyState `workspaces_empty_title`, `workspaces_empty`, new button; main `workspace_welcome_title`, `workspace_welcome_description` |
+| filtered empty | `workspaces_no_results`, 清除搜索 |
+| loading | list, transcript and diff `Skeleton` |
+| partial failure | workspace detail failed: header falls back to the session title, panel 进度 shows ErrorState, transcript and composer work; git failed: ErrorState in 改动 only |
+| disconnected | shell banner; send and stop disabled; draft kept |
+| leaving unsaved | 行为 draft guarded; composer drafts and comments persist without asking |
+| irreversible | delete, reset, schedule cancel: ConfirmDialog |
+| reversible | archive, rename, tags, pause: undo |
+| saving, saved | send shows loading; 行为 per SaveBar |
+
+No todos: `workspace_todo_empty`. No references: `workspace_references_empty`. Long paths ellipsize at the start in lists; diff lines scroll sideways inside the diff.
+
+## Where today's features go
+
+| Today | v2 |
+| --- | --- |
+| sidebar new, search | same |
+| strip: task status, repo root, proposal count, task id, tags | header badge; repository path and task id move to 关联 (`workspace_repo`, `workspace_task`); proposals and tags to 关联 |
+| tab context | 进度 (上下文明细), title, goal, kind and tags to header and 关联 |
+| tab model | 行为 |
+| tab todos | 进度 |
+| tab sessions (references) | 关联 |
+| tab git | 改动 and change review |
+| tab data | dropped: it lists fixed table names and never any data |
+| tab schedules | 关联 |
+| composer: reference, voice, delivery mode | composer |
+| run card steer and interrupt | running ledger 插话, 打断 |
+
+## Acceptance
+
+| Id | Check |
+| --- | --- |
+| P-WS-13 | While running, `Enter` queues, `Ctrl Enter` steers, the menu interrupts, and each reaches `admin.sessions.send` with that mode. |
+| P-WS-14 | A reload keeps the unsent draft and unsent comments. |
+| P-WS-15 | Two comments sent with 要求修改 arrive as one message naming both files and lines. |
+| P-WS-16 | No control submits, approves or merges anything. |
+| P-WS-17 | Sandbox and maintenance workspaces show no 改动 tab and no repository meta. |
+| P-WS-18 | At 390 px a long diff scrolls inside its box and the composer stays above the tab bar. |
