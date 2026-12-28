@@ -19,7 +19,8 @@ import { statusFromAgentTask, statusFromGoal, statusFromSchedule } from "@/lib/s
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
+import { formatTimestamp, joinList } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import {
 	HISTORY_SOURCE_LIMIT,
 	activeSchedulesListQueryOptions,
@@ -164,7 +165,13 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								variant="page"
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
-								description={goal.summary ?? goal.targetId ?? goal.stage}
+								description={(() => {
+									for (const raw of [goal.failureReason, goal.summary, goal.targetId]) {
+										const trimmed = raw?.trim();
+										if (trimmed) return markdownToPlainText(trimmed) || undefined;
+									}
+									return undefined;
+								})()}
 								actions={
 									<Button
 										size="sm"
@@ -213,7 +220,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								variant="page"
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
-								description={goal.targetId ?? goal.stage}
+								description={goal.targetId ?? undefined}
 								status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
 								render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} onClick={onNavigate} />}
 							/>
@@ -235,7 +242,7 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								leading={<CalendarClock aria-hidden="true" className="size-4.5 text-muted-foreground" />}
 								title={schedule.title}
 								description={formatRecurrence(schedule.recurrence)}
-								meta={
+								status={
 									schedule.nextRunAt ? (
 										<div className="flex flex-col items-end tabular-nums">
 											<span className="text-sm text-ink">
@@ -296,7 +303,17 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 									variant="page"
 									leading={<StatusIcon state={statusFromGoal(entry.item.status).state} size={18} />}
 									title={entry.item.title}
-									description={entry.item.failureReason ?? entry.item.summary ?? entry.item.stage}
+									description={(() => {
+										for (const raw of [
+											entry.item.failureReason,
+											entry.item.summary,
+											entry.item.targetId,
+										]) {
+											const trimmed = raw?.trim();
+											if (trimmed) return markdownToPlainText(trimmed) || undefined;
+										}
+										return undefined;
+									})()}
 									meta={<span className="tabular-nums">{formatTimestamp(entry.item.updatedAt)}</span>}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: entry.item.id }} onClick={onNavigate} />}
 								/>
@@ -333,8 +350,11 @@ function MobileSchedulesList({ onNavigate }: { readonly onNavigate: () => void }
 					variant="page"
 					leading={<StatusIcon state={statusFromSchedule(schedule.status).state} size={18} />}
 					title={schedule.title}
-					description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
-					meta={
+					description={joinList([
+						schedule.targetSessionTitle,
+						formatRecurrence(schedule.recurrence),
+					])}
+					status={
 						schedule.nextRunAt ? (
 							<div className="flex flex-col items-end tabular-nums">
 								<span className="text-sm text-ink">

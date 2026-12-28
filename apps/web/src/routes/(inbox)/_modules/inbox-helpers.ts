@@ -1,5 +1,4 @@
 import type {
-	GoalEventType,
 	InboxContext,
 	InboxGoalItem,
 	InboxHandled,
@@ -21,6 +20,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { m } from "@/paraglide/messages";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 
 export type InboxKindFilter = "all" | "approval" | "request";
 
@@ -151,46 +151,7 @@ export function resolveGoalLead(goal: InboxGoalItem["goal"]): string {
 	return m.inbox_goal_default_lead();
 }
 
-export function goalEventLabel(eventType: GoalEventType): string {
-	switch (eventType) {
-		case "created":
-			return m.inbox_goal_event_created();
-		case "started":
-			return m.inbox_goal_event_started();
-		case "progress":
-			return m.inbox_goal_event_progress();
-		case "step":
-			return m.inbox_goal_event_step();
-		case "waiting":
-			return m.inbox_goal_event_waiting();
-		case "observation_requested":
-			return m.inbox_goal_event_observation_requested();
-		case "action_started":
-			return m.inbox_goal_event_action_started();
-		case "action_finished":
-			return m.inbox_goal_event_action_finished();
-		case "watcher_triggered":
-			return m.inbox_goal_event_watcher_triggered();
-		case "human_intervened":
-			return m.inbox_goal_event_human_intervened();
-		case "steer_received":
-			return m.inbox_goal_event_steer_received();
-		case "pause_requested":
-			return m.inbox_goal_event_pause_requested();
-		case "resume_requested":
-			return m.inbox_goal_event_resume_requested();
-		case "needs_attention":
-			return m.inbox_goal_event_needs_attention();
-		case "budget_exhausted":
-			return m.inbox_goal_event_budget_exhausted();
-		case "completed":
-			return m.inbox_goal_event_completed();
-		case "failed":
-			return m.inbox_goal_event_failed();
-		case "cancelled":
-			return m.inbox_goal_event_cancelled();
-	}
-}
+export { goalEventLabel } from "../../_modules/lib/goal-display";
 
 export function memoryKindLabel(kind: string): string {
 	switch (kind) {
@@ -338,7 +299,7 @@ export function inboxItemDescription(item: InboxItem, nowMs: number): string {
 				? item.call.arguments.intentSummary
 				: m.inbox_voice_lead();
 		case "goal":
-			return firstLine(resolveGoalLead(item.goal));
+			return firstLine(markdownToPlainText(resolveGoalLead(item.goal)));
 		case "request": {
 			const comment = item.request.comment?.trim();
 			if (comment && comment.length > 0) return firstLine(comment);

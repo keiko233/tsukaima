@@ -18,6 +18,7 @@ import { agentTaskDriverLabel } from "@/lib/agent-task-display";
 import { statusFromAgentTask, statusFromGoal } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { TaskPanelShell } from "./task-panel-shell";
 import {
@@ -183,7 +184,13 @@ export function HistoryPage() {
 													variant="page"
 													leading={<StatusIcon state={pres.state} size={18} />}
 													title={goal.title}
-													description={goal.failureReason ?? goal.summary ?? goal.stage}
+													description={(() => {
+														for (const raw of [goal.failureReason, goal.summary, goal.targetId]) {
+															const trimmed = raw?.trim();
+															if (trimmed) return markdownToPlainText(trimmed) || undefined;
+														}
+														return undefined;
+													})()}
 													meta={
 														<span className="tabular-nums">
 															{formatTimestamp(goal.updatedAt)}

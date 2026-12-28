@@ -302,8 +302,8 @@ export function ScheduleFormPanel({
 						disabled={mode === "edit"}
 						onValueChange={(value) => patch({ targetSessionId: value })}
 					>
-						<SelectTrigger placeholder={m.tasks_v2_form_target_placeholder()}>
-							<SelectValue />
+						<SelectTrigger>
+							<SelectValue placeholder={m.tasks_v2_form_target_placeholder()} />
 						</SelectTrigger>
 						<SelectContent>
 							<SelectSearch

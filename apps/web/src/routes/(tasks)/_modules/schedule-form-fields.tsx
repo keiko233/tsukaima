@@ -19,7 +19,7 @@ import {
 	Switch,
 } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
-import { formatDateTime } from "../../_modules/lib/format";
+import { formatDateTime, joinList } from "../../_modules/lib/format";
 import type { ScheduleDraft, WhenKind } from "./schedule-form-helpers";
 import { formatTimeZoneLabel, scheduleCatchUpLabel, weekdayShortLabel } from "./tasks-format";
 
@@ -156,7 +156,7 @@ export function ScheduleRecurrenceFields({
 						? m.tasks_v2_form_invalid_time()
 						: previewRuns.length > 0
 							? m.tasks_v2_form_preview_prefix({
-									runs: previewRuns.map((run) => formatDateTime(run)).join(", "),
+									runs: joinList(previewRuns.map((run) => formatDateTime(run))),
 								})
 							: m.tasks_v2_form_preview_empty()}
 				</p>
@@ -188,7 +188,7 @@ export function ScheduleAdvancedDisclosure({
 				<span className="flex min-w-0 flex-col gap-0.5">
 					<span>{m.tasks_v2_form_advanced()}</span>
 					<span className="text-xs font-normal text-muted-foreground">
-						{scheduleCatchUpLabel(draft.catchUp)}, {quietSummary}
+						{joinList([scheduleCatchUpLabel(draft.catchUp), quietSummary])}
 					</span>
 				</span>
 			</DisclosureTrigger>

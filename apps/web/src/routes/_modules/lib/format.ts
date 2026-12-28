@@ -74,3 +74,18 @@ export function previewText(value: string | null | undefined, fallback: string):
 	if (value === null || value === undefined || value.trim().length === 0) return fallback;
 	return value.replace(/\s+/g, " ").trim();
 }
+
+/**
+ * Joins display items with a localized separator ("，" in zh locales, ", " otherwise),
+ * skipping null/undefined/blank entries so rows never start or end with a dangling comma.
+ */
+export function joinList(
+	items: readonly (string | null | undefined)[],
+	options?: { readonly locale?: string },
+): string {
+	const filtered = items.map((item) => item?.trim() ?? "").filter((item) => item.length > 0);
+	if (filtered.length === 0) return "";
+	const locale = resolveIntlLocale(options?.locale);
+	const separator = locale?.toLowerCase().startsWith("zh") ? "，" : ", ";
+	return filtered.join(separator);
+}

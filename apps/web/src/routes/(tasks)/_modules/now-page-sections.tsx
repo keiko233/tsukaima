@@ -29,7 +29,8 @@ import {
 import { agentTaskDriverLabel, agentTaskStatusLabel } from "@/lib/agent-task-display";
 import { statusFromAgentTask, statusFromGoal } from "@/lib/status";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp } from "../../_modules/lib/format";
+import { formatTimestamp, joinList } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import {
 	formatDurationCompact,
 	formatNextRunTime,
@@ -47,6 +48,14 @@ export type NowSearch = {
 	status?: AgentTaskStatus;
 	taskId?: string;
 };
+
+function goalPlainDescription(...candidates: readonly (string | null | undefined)[]) {
+	for (const candidate of candidates) {
+		const trimmed = candidate?.trim();
+		if (trimmed) return markdownToPlainText(trimmed) || undefined;
+	}
+	return undefined;
+}
 
 function renderGroupError(onRetry: () => void) {
 	return <ErrorState variant="row" title={m.tasks_v2_group_failed()} onRetry={onRetry} />;
@@ -166,7 +175,7 @@ export function NowGroupsList({
 		const chatTitle =
 			chatLookup.get(task.ownerSessionId)?.title ?? agentTaskDriverLabel(task.driver);
 		const prog = taskProgressSummary(task);
-		return prog ? `${chatTitle}, ${prog}` : chatTitle;
+		return joinList([chatTitle, prog]);
 	};
 
 	return (
@@ -210,7 +219,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? goal.stage}
+									description={goalPlainDescription(goal.failureReason, goal.summary, goal.targetId)}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} />}
 									actions={
 										<Button
@@ -260,7 +269,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? goal.stage}
+									description={goalPlainDescription(goal.summary, goal.targetId)}
 									meta={
 										<span className="tabular-nums">
 											{m.tasks_v2_goal_turns({
@@ -293,8 +302,11 @@ export function NowGroupsList({
 									/>
 								}
 								title={schedule.title}
-								description={`${schedule.targetSessionTitle}, ${formatRecurrence(schedule.recurrence)}`}
-								meta={
+								description={joinList([
+									schedule.targetSessionTitle,
+									formatRecurrence(schedule.recurrence),
+								])}
+								status={
 									schedule.nextRunAt ? (
 										<div className="flex flex-col items-end tabular-nums">
 											<span className="text-sm text-ink">
@@ -366,7 +378,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.failureReason ?? goal.summary ?? goal.stage}
+									description={goalPlainDescription(goal.failureReason, goal.summary, goal.targetId)}
 									meta={
 										<span className="tabular-nums">{formatTimestamp(goal.updatedAt)}</span>
 									}
