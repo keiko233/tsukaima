@@ -72,9 +72,7 @@ export function useMediaSelection(items: readonly MediaItemSummary[]) {
 			);
 			await invalidate();
 			toast.show({
-				title: targetFav
-					? m.library_media_favorite_added()
-					: m.library_media_favorite_removed(),
+				title: targetFav ? m.library_media_favorite_added() : m.library_media_favorite_removed(),
 				undo: async () => {
 					await Promise.all(
 						previous.map((entry) =>

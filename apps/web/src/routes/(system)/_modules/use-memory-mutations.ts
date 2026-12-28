@@ -86,9 +86,7 @@ export function useMemoryMutations() {
 			await pinMutation.mutateAsync({ id: memory.id, pinned: nextPinned });
 			await invalidate();
 			toast.show({
-				title: nextPinned
-					? m.library_memories_pinned_toast()
-					: m.library_memories_unpinned_toast(),
+				title: nextPinned ? m.library_memories_pinned_toast() : m.library_memories_unpinned_toast(),
 				undo: async () => {
 					await pinMutation.mutateAsync({ id: memory.id, pinned: memory.pinned });
 					await invalidate();
