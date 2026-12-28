@@ -32,7 +32,7 @@ import { Inspector, useInspectorToggle } from "../../_modules/shell/inspector-fr
 import { downloadMediaItem, useMediaDetailQuery } from "./media-data";
 import { MediaDeleteFlow } from "./media-delete-dialog";
 import { MediaDetailInspectorBody } from "./media-detail-inspector";
-import { formatBytes, mediaContentUrl, mediaDisplayTitle } from "./media-helpers";
+import { formatBytes, MEDIA_PAGE_SIZE, mediaContentUrl, mediaDisplayTitle } from "./media-helpers";
 import { MediaSendDialog } from "./media-send-dialog";
 
 export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
@@ -52,7 +52,7 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 	const detailQuery = useMediaDetailQuery(mediaId);
 	const chatsQuery = useQuery(orpc.admin.chats.list.queryOptions({ input: { status: "active" } }));
 
-	const loadedIds = useMemo(() => {
+	const cachedIds = useMemo(() => {
 		const queries = queryClient.getQueriesData<{
 			readonly pages?: readonly { readonly items: readonly MediaItemSummary[] }[];
 		}>({ queryKey: [...orpc.admin.media.list.key(), "infinite"] });
@@ -70,6 +70,17 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 		}
 		return ordered;
 	}, [queryClient, mediaId]);
+
+	const fallbackListQuery = useQuery({
+		...orpc.admin.media.list.queryOptions({ input: { limit: MEDIA_PAGE_SIZE } }),
+		enabled: !cachedIds.includes(mediaId),
+	});
+
+	const loadedIds = useMemo(() => {
+		if (cachedIds.includes(mediaId)) return cachedIds;
+		const fallbackIds = fallbackListQuery.data?.items.map((item) => item.id) ?? [];
+		return fallbackIds.length > 0 ? fallbackIds : cachedIds;
+	}, [cachedIds, fallbackListQuery.data, mediaId]);
 
 	const currentIndex = loadedIds.indexOf(mediaId);
 	const prevId = currentIndex > 0 ? loadedIds[currentIndex - 1] : undefined;
@@ -316,7 +327,7 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 				</div>
 			</div>
 
-			<Inspector destinationId="library" title={m.library_title()}>
+			<Inspector destinationId="library" title={m.library_media_detail_inspector_title()}>
 				<MediaDetailInspectorBody
 					detail={detail}
 					chatTitleBySessionId={chatTitleBySessionId}

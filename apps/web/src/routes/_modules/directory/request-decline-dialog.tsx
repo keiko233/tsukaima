@@ -16,7 +16,7 @@ import { m } from "@/paraglide/messages";
  * Guards closing when the operator has typed a decline reason.
  */
 export function RequestDeclineDialog({
-	channelId,
+	channelName,
 	disabled,
 	displayName,
 	loading,
@@ -24,7 +24,7 @@ export function RequestDeclineDialog({
 	onOpenChange,
 	open,
 }: {
-	readonly channelId: string;
+	readonly channelName: string;
 	readonly disabled: boolean;
 	readonly displayName: string;
 	readonly loading: boolean;
@@ -65,7 +65,7 @@ export function RequestDeclineDialog({
 			>
 				<DialogContent
 					title={m.contacts_confirm_reject_title({ name: displayName })}
-					description={m.contacts_confirm_reject_body({ channel: channelId })}
+					description={m.contacts_confirm_reject_body({ channel: channelName })}
 					dismissible={!loading}
 					footer={
 						<>

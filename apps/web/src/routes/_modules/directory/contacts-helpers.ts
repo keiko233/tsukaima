@@ -200,6 +200,43 @@ export function isRequestChannelConnected(
 	return channels.find((channel) => channel.id === channelId)?.connected === true;
 }
 
+export function resolveChannelDisplayName(
+	channelId: string,
+	channels:
+		| readonly {
+				readonly id: string;
+				readonly kind?: string;
+				readonly displayName?: string;
+		  }[]
+		| undefined,
+): string {
+	const match = channels?.find((channel) => channel.id === channelId);
+	const explicit = match?.displayName?.trim();
+	if (explicit && explicit.length > 0) return explicit;
+	const kind = match?.kind?.trim().toLowerCase() ?? "";
+	if (kind.startsWith("onebot")) return "OneBot / NapCat";
+	if (kind.startsWith("telegram")) return "Telegram";
+	if (kind.startsWith("discord")) return "Discord";
+	if (kind.startsWith("slack")) return "Slack";
+	if (kind.startsWith("webui")) return "WebUI";
+	return m.contacts_channel_fallback();
+}
+
+export function groupMemberRoleLabel(role: string): string {
+	const normalized = role.trim().toLowerCase();
+	if (normalized === "owner") return m.contacts_role_owner();
+	if (normalized === "admin" || normalized === "administrator") return m.contacts_role_admin();
+	if (normalized === "member") return m.contacts_role_member();
+	return normalized.length > 0 ? role : m.contacts_empty_value();
+}
+
+export function groupSessionStatusLabel(status: string): string {
+	const normalized = status.trim().toLowerCase();
+	if (normalized === "active") return m.contacts_session_status_active();
+	if (normalized === "archived") return m.contacts_session_status_archived();
+	return status;
+}
+
 function receivedHistoryTitle(
 	request: RequestRow,
 	groups: readonly Pick<GroupSummary, "platformConversationId" | "title">[],

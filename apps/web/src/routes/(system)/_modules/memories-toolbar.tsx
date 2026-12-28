@@ -75,16 +75,18 @@ export function MemoriesToolbar({
 	return (
 		<Toolbar
 			label={m.library_memories_filter_label()}
+			className="px-6 max-md:px-3"
 			leading={
 				<>
 					<div
 						role="group"
 						aria-label={m.memories_filter_scope()}
-						className="flex flex-wrap items-center gap-1.5"
+						className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto max-md:w-full"
 					>
 						{SCOPE_CHIPS.map(({ label, scope: chipScope }) => (
 							<Chip
 								key={chipScope ?? "all"}
+								className="shrink-0"
 								selected={(chipScope ?? "") === scope}
 								onSelectedChange={() => onScopePick(chipScope)}
 							>
@@ -92,7 +94,7 @@ export function MemoriesToolbar({
 							</Chip>
 						))}
 					</div>
-					<ToolbarDivider />
+					<ToolbarDivider className="max-md:hidden" />
 					<Select value={kind === "" ? "all" : kind} onValueChange={(v) => onKindChange(v === "all" ? "" : v)}>
 						<SelectTrigger variant="chip" size="sm" aria-label={m.library_memories_filter_kind()}>
 							<SelectValue>

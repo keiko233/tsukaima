@@ -43,7 +43,9 @@ const {
 	CONTACTS_USER_TRUST_LEVELS,
 	buildRequestHistoryEntries,
 	findMatchingUser,
+	groupMemberRoleLabel,
 	groupMetaLine,
+	groupSessionStatusLabel,
 	isRequestChannelConnected,
 	matchesGroupSearch,
 	matchesRequestSearch,
@@ -54,6 +56,7 @@ const {
 	paginateMembers,
 	parseContactsFilter,
 	requestKindLine,
+	resolveChannelDisplayName,
 	resolveRequestDisplayName,
 	resolveUserDisplayName,
 	resolveUserIdentityLine,
@@ -252,5 +255,40 @@ describe("contacts helpers", () => {
 		expect(p3.page).toBe(3);
 		expect(p3.items).toHaveLength(5);
 		expect(p3.items[0]?.id).toBe("m-200");
+	});
+
+	test("resolves channel display name without leaking channel id (CT1)", () => {
+		currentLocale = "en";
+		expect(
+			resolveChannelDisplayName("ch-internal-99", [{ id: "ch-internal-99", kind: "onebot-v11" }]),
+		).toBe("OneBot / NapCat");
+		expect(
+			resolveChannelDisplayName("ch-internal-99", [
+				{ displayName: "Field Radio", id: "ch-internal-99", kind: "custom" },
+			]),
+		).toBe("Field Radio");
+		expect(
+			resolveChannelDisplayName("ch-internal-99", [{ id: "ch-internal-99", kind: "demo" }]),
+		).toBe("this channel");
+		expect(resolveChannelDisplayName("ch-missing", [])).toBe("this channel");
+
+		currentLocale = "zh-cn";
+		expect(resolveChannelDisplayName("ch-internal-99", [])).toBe("当前渠道");
+	});
+
+	test("translates group member roles and session statuses (CT2)", () => {
+		currentLocale = "en";
+		expect(groupMemberRoleLabel("owner")).toBe("Owner");
+		expect(groupMemberRoleLabel("admin")).toBe("Admin");
+		expect(groupMemberRoleLabel("member")).toBe("Member");
+		expect(groupSessionStatusLabel("active")).toBe("Active");
+		expect(groupSessionStatusLabel("archived")).toBe("Archived");
+
+		currentLocale = "zh-cn";
+		expect(groupMemberRoleLabel("owner")).toBe("群主");
+		expect(groupMemberRoleLabel("admin")).toBe("管理员");
+		expect(groupMemberRoleLabel("member")).toBe("成员");
+		expect(groupSessionStatusLabel("active")).toBe("进行中");
+		expect(groupSessionStatusLabel("archived")).toBe("已归档");
 	});
 });

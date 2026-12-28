@@ -423,10 +423,10 @@ export function StickerInspector(props: {
 			<SaveBar
 				dirtyCount={dirtyCount}
 				saving={saving}
+				message={t.t("unsaved_changes", { count: String(dirtyCount) })}
 				labels={{
 					discard: t.t("discard"),
 					save: t.t("item_save"),
-					unsaved: t.t("unsaved_changes"),
 				}}
 				onSave={() => void save()}
 				onDiscard={discardDraft}

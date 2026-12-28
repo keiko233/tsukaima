@@ -262,7 +262,7 @@ async function mockContactsRpc(page: Page, state: SyntheticContactsState): Promi
 					configured: true,
 					eventCount: 1,
 					id: "ch-demo",
-					kind: "demo",
+					kind: "onebot-v11",
 					lastErrorClass: null,
 					reconnectAttempts: 0,
 				},
@@ -483,10 +483,21 @@ test.describe("v2 contacts desktop", () => {
 		const nav = page.getByRole("navigation", { name: "Main navigation" });
 		await expect(nav.getByText("2")).toBeVisible();
 
-		// Open decline with reason dialog and test unsaved reason discard guard.
+		// Open approve confirm dialog and ensure it names the channel display name, not its id (CT1).
+		await page.getByRole("button", { name: "Approve" }).click();
+		const approveDialog = page.getByRole("alertdialog");
+		await expect(approveDialog).toBeVisible();
+		await expect(approveDialog).toContainText("OneBot / NapCat");
+		await expect(approveDialog).not.toContainText("ch-demo");
+		await page.keyboard.press("Escape");
+		await expect(approveDialog).toHaveCount(0);
+
+		// Open decline with reason dialog and test unsaved reason discard guard + channel display name (CT1).
 		await page.getByRole("button", { name: "Decline with a reason" }).click();
 		const dialog = page.getByRole("dialog");
 		await expect(dialog).toBeVisible();
+		await expect(dialog).toContainText("OneBot / NapCat");
+		await expect(dialog).not.toContainText("ch-demo");
 		await dialog.getByRole("textbox").fill("Not accepting requests right now");
 		await page.keyboard.press("Escape");
 		await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -531,6 +542,10 @@ test.describe("v2 contacts desktop", () => {
 		await page.reload();
 
 		await expect(page.getByText("Page 1 of 2")).toBeVisible();
+		await expect(page.getByRole("cell", { name: "Owner" })).toBeVisible();
+		await expect(page.getByRole("cell", { name: "Admin" })).toBeVisible();
+		await expect(page.getByRole("cell", { name: "Member", exact: true }).first()).toBeVisible();
+		await expect(page.getByText("Active", { exact: true })).toBeVisible();
 		await maybeShot(page, "contacts-desktop-group-en-light.png");
 		await page.getByRole("button", { name: "Next" }).click();
 		await expect(page.getByText("Page 2 of 2")).toBeVisible();

@@ -1,7 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
 import type { MemoryScope, MemoryStatus } from "@tsukaima/contracts";
-import { Button, SegmentedControl } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import { MemoriesPage } from "../(system)/_modules/memories-page";
 import { clearProjectIdParam } from "../(system)/_modules/memories-project-filter";
@@ -62,35 +60,15 @@ function LibraryMemoriesRoute() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
-			{compact ? (
-				<div className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-2">
-					<Button
-						className="-ml-2 self-start"
-						leadingIcon={<ArrowLeft aria-hidden="true" />}
-						onClick={() => void navigate({ to: "/library" })}
-						size="sm"
-						variant="ghost"
-					>
-						{m.shell_nav_library()}
-					</Button>
-					<SegmentedControl<"media" | "memories">
-						value="memories"
-						fullWidth
-						aria-label={m.library_title()}
-						onValueChange={(next) => {
-							if (next === "media") {
-								void navigate({ to: "/library/media" });
-							}
-						}}
-						options={[
-							{ value: "media", label: m.library_media_compact_segment_media() },
-							{ value: "memories", label: m.library_media_compact_segment_memories() },
-						]}
-					/>
-				</div>
-			) : null}
-
 			<MemoriesPage
+				{...(compact
+					? {
+							back: {
+								label: m.library_title(),
+								onBack: () => void navigate({ to: "/library" }),
+							},
+						}
+					: {})}
 				{...(search.scope === undefined ? {} : { initialScope: search.scope })}
 				{...(search.status === undefined ? {} : { initialStatus: search.status })}
 				onScopeChange={setScope}

@@ -239,6 +239,8 @@
 	"pack_edit_title": "编辑表情包",
 	"reject_confirm_title": "拒绝「{name}」？",
 	"reject_confirm_body": "候选表情会被标记为已拒绝，无法撤销。",
+	"candidate_delete_title": "删除「{name}」？",
+	"candidate_delete_body": "这条候选会被永久删除，无法恢复。",
 	"discard": "放弃",
 	"unsaved_changes": "{count} 项未保存",
 	"retry": "重试",

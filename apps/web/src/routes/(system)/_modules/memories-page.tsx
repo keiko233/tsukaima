@@ -29,8 +29,11 @@ import { MemoryRows } from "./memory-rows";
 import { useMemoryMutations } from "./use-memory-mutations";
 
 const PAGE_LIMIT = 100;
+const ACTIVE_MEMORY_COUNT_LIMIT = 500;
+const PENDING_MEMORY_COUNT_LIMIT = 99;
 
 export function MemoriesPage({
+	back,
 	embedded = false,
 	initialScope,
 	initialStatus,
@@ -38,6 +41,7 @@ export function MemoriesPage({
 	onStatusChange,
 	projectFilter,
 }: {
+	back?: { readonly label: string; readonly onBack: () => void };
 	embedded?: boolean;
 	initialScope?: MemoryScope;
 	initialStatus?: MemoryStatus;
@@ -90,10 +94,18 @@ export function MemoriesPage({
 	}, [filters]);
 
 	const memoriesQuery = useQuery(orpc.admin.memory.list.queryOptions({ input: filters }));
+	const activeCountQuery = useQuery(
+		orpc.admin.memory.list.queryOptions({
+			input: { limit: ACTIVE_MEMORY_COUNT_LIMIT, status: "active" },
+		}),
+	);
 	const pendingCountQuery = useQuery(
-		orpc.admin.memory.list.queryOptions({ input: { limit: 100, status: "pending" } }),
+		orpc.admin.memory.list.queryOptions({
+			input: { limit: PENDING_MEMORY_COUNT_LIMIT + 1, status: "pending" },
+		}),
 	);
 	const chatsQuery = useQuery(orpc.admin.chats.list.queryOptions({ input: { status: "active" } }));
+	const usersQuery = useQuery(orpc.admin.users.list.queryOptions());
 
 	const chatTitleBySessionId = useMemo(() => {
 		const map = new Map<string, string>();
@@ -102,6 +114,15 @@ export function MemoriesPage({
 		}
 		return map;
 	}, [chatsQuery.data]);
+
+	const userNameById = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const user of usersQuery.data ?? []) {
+			const name = user.preferredName?.trim() || user.displayName;
+			if (name.length > 0) map.set(user.id, name);
+		}
+		return map;
+	}, [usersQuery.data]);
 
 	const sessionOptions = useMemo(() => {
 		const options: { readonly id: string; readonly label: string }[] = [];
@@ -243,7 +264,16 @@ export function MemoriesPage({
 		},
 	];
 
-	const pendingBadgeCount = pendingCountQuery.data?.length ?? pendingRows.length;
+	const activeBadgeCount = activeCountQuery.data?.length ?? 0;
+	const activeBadgeLabel =
+		activeBadgeCount >= ACTIVE_MEMORY_COUNT_LIMIT
+			? `${ACTIVE_MEMORY_COUNT_LIMIT}+`
+			: String(activeBadgeCount);
+	const pendingRawCount = pendingCountQuery.data?.length ?? pendingRows.length;
+	const pendingBadgeLabel =
+		pendingRawCount > PENDING_MEMORY_COUNT_LIMIT
+			? `${PENDING_MEMORY_COUNT_LIMIT}+`
+			: String(pendingRawCount);
 
 	const clearAllFilters = () => {
 		setScope("");
@@ -312,19 +342,19 @@ export function MemoriesPage({
 								>
 									{m.library_memories_group_pending()}
 								</SectionBand>
-								<MemoryRows memories={pendingRows} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+								<MemoryRows memories={pendingRows} chatTitleBySessionId={chatTitleBySessionId} userNameById={userNameById} actions={renderRowActions} />
 							</section>
 						) : null}
 						{pinnedRows.length > 0 ? (
 							<section>
 								<SectionBand>{m.library_memories_group_pinned()}</SectionBand>
-								<MemoryRows memories={pinnedRows} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+								<MemoryRows memories={pinnedRows} chatTitleBySessionId={chatTitleBySessionId} userNameById={userNameById} actions={renderRowActions} />
 							</section>
 						) : null}
 						{dayGroups.map((group) => (
 							<section key={group.key}>
 								<SectionBand>{group.label}</SectionBand>
-								<MemoryRows memories={group.items} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+								<MemoryRows memories={group.items} chatTitleBySessionId={chatTitleBySessionId} userNameById={userNameById} actions={renderRowActions} />
 							</section>
 						))}
 						{canLoadMore ? (
@@ -391,10 +421,11 @@ export function MemoriesPage({
 		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
 			<PageHeader
 				title={m.library_memories_title()}
+				{...(back === undefined ? {} : { back })}
 				meta={[
-					allMemories.length === 1
-						? m.library_memories_meta_one({ pending: pendingBadgeCount })
-						: m.library_memories_meta({ count: allMemories.length, pending: pendingBadgeCount }),
+					activeBadgeCount === 1
+						? m.library_memories_meta_one({ pending: pendingBadgeLabel })
+						: m.library_memories_meta({ count: activeBadgeLabel, pending: pendingBadgeLabel }),
 				]}
 				extra={
 					<Input
@@ -404,7 +435,7 @@ export function MemoriesPage({
 						leadingIcon={<Search aria-hidden="true" />}
 						value={search}
 						onValueChange={setSearch}
-						className="w-56"
+						className="w-56 max-md:w-full"
 					/>
 				}
 				actions={headerActions}

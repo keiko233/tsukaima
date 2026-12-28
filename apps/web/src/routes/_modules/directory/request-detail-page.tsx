@@ -30,6 +30,7 @@ import {
 	isRequestChannelConnected,
 	requestKindLine,
 	requestOutcomeLabel,
+	resolveChannelDisplayName,
 	resolveRequestDisplayName,
 } from "./contacts-helpers";
 import { RequestDeclineDialog } from "./request-decline-dialog";
@@ -163,6 +164,10 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 	const channelConnected = isRequestChannelConnected(
 		diagnosticsQuery.data?.channels,
 		selected.channelId,
+	);
+	const channelDisplayName = resolveChannelDisplayName(
+		selected.channelId,
+		diagnosticsQuery.data?.channels,
 	);
 	const canAct =
 		selected.status === "pending" && channelConnected && !disconnected && !respond.isPending;
@@ -333,8 +338,8 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 				}
 				description={
 					confirmAction === "reject"
-						? m.contacts_confirm_reject_body({ channel: selected.channelId })
-						: m.contacts_confirm_approve_body({ channel: selected.channelId })
+						? m.contacts_confirm_reject_body({ channel: channelDisplayName })
+						: m.contacts_confirm_approve_body({ channel: channelDisplayName })
 				}
 				confirmLabel={
 					respond.isPending
@@ -358,7 +363,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 				open={declineReasonOpen}
 				onOpenChange={setDeclineReasonOpen}
 				displayName={displayName}
-				channelId={selected.channelId}
+				channelName={channelDisplayName}
 				loading={respond.isPending}
 				disabled={!canAct}
 				onConfirm={(reason) => {

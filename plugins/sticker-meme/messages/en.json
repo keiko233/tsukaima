@@ -239,6 +239,8 @@
 	"pack_edit_title": "Edit pack",
 	"reject_confirm_title": "Reject “{name}”?",
 	"reject_confirm_body": "This candidate will be marked rejected and cannot be undone.",
+	"candidate_delete_title": "Delete “{name}”?",
+	"candidate_delete_body": "This candidate will be removed for good.",
 	"discard": "Discard",
 	"unsaved_changes": "{count} unsaved",
 	"retry": "Retry",

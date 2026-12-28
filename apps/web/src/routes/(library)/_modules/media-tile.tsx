@@ -90,7 +90,7 @@ export function MediaTile({
 					onPointerCancel={clearLongPress}
 					onPointerLeave={clearLongPress}
 					aria-label={title}
-					className="size-full rounded-none border-0 p-0"
+					className="size-full rounded-none border-0 p-0 touch:h-full"
 				>
 					{broken ? (
 						<div className="flex flex-col items-center gap-1 text-muted-foreground">
@@ -164,7 +164,7 @@ export function MediaTile({
 						variant="ghost"
 						size="sm"
 						onClick={onOpen}
-						className="h-auto justify-start truncate border-0 p-0 text-left font-medium text-ink"
+						className="h-auto justify-start truncate border-0 p-0 text-left font-medium text-ink touch:h-auto"
 					>
 						<span className="truncate">{title}</span>
 					</Button>

@@ -73,8 +73,8 @@ export function MemoryRows({
 						data-memory-id={memory.id}
 						leading={leadingIcon}
 						title={
-							<span className="flex flex-wrap items-center gap-2">
-								<span className="break-words">{memory.summary}</span>
+							<span className="flex min-w-0 items-center gap-2">
+								<span className="min-w-0 truncate">{memory.summary}</span>
 								{showStatusBadge && statusInfo !== null ? (
 									<StatusBadge state={statusInfo.state} label={statusInfo.label} />
 								) : null}
