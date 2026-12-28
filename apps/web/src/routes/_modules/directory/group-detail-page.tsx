@@ -22,6 +22,8 @@ import { m } from "@/paraglide/messages";
 import { useShellNavigation } from "../shell/shell-navigation";
 import {
 	CONTACTS_MEMBER_PAGE_SIZE,
+	groupMemberRoleLabel,
+	groupSessionStatusLabel,
 	memberCountLabel,
 	paginateMembers,
 } from "./contacts-helpers";
@@ -107,14 +109,18 @@ export function GroupDetailPage({ groupId }: { readonly groupId: string }) {
 		{
 			id: "role",
 			header: m.contacts_member_col_role(),
-			cell: (member) => <span className="whitespace-nowrap">{member.role}</span>,
+			cell: (member) => (
+				<span className="whitespace-nowrap">{groupMemberRoleLabel(member.role)}</span>
+			),
 		},
 		{
 			id: "platformRole",
 			header: m.contacts_member_col_platform_role(),
 			cell: (member) => (
 				<span className="whitespace-nowrap">
-					{member.platformRole ?? m.contacts_empty_value()}
+					{member.platformRole
+						? groupMemberRoleLabel(member.platformRole)
+						: m.contacts_empty_value()}
 				</span>
 			),
 		},
@@ -190,7 +196,7 @@ export function GroupDetailPage({ groupId }: { readonly groupId: string }) {
 										className="last:border-b-0"
 										leading={<MessageCircle className="size-4 text-muted-foreground" aria-hidden="true" />}
 										title={session.title ?? session.id}
-										description={session.status}
+										description={groupSessionStatusLabel(session.status)}
 										status={<ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />}
 										render={
 											<Link
