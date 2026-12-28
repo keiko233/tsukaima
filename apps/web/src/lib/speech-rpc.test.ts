@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from "bun:test";
 const calls: Array<{ pluginId: string; method: string; input: unknown }> = [];
 
 mock.module("@/lib/api", () => ({
+	client: {},
 	orpc: {
 		admin: {
 			plugins: {
