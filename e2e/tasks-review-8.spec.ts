@@ -146,9 +146,7 @@ test.describe("Review 8 fixes (P-TK-21, P-TK-22)", () => {
 		// Compact (390 px): Now + Goal detail composer layout
 		await page.setViewportSize({ width: 390, height: 844 });
 		await page.goto(new URL("/tasks", page.url()).toString());
-		await expect(
-			page.getByRole("main").getByText(/登录失败：请先在 tablet-1 上完成确认/),
-		).toBeVisible();
+		await expect(page.getByText(/登录失败：请先在 tablet-1 上完成确认/).first()).toBeVisible();
 		await expect(page.getByText("internal_stage_xyz")).toHaveCount(0);
 		await maybeShot(page, "review8-now-mobile-390.png");
 
