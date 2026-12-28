@@ -167,7 +167,6 @@ export const LEGACY_LINE_CEILINGS: Readonly<Record<string, number>> = {
 	"plugins/acp/src/workspace-executor.ts": 1110,
 	"plugins/mcp/src/mcp.test.ts": 1363,
 	"plugins/mcp/src/service.ts": 1433,
-	"plugins/mcp/src/ui.tsx": 1111,
 	"plugins/onebot-napcat/src/actions.test.ts": 1029,
 	"plugins/onebot-napcat/src/actions.ts": 1681,
 	"plugins/onebot-napcat/src/protocol/channel.ts": 1394,

@@ -16,6 +16,7 @@
 	"enable": "Enable server",
 	"disable": "Disable server",
 	"tools_count": "{count} tools",
+	"tools_open_count": "{open} of {total} enabled",
 	"deferred_short": "deferred",
 	"eager_short": "eager",
 	"surface_both": "Chat and workspace",

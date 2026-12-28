@@ -1,8 +1,16 @@
 "use client";
 
-import { cn, usePluginI18n, usePluginNavigation, usePluginRpc } from "@tsukaima/sdk/ui";
+import {
+	ListRow,
+	SectionLabel,
+	StatusIcon,
+	type StatusKey,
+	usePluginI18n,
+	usePluginNavigation,
+	usePluginRpc,
+} from "@tsukaima/sdk/ui";
 import { Plug, Plus, Server } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { MCP_PLUGIN_ID } from "./manifest.ts";
 
 interface SidebarServerRow {
@@ -12,13 +20,13 @@ interface SidebarServerRow {
 	readonly tools: readonly unknown[];
 }
 
-function navItemClass(active: boolean): string {
-	return cn(
-		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
-		active
-			? "bg-sunk font-medium text-ink"
-			: "text-muted-foreground hover:bg-hover hover:text-ink",
-	);
+function serverStatusKey(state: string): StatusKey {
+	if (state === "connected") return "on";
+	if (state === "error") return "bad";
+	if (state === "connecting") return "run";
+	if (state === "auth_required") return "wait";
+	if (state === "disconnected") return "off";
+	return "unknown";
 }
 
 export function McpSidebar() {
@@ -54,76 +62,62 @@ export function McpSidebar() {
 		navigation.setSubView(subView);
 	};
 
+	const linkProps = (panelId: string, subView?: string) => ({
+		href: `#${panelId}${subView ? `:${subView}` : ""}`,
+		onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+			event.preventDefault();
+			navigateTo(panelId, subView);
+		},
+	});
+
 	return (
-		<div className="space-y-4">
+		<div className="space-y-3">
 			<div>
-				<div className="mb-1.5 px-2.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
-					{t.t("sidebar_workspace")}
-				</div>
-				<div className="space-y-0.5">
-					<button
-						type="button"
-						className={navItemClass(activePanel === "servers" && activeSubView === "")}
-						onClick={() => navigateTo("servers", "")}
-					>
-						<Plug className="size-3.5 shrink-0 opacity-75" />
-						<span className="min-w-0 flex-1 truncate">{t.t("servers")}</span>
-						<span className="font-mono text-xs tabular-nums text-muted-foreground">
-							{servers.length}
-						</span>
-					</button>
-					<button
-						type="button"
-						className={navItemClass(activePanel === "add")}
-						onClick={() => navigateTo("add")}
-					>
-						<Plus className="size-3.5 shrink-0 opacity-75" />
-						<span className="min-w-0 flex-1 truncate">{t.t("panel_add")}</span>
-					</button>
-				</div>
+				<SectionLabel>{t.t("sidebar_workspace")}</SectionLabel>
+				<ul className="space-y-0.5">
+					<ListRow
+						variant="nav"
+						selected={activePanel === "servers" && activeSubView === ""}
+						leading={<Plug aria-hidden="true" />}
+						title={t.t("servers")}
+						meta={servers.length}
+						render={<a {...linkProps("servers", "")} />}
+					/>
+					<ListRow
+						variant="nav"
+						selected={activePanel === "add"}
+						leading={<Plus aria-hidden="true" />}
+						title={t.t("panel_add")}
+						render={<a {...linkProps("add")} />}
+					/>
+				</ul>
 			</div>
 
-			<div className="border-t border-border pt-3">
-				<div className="mb-1.5 flex items-center justify-between px-2.5">
-					<span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
-						{t.t("sidebar_servers")}
-					</span>
-					<span className="font-mono text-xs tabular-nums text-muted-foreground">
-						{servers.length}
-					</span>
-				</div>
+			<div className="border-t border-border pt-1">
+				<SectionLabel count={servers.length}>{t.t("sidebar_servers")}</SectionLabel>
 				{servers.length === 0 ? (
-					<div className="px-2.5 py-1 text-xs text-muted-foreground">
+					<p className="px-3 py-1 text-xs text-muted-foreground">
 						{t.t("sidebar_no_servers")}
-					</div>
+					</p>
 				) : (
-					<div className="space-y-0.5">
+					<ul className="space-y-0.5">
 						{servers.map((server) => {
 							const subView = `server:${server.id}`;
 							const isActive = activePanel === "servers" && activeSubView === subView;
-							const dotClass =
-								server.state === "connected"
-									? "bg-success"
-									: server.state === "error" || server.state === "auth_required"
-										? "bg-warning"
-										: "bg-sunk";
 							return (
-								<button
+								<ListRow
 									key={server.id}
-									type="button"
-									className={navItemClass(isActive)}
-									onClick={() => navigateTo("servers", subView)}
-								>
-									<span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} />
-									<Server className="size-3.5 shrink-0 opacity-65" />
-									<span className="min-w-0 flex-1 truncate">{server.name || server.id}</span>
-									<span className="font-mono text-xs tabular-nums text-muted-foreground">
-										{server.tools.length}
-									</span>
-								</button>
+									variant="nav"
+									selected={isActive}
+									leading={<Server aria-hidden="true" />}
+									title={server.name || server.id}
+									meta={server.tools.length}
+									status={<StatusIcon state={serverStatusKey(server.state)} size={14} />}
+									render={<a {...linkProps("servers", subView)} />}
+								/>
 							);
 						})}
-					</div>
+					</ul>
 				)}
 			</div>
 		</div>

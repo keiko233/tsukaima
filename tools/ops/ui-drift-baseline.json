@@ -24,8 +24,6 @@
 	"plugins/acp/src/ui-sidebar.tsx": {"F-DR-05": 4},
 	"plugins/acp/src/ui.tsx": {"F-DR-05": 3},
 	"plugins/image-generation/src/ui.tsx": {"F-DR-05": 2},
-	"plugins/mcp/src/ui-sidebar.tsx": {"F-DR-05": 3},
-	"plugins/mcp/src/ui.tsx": {"F-DR-05": 4},
 	"plugins/speech-generation/src/ui-profiles-section.tsx": {"F-DR-05": 2},
 	"plugins/speech-generation/src/ui-sidebar.tsx": {"F-DR-05": 5},
 	"plugins/sticker-meme/src/ui-sidebar.tsx": {"F-DR-05": 6},
