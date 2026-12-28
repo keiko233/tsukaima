@@ -8,6 +8,7 @@ import { PluginPanelProvider, type PluginSummary } from "@tsukaima/sdk/ui";
 import mcpUi from "../../../../plugins/mcp/src/ui.tsx";
 import acpUi from "../../../../plugins/acp/src/ui.tsx";
 import imageGenerationUi from "../../../../plugins/image-generation/src/ui.tsx";
+import mediaUnderstandingUi from "../../../../plugins/media-understanding/src/ui.tsx";
 import { oneBotNapCatManifest } from "../../../../plugins/onebot-napcat/src/manifest.ts";
 import oneBotUi from "../../../../plugins/onebot-napcat/src/ui.tsx";
 import proactiveUi from "../../../../plugins/proactive-scheduler/src/ui.tsx";
@@ -37,6 +38,7 @@ import { speechGenerationManifest } from "../../../../plugins/speech-generation/
 import { i18n as acpI18n } from "../../../../plugins/acp/src/i18n.ts";
 import { i18n as imageGenerationI18n } from "../../../../plugins/image-generation/src/i18n.ts";
 import { i18n as mcpI18n } from "../../../../plugins/mcp/src/i18n.ts";
+import { i18n as mediaUnderstandingI18n } from "../../../../plugins/media-understanding/src/i18n.ts";
 import { i18n as oneBotI18n } from "../../../../plugins/onebot-napcat/src/i18n.ts";
 import { i18n as proactiveI18n } from "../../../../plugins/proactive-scheduler/src/i18n.ts";
 import { i18n as skillsI18n } from "../../../../plugins/skills/src/i18n.ts";
@@ -330,6 +332,34 @@ describe("built-in plugin panels", () => {
 		expect(zh).toContain("提示词约束");
 		expect(zh).toContain("轮询间隔（毫秒）");
 		expect(zh).toContain("最近任务");
+	});
+
+	test("renders the media-understanding panel in en and zh-cn", () => {
+		const mediaPlugin: PluginSummary = {
+			...plugin,
+			id: "media-understanding",
+			name: "media-understanding",
+			permissions: ["ui.panel", "media.read"],
+		};
+		const en = renderPanel(mediaUnderstandingUi, mediaUnderstandingI18n.bind("en"), mediaPlugin);
+		expect(en).toContain("Media understanding");
+		const zh = renderPanel(mediaUnderstandingUi, mediaUnderstandingI18n.bind("zh-cn"), mediaPlugin);
+		expect(zh).toContain("媒体理解");
+	});
+
+	test("shows configured badge on secret fields without exposing stored values (P-PL-14)", () => {
+		const settingsPlugin: PluginSummary = {
+			...plugin,
+			config: { mode: "forward" },
+			configSchema: oneBotNapCatManifest.configSchema,
+			secretKeys: ["accessToken"],
+			secretsSet: ["accessToken"],
+		};
+		const en = renderPanel(oneBotUi, oneBotI18n.bind("en"), settingsPlugin, "settings");
+		expect(en).toContain("Configured");
+		expect(en).not.toContain("super-secret");
+		const zh = renderPanel(oneBotUi, oneBotI18n.bind("zh-cn"), settingsPlugin, "settings");
+		expect(zh).toContain("已配置");
 	});
 
 	test("renders the ACP model catalog as a compact, filterable list", () => {
