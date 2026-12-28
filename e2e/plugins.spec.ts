@@ -10,10 +10,11 @@ const PLUGINS = [
 		panel: "Channel status",
 	},
 	{
-		control: "Import stickers",
+		control: "Import",
 		id: "sticker-meme",
-		name: "Sticker and meme packs",
-		panel: "Sticker library",
+		name: "Stickers",
+		panel: "Library",
+		panelRole: "tab",
 		path: "/library/stickers",
 	},
 	{
@@ -55,7 +56,11 @@ test.describe("built-in plugin panels", () => {
 			const targetPath = "path" in plugin ? plugin.path : `/plugins/${plugin.id}`;
 			await page.goto(new URL(targetPath, stack.webUrl).toString());
 			await expect(page.getByRole("heading", { name: plugin.name, level: 1 })).toBeVisible();
-			await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
+			if ("panelRole" in plugin && plugin.panelRole === "tab") {
+				await expect(page.getByRole("tab", { name: plugin.panel })).toBeVisible();
+			} else {
+				await expect(page.getByRole("heading", { name: plugin.panel, level: 2 })).toBeVisible();
+			}
 			await expect(page.getByText(plugin.control, { exact: true }).first()).toBeVisible();
 		}
 

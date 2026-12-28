@@ -1,93 +1,54 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pin, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Check, ExternalLink, Pencil, Pin, RefreshCw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MemoryRow, MemoryScope, MemoryStatus } from "@tsukaima/contracts";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
+	Button,
+	ConfirmDialog,
+	EmptyState,
+	ErrorState,
+	IconButton,
+	Input,
+	PageHeader,
+	SectionBand,
+	Skeleton,
+	TextLink,
+	type PageHeaderAction,
 } from "@tsukaima/ui";
-import { Button } from "@tsukaima/ui/components/button";
-import { Input } from "@tsukaima/ui/components/input";
-import { orpc } from "@/lib/api";
+import { client, orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { ConfirmDialog, PageHeader } from "@tsukaima/ui";
+import { formatDayHeading } from "../../(library)/_modules/media-helpers";
+import { MemoriesToolbar } from "./memories-toolbar";
+import { MemoryCompactDialog } from "./memory-compact-dialog";
 import { MemoryEditModal } from "./memory-edit-modal";
-import { ProjectFilterChip } from "./memories-project-filter";
 import { MemoryRows } from "./memory-rows";
+import { useMemoryMutations } from "./use-memory-mutations";
 
-const SCOPES: readonly MemoryScope[] = [
-	"global",
-	"persona",
-	"user",
-	"conversation",
-	"project",
-	"ephemeral",
-];
-const KINDS = [
-	"fact",
-	"summary",
-	"setting",
-	"person",
-	"preference",
-	"style",
-	"glossary",
-	"todo",
-	"event",
-	"relationship",
-	"observation",
-] as const;
-const STATUSES: readonly MemoryStatus[] = ["active", "pending", "rejected", "expired", "revoked"];
-
-function FilterSelect({
-	label,
-	onChange,
-	options,
-	value,
-}: {
-	label: string;
-	onChange: (value: string) => void;
-	options: readonly { readonly label: string; readonly value: string }[];
-	value: string;
-}) {
-	return (
-		<Select value={value} onValueChange={onChange}>
-			<SelectTrigger aria-label={label} variant="field">
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				{options.map((option) => (
-					<SelectItem key={option.value} value={option.value} label={option.label}>
-						{option.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
-}
+const PAGE_LIMIT = 100;
 
 export function MemoriesPage({
 	embedded = false,
 	initialScope,
 	initialStatus,
+	onScopeChange,
+	onStatusChange,
 	projectFilter,
 }: {
 	embedded?: boolean;
 	initialScope?: MemoryScope;
 	initialStatus?: MemoryStatus;
-	projectFilter?: {
-		readonly onClear: () => void;
-		readonly projectId: string;
-	};
+	onScopeChange?: (scope: MemoryScope | undefined) => void;
+	onStatusChange?: (status: MemoryStatus | undefined) => void;
+	projectFilter?: { readonly onClear: () => void; readonly projectId: string };
 } = {}) {
 	const toast = useToast();
-	const queryClient = useQueryClient();
+	const mutations = useMemoryMutations();
 	const projectId = projectFilter?.projectId;
+
 	const [scope, setScope] = useState<MemoryScope | "">(initialScope ?? "");
 	const [kind, setKind] = useState("");
 	const [status, setStatus] = useState<MemoryStatus | "">(initialStatus ?? "");
@@ -95,11 +56,17 @@ export function MemoriesPage({
 		setScope(initialScope ?? "");
 		setStatus(initialStatus ?? "");
 	}, [initialScope, initialStatus]);
+
 	const [search, setSearch] = useState("");
+	const [offset, setOffset] = useState(0);
+	const [extraRows, setExtraRows] = useState<readonly MemoryRow[]>([]);
+	const [loadingMore, setLoadingMore] = useState(false);
+
+	const [compactOpen, setCompactOpen] = useState(false);
 	const [compactConversationId, setCompactConversationId] = useState("");
-	const [editing, setEditing] = useState<MemoryRow | undefined>();
-	const [revokeTarget, setRevokeTarget] = useState<string | undefined>();
 	const [expireOpen, setExpireOpen] = useState(false);
+
+	const [editing, setEditing] = useState<MemoryRow | undefined>();
 	const [summary, setSummary] = useState("");
 	const [content, setContent] = useState("");
 	const [importance, setImportance] = useState(0.5);
@@ -112,88 +79,65 @@ export function MemoriesPage({
 			...(kind === "" ? {} : { kind }),
 			...(status === "" ? {} : { status }),
 			...(search.trim() === "" ? {} : { query: search.trim() }),
-			limit: 200,
+			limit: PAGE_LIMIT,
 		}),
 		[kind, projectId, scope, search, status],
 	);
-	const memories = useQuery(orpc.admin.memory.list.queryOptions({ input: filters }));
 
-	const invalidate = async () => {
-		await queryClient.invalidateQueries({ queryKey: orpc.admin.memory.key() });
+	useEffect(() => {
+		setOffset(0);
+		setExtraRows([]);
+	}, [filters]);
+
+	const memoriesQuery = useQuery(orpc.admin.memory.list.queryOptions({ input: filters }));
+	const pendingCountQuery = useQuery(
+		orpc.admin.memory.list.queryOptions({ input: { limit: 100, status: "pending" } }),
+	);
+	const chatsQuery = useQuery(orpc.admin.chats.list.queryOptions({ input: { status: "active" } }));
+
+	const chatTitleBySessionId = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const chat of chatsQuery.data ?? []) {
+			for (const session of chat.sessions) map.set(session.id, chat.title);
+		}
+		return map;
+	}, [chatsQuery.data]);
+
+	const sessionOptions = useMemo(() => {
+		const options: { readonly id: string; readonly label: string }[] = [];
+		for (const chat of chatsQuery.data ?? []) {
+			for (const session of chat.sessions) {
+				options.push({
+					id: session.id,
+					label: session.title ? `${chat.title} · ${session.title}` : chat.title,
+				});
+			}
+		}
+		return options;
+	}, [chatsQuery.data]);
+
+	const allMemories = useMemo(() => {
+		const firstPage = memoriesQuery.data ?? [];
+		if (extraRows.length === 0) return firstPage;
+		const seen = new Set(firstPage.map((row) => row.id));
+		return [...firstPage, ...extraRows.filter((row) => !seen.has(row.id))];
+	}, [extraRows, memoriesQuery.data]);
+
+	const canLoadMore = (memoriesQuery.data?.length ?? 0) === PAGE_LIMIT;
+
+	const loadMore = async () => {
+		setLoadingMore(true);
+		try {
+			const nextOffset = offset + PAGE_LIMIT;
+			const next = await client.admin.memory.list({ ...filters, offset: nextOffset });
+			setOffset(nextOffset);
+			setExtraRows((prev) => [...prev, ...next]);
+		} catch (error) {
+			toast.error(m.library_memories_action_failed(), { description: errorMessage(error) });
+		} finally {
+			setLoadingMore(false);
+		}
 	};
-	const action = useMutation(
-		orpc.admin.memory.approve.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.memories_approved());
-				await invalidate();
-			},
-		}),
-	);
-	const reject = useMutation(
-		orpc.admin.memory.reject.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.memories_rejected());
-				await invalidate();
-			},
-		}),
-	);
-	const revoke = useMutation(
-		orpc.admin.memory.revoke.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				setRevokeTarget(undefined);
-				toast.success(m.memories_revoked());
-				await invalidate();
-			},
-		}),
-	);
-	const pin = useMutation(
-		orpc.admin.memory.pin.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.memories_pin_updated());
-				await invalidate();
-			},
-		}),
-	);
-	const update = useMutation(
-		orpc.admin.memory.update.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.memories_updated());
-				setEditing(undefined);
-				await invalidate();
-			},
-		}),
-	);
-	const expire = useMutation(
-		orpc.admin.memory.expire.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async ({ expired }) => {
-				setExpireOpen(false);
-				toast.success(m.memories_expired({ count: expired }));
-				await invalidate();
-			},
-		}),
-	);
-	const compact = useMutation(
-		orpc.admin.memory.compact.mutationOptions({
-			onError: (error) =>
-				toast.error(m.memories_action_failed(), { description: errorMessage(error) }),
-			onSuccess: async (result) => {
-				toast.success(result.created ? m.memories_compacted() : m.memories_nothing_to_compact());
-				await invalidate();
-			},
-		}),
-	);
 
 	const openEdit = (memory: MemoryRow) => {
 		setEditing(memory);
@@ -202,6 +146,7 @@ export function MemoriesPage({
 		setImportance(memory.importance);
 		setExpiresAt(memory.expiresAt ?? "");
 	};
+
 	const editDirty =
 		editing !== undefined &&
 		(summary !== editing.summary ||
@@ -209,154 +154,262 @@ export function MemoriesPage({
 			importance !== editing.importance ||
 			expiresAt !== (editing.expiresAt ?? ""));
 	const editValid = Number.isFinite(importance) && importance >= 0 && importance <= 1;
-	const saveEdit = () => {
-		if (editing === undefined) return;
-		update.mutate({
-			content,
-			expiresAt: expiresAt.trim() === "" ? null : expiresAt,
+
+	const handleSaveEdit = async (): Promise<boolean> => {
+		if (editing === undefined || !editValid) return false;
+		const ok = await mutations.saveEdit({
 			id: editing.id,
-			importance,
 			summary,
+			content,
+			importance,
+			expiresAt,
 		});
+		if (ok) setEditing(undefined);
+		return ok;
 	};
 
-	const body = (
-		<>
-			<section className="flex flex-col gap-3">
-				<header>
-					<h2 className="text-base font-semibold text-ink">{m.memories_list_title()}</h2>
-				</header>
-				<div className="grid gap-2 lg:grid-cols-4">
-					<Input aria-label={m.memories_search_placeholder()} placeholder={m.memories_search_placeholder()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
-					<FilterSelect
-						label={m.memories_filter_scope()}
-						options={[
-							{ label: m.memories_filter_all_scopes(), value: "" },
-							...SCOPES.map((value) => ({ label: m.memories_scope({ scope: value }), value })),
-						]}
-						value={scope}
-						onChange={(value) => setScope(value as MemoryScope | "")}
-					/>
-					<FilterSelect
-						label={m.memories_filter_kind()}
-						options={[
-							{ label: m.memories_filter_all_kinds(), value: "" },
-							...KINDS.map((value) => ({ label: m.memories_kind({ kind: value }), value })),
-						]}
-						value={kind}
-						onChange={setKind}
-					/>
-					<FilterSelect
-						label={m.memories_filter_status()}
-						options={[
-							{ label: m.memories_filter_all_statuses(), value: "" },
-							...STATUSES.map((value) => ({ label: m.memories_status({ status: value }), value })),
-						]}
-						value={status}
-						onChange={(value) => setStatus(value as MemoryStatus | "")}
-					/>
-				</div>
-				{projectFilter === undefined ? null : (
-					<div className="flex flex-wrap items-center gap-2">
-						<ProjectFilterChip projectId={projectFilter.projectId} onClear={projectFilter.onClear} />
-					</div>
-				)}
-				<div className="flex flex-wrap items-end gap-2">
-					<Button variant="secondary" size="sm" disabled={expire.isPending} onClick={() => setExpireOpen(true)}>
-						<RefreshCw className="size-3.5" />
-						{m.memories_run_expiry()}
+	const renderRowActions = (memory: MemoryRow) => (
+		<div className="flex shrink-0 items-center gap-1">
+			{memory.status === "pending" ? (
+				<>
+					<Button size="sm" variant="accent" leadingIcon={<Check aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => void mutations.handleApprove(memory)}>
+						{m.library_memories_remember()}
 					</Button>
-					<div className="flex flex-1 flex-wrap items-center gap-2">
-						<Input aria-label={m.memories_compact_conversation()} placeholder={m.memories_compact_conversation()} value={compactConversationId} onValueChange={setCompactConversationId} />
-						<Button variant="secondary" size="sm" disabled={compact.isPending || compactConversationId.trim() === ""} onClick={() => compact.mutate({ conversationId: compactConversationId.trim() })}>
-							{m.memories_compact()}
-						</Button>
+					<Button size="sm" variant="secondary" disabled={mutations.disconnected} onClick={() => void mutations.handleReject(memory)}>
+						{m.library_memories_dont_remember()}
+					</Button>
+					<IconButton size="sm" label={m.library_memories_edit()} icon={<Pencil aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => openEdit(memory)} />
+				</>
+			) : (
+				<>
+					{memory.sourceConversationId ? (
+						<IconButton size="sm" label={m.library_memories_open_source()} icon={<ExternalLink aria-hidden="true" />} render={<Link to="/chat/$sessionId" params={{ sessionId: memory.sourceConversationId }} />} />
+					) : null}
+					<IconButton size="sm" label={m.library_memories_edit()} icon={<Pencil aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => openEdit(memory)} />
+					<IconButton size="sm" label={memory.pinned ? m.library_memories_unpin() : m.library_memories_pin()} pressed={memory.pinned} icon={<Pin aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => void mutations.handleTogglePin(memory)} />
+					{memory.status !== "revoked" ? (
+						<IconButton size="sm" label={m.library_memories_forget()} icon={<Trash2 aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => void mutations.handleForget(memory)} />
+					) : null}
+				</>
+			)}
+		</div>
+	);
+
+	const pendingRows = useMemo(
+		() => allMemories.filter((row) => row.status === "pending"),
+		[allMemories],
+	);
+	const pinnedRows = useMemo(
+		() => allMemories.filter((row) => row.status !== "pending" && row.pinned),
+		[allMemories],
+	);
+	const dayGroups = useMemo(() => {
+		const rest = allMemories.filter((row) => row.status !== "pending" && !row.pinned);
+		const groups: { readonly key: string; readonly label: string; readonly items: MemoryRow[] }[] = [];
+		const byKey = new Map<string, MemoryRow[]>();
+		const now = new Date();
+		for (const row of rest) {
+			const label = formatDayHeading(row.createdAt, now);
+			let bucket = byKey.get(label);
+			if (!bucket) {
+				bucket = [];
+				byKey.set(label, bucket);
+				groups.push({ key: label, label, items: bucket });
+			}
+			bucket.push(row);
+		}
+		return groups;
+	}, [allMemories]);
+
+	const hasFilters =
+		scope !== "" || kind !== "" || status !== "" || search.trim() !== "" || projectId !== undefined;
+
+	const headerActions: PageHeaderAction[] = [
+		{
+			id: "expire",
+			label: m.library_memories_clear_expired(),
+			icon: <RefreshCw aria-hidden="true" />,
+			overflow: true,
+			disabled: mutations.disconnected,
+			onSelect: () => setExpireOpen(true),
+		},
+		{
+			id: "compact",
+			label: m.library_memories_compact_title(),
+			icon: <RefreshCw aria-hidden="true" />,
+			overflow: true,
+			disabled: mutations.disconnected,
+			onSelect: () => setCompactOpen(true),
+		},
+	];
+
+	const pendingBadgeCount = pendingCountQuery.data?.length ?? pendingRows.length;
+
+	const clearAllFilters = () => {
+		setScope("");
+		setKind("");
+		setStatus("");
+		setSearch("");
+		onScopeChange?.(undefined);
+		onStatusChange?.(undefined);
+		projectFilter?.onClear();
+	};
+
+	const contentBody = (
+		<>
+			<MemoriesToolbar
+				scope={scope}
+				kind={kind}
+				status={status}
+				{...(projectFilter === undefined ? {} : { projectFilter })}
+				onScopePick={(chipScope) => {
+					setScope(chipScope ?? "");
+					onScopeChange?.(chipScope);
+				}}
+				onKindChange={setKind}
+				onStatusPick={(next) => {
+					setStatus(next ?? "");
+					onStatusChange?.(next);
+				}}
+			/>
+
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				{memoriesQuery.isPending ? (
+					<div className="p-6"><Skeleton variant="rows" count={6} /></div>
+				) : memoriesQuery.isError ? (
+					<div className="p-6">
+						<ErrorState
+							variant="block"
+							title={m.library_memories_error_title()}
+							description={errorMessage(memoriesQuery.error)}
+							onRetry={() => void memoriesQuery.refetch()}
+						/>
 					</div>
-				</div>
-				{memories.isPending ? (
-					<p className="text-base text-muted-foreground">{m.loading()}</p>
-				) : memories.isError ? (
-					<p className="text-base text-destructive">{errorMessage(memories.error)}</p>
-				) : (
-					<MemoryRows
-						actions={(memory) => (
-							<>
-								{memory.status === "pending" ? (
-									<>
-										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => action.mutate({ id: memory.id })}>
-											<Check className="size-3.5" />
-											{m.memories_approve()}
-										</Button>
-										<Button size="sm" variant="ghost" disabled={action.isPending || reject.isPending} onClick={() => reject.mutate({ id: memory.id })}>
-											<X className="size-3.5" />
-											{m.memories_reject()}
-										</Button>
-									</>
-								) : null}
-								<Button size="sm" variant="ghost" onClick={() => openEdit(memory)}>
-									{m.memories_edit()}
+				) : allMemories.length === 0 ? (
+					<EmptyState
+						title={m.memories_empty()}
+						action={
+							hasFilters ? (
+								<Button variant="secondary" onClick={clearAllFilters}>
+									{m.library_memories_clear_filters()}
 								</Button>
-								<Button size="sm" variant="ghost" disabled={pin.isPending} onClick={() => pin.mutate({ id: memory.id, pinned: !memory.pinned })}>
-									<Pin className="size-3.5" />
-									{memory.pinned ? m.memories_unpin() : m.memories_pin()}
-								</Button>
-								<Button size="sm" variant="ghost" disabled={memory.status === "revoked" || revoke.isPending} onClick={() => setRevokeTarget(memory.id)}>
-									<Trash2 className="size-3.5" />
-									{m.memories_revoke()}
-								</Button>
-							</>
-						)}
-						emptyLabel={m.memories_empty()}
-						memories={memories.data}
+							) : undefined
+						}
 					/>
+				) : (
+					<div className="flex flex-col pb-12">
+						{pendingRows.length > 0 ? (
+							<section>
+								<SectionBand
+									count={
+										<TextLink
+											disabled={mutations.disconnected}
+											onClick={() => void mutations.handleRememberAll(pendingRows)}
+										>
+											{m.library_memories_remember_all()}
+										</TextLink>
+									}
+								>
+									{m.library_memories_group_pending()}
+								</SectionBand>
+								<MemoryRows memories={pendingRows} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+							</section>
+						) : null}
+						{pinnedRows.length > 0 ? (
+							<section>
+								<SectionBand>{m.library_memories_group_pinned()}</SectionBand>
+								<MemoryRows memories={pinnedRows} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+							</section>
+						) : null}
+						{dayGroups.map((group) => (
+							<section key={group.key}>
+								<SectionBand>{group.label}</SectionBand>
+								<MemoryRows memories={group.items} chatTitleBySessionId={chatTitleBySessionId} actions={renderRowActions} />
+							</section>
+						))}
+						{canLoadMore ? (
+							<div className="flex justify-center py-6">
+								<Button variant="secondary" loading={loadingMore} onClick={() => void loadMore()}>
+									{m.library_memories_load_more()}
+								</Button>
+							</div>
+						) : null}
+					</div>
 				)}
-			</section>
+			</div>
+
 			<MemoryEditModal
 				content={content}
 				dirty={editDirty}
 				editing={editing}
 				expiresAt={expiresAt}
 				importance={importance}
-				saving={update.isPending}
+				saving={mutations.updatePending}
 				summary={summary}
 				valid={editValid}
 				onClose={() => setEditing(undefined)}
 				onContentChange={setContent}
 				onExpiresAtChange={setExpiresAt}
 				onImportanceChange={setImportance}
-				onSave={saveEdit}
+				onSave={handleSaveEdit}
 				onSummaryChange={setSummary}
 			/>
-			<ConfirmDialog
-				open={revokeTarget !== undefined}
-				onOpenChange={(open) => {
-					if (!open) setRevokeTarget(undefined);
-				}}
-				title={m.memories_revoke()}
-				description={m.memories_revoke_confirm()}
-				confirmLabel={m.memories_revoke()}
-				loading={revoke.isPending}
-				onConfirm={() => {
-					if (revokeTarget !== undefined) revoke.mutate({ id: revokeTarget });
-				}}
-			/>
+
 			<ConfirmDialog
 				open={expireOpen}
 				onOpenChange={setExpireOpen}
-				title={m.memories_run_expiry()}
+				title={m.library_memories_clear_expired_title()}
 				description={m.memories_expire_confirm()}
-				confirmLabel={m.memories_run_expiry()}
-				loading={expire.isPending}
-				onConfirm={() => expire.mutate(undefined)}
+				confirmLabel={m.library_memories_clear_expired_confirm()}
+				loading={mutations.expirePending}
+				onConfirm={mutations.runExpire}
+			/>
+
+			<MemoryCompactDialog
+				open={compactOpen}
+				onOpenChange={setCompactOpen}
+				sessionId={compactConversationId}
+				onSessionIdChange={setCompactConversationId}
+				options={sessionOptions}
+				pending={mutations.compactPending}
+				disconnected={mutations.disconnected}
+				onConfirm={() => {
+					void mutations.runCompact(compactConversationId).then((ok) => {
+						if (ok) {
+							setCompactOpen(false);
+							setCompactConversationId("");
+						}
+					});
+				}}
 			/>
 		</>
 	);
 
-	if (embedded) return <div className="flex flex-col gap-4">{body}</div>;
+	if (embedded) return <div className="flex flex-col gap-4">{contentBody}</div>;
+
 	return (
-		<div className="flex flex-col gap-6">
-			<PageHeader title={m.nav_memories()} meta={[m.memories_description()]} />
-			{body}
+		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
+			<PageHeader
+				title={m.library_memories_title()}
+				meta={[
+					allMemories.length === 1
+						? m.library_memories_meta_one({ pending: pendingBadgeCount })
+						: m.library_memories_meta({ count: allMemories.length, pending: pendingBadgeCount }),
+				]}
+				extra={
+					<Input
+						type="search"
+						aria-label={m.library_memories_search_placeholder()}
+						placeholder={m.library_memories_search_placeholder()}
+						leadingIcon={<Search aria-hidden="true" />}
+						value={search}
+						onValueChange={setSearch}
+						className="w-56"
+					/>
+				}
+				actions={headerActions}
+			/>
+			{contentBody}
 		</div>
 	);
 }

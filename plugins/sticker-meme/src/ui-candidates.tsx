@@ -2,8 +2,9 @@
 
 import {
 	Button,
+	ConfirmDialog,
 	EmptyState,
-	PluginPage,
+	ErrorState,
 	Spinner,
 	usePluginI18n,
 	usePluginRpc,
@@ -26,6 +27,7 @@ function CandidateCard(props: {
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
 	const [busy, setBusy] = useState(false);
+	const [rejectOpen, setRejectOpen] = useState(false);
 
 	const review = async (action: "approve" | "delete" | "reject"): Promise<void> => {
 		setBusy(true);
@@ -36,14 +38,15 @@ function CandidateCard(props: {
 			await onChanged();
 		} catch (error) {
 			toast.error(t.t("review_failed"), String(error));
+			throw error;
 		} finally {
 			setBusy(false);
 		}
 	};
 
 	return (
-		<div className="flex flex-col gap-3 border border-border bg-background p-3">
-			<div className="flex h-32 items-center justify-center border border-border bg-sunk p-2">
+		<div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3">
+			<div className="flex h-32 items-center justify-center rounded-lg bg-sunk p-2">
 				<StickerMediaPreview
 					dataBase64={preview}
 					failed={previewFailed}
@@ -65,16 +68,40 @@ function CandidateCard(props: {
 				) : null}
 			</div>
 			<div className="flex flex-wrap gap-1.5 border-t border-border pt-2.5">
-				<Button disabled={busy} size="sm" variant="primary" onClick={() => void review("approve")}>
+				<Button
+					disabled={busy}
+					size="sm"
+					variant="primary"
+					onClick={() => void review("approve")}
+				>
 					{t.t("approve")}
 				</Button>
-				<Button disabled={busy} size="sm" variant="secondary" onClick={() => void review("reject")}>
+				<Button
+					disabled={busy}
+					size="sm"
+					variant="secondary"
+					onClick={() => setRejectOpen(true)}
+				>
 					{t.t("reject")}
 				</Button>
-				<Button disabled={busy} size="sm" variant="ghost" onClick={() => void review("delete")}>
+				<Button
+					disabled={busy}
+					size="sm"
+					variant="ghost"
+					onClick={() => void review("delete")}
+				>
 					{t.t("delete")}
 				</Button>
 			</div>
+
+			<ConfirmDialog
+				open={rejectOpen}
+				onOpenChange={setRejectOpen}
+				title={t.t("reject_confirm_title", { name: candidate.name })}
+				description={t.t("reject_confirm_body")}
+				confirmLabel={t.t("reject")}
+				onConfirm={() => review("reject")}
+			/>
 		</div>
 	);
 }
@@ -87,15 +114,19 @@ export function StickerCandidatesPanel() {
 	const [previews, setPreviews] = useState<Record<string, string>>({});
 	const [previewErrors, setPreviewErrors] = useState<Record<string, boolean>>({});
 	const [loading, setLoading] = useState(false);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const loadingPreviewsRef = useRef(new Set<string>());
 
 	const refresh = useCallback(async () => {
 		setLoading(true);
+		setLoadError(null);
 		try {
 			const result = await rpc.call<{ items: readonly ItemRow[] }>(rpcName("candidates.list"));
 			setCandidates(result.items ?? []);
 		} catch (error) {
-			toast.error(t.t("load_failed"), String(error));
+			const msg = error instanceof Error ? error.message : String(error);
+			setLoadError(msg);
+			toast.error(t.t("load_failed"), msg);
 		} finally {
 			setLoading(false);
 		}
@@ -143,18 +174,32 @@ export function StickerCandidatesPanel() {
 	}, [candidates, previews, rpc]);
 
 	return (
-		<PluginPage
-			actions={
-				<Button disabled={loading} leadingIcon={<RefreshCw />} loading={loading} size="sm" variant="secondary" onClick={() => void refresh()}>
+		<div className="flex flex-col gap-4 px-4 py-5 sm:px-6">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<p className="text-sm text-muted-foreground">{t.t("candidates_description")}</p>
+				<Button
+					disabled={loading}
+					leadingIcon={<RefreshCw aria-hidden="true" />}
+					loading={loading}
+					size="sm"
+					variant="secondary"
+					onClick={() => void refresh()}
+				>
 					{t.t("refresh")}
 				</Button>
-			}
-			description={t.t("candidates_description")}
-			title={t.t("candidates")}
-		>
-			{loading && candidates.length === 0 ? (
-				<div className="flex items-center border-t border-border py-3">
-					<Spinner size={14} showLabel label={t.t("loading_library")} />
+			</div>
+
+			{loadError !== null && candidates.length === 0 ? (
+				<ErrorState
+					variant="block"
+					title={t.t("load_failed")}
+					description={loadError}
+					labels={{ retry: t.t("retry") }}
+					onRetry={() => void refresh()}
+				/>
+			) : loading && candidates.length === 0 ? (
+				<div className="flex items-center justify-center py-12">
+					<Spinner size={16} showLabel label={t.t("loading_library")} />
 				</div>
 			) : candidates.length === 0 ? (
 				<EmptyState title={t.t("candidates_empty")} />
@@ -171,6 +216,6 @@ export function StickerCandidatesPanel() {
 					))}
 				</div>
 			)}
-		</PluginPage>
+		</div>
 	);
 }

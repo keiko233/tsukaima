@@ -72,12 +72,20 @@ mock.module("@/paraglide/messages", () => ({
 		ui_status_label_maintenance: () => "Maintenance",
 		ui_status_label_auth_required: () => "Sign-in needed",
 		ui_status_label_disconnected: () => "Disconnected",
+		library_media_kind_image: () => "Image",
+		library_media_kind_video: () => "Video",
+		library_media_kind_audio: () => "Audio",
+		library_media_kind_sticker: () => "Sticker",
+		library_media_kind_file: () => "File",
+		library_media_action_favorite: () => "Favorite",
+		library_media_action_unfavorite: () => "Remove favorite",
 	},
 }));
 
 const { buildContactsPaletteItems } = await import("./contacts");
 const { buildTasksPaletteItems } = await import("./tasks");
 const { buildSettingsPaletteItems } = await import("./settings");
+const { buildLibraryPaletteItems } = await import("./library");
 
 describe("contacts palette provider", () => {
 	const users = [{ id: "u1", displayName: "Alex Mercer", preferredName: "Al" }];
@@ -274,5 +282,63 @@ describe("settings palette provider", () => {
 			"settings:sessions",
 			"settings:appearance",
 		]);
+	});
+});
+
+describe("library palette provider", () => {
+	test("builds matched media items with favorite action and retry row on error", () => {
+		const items = buildLibraryPaletteItems({
+			items: [
+				{
+					createdAt: "2026-12-28T00:00:00.000Z",
+					durationMs: null,
+					expiresAt: null,
+					favorite: false,
+					height: 100,
+					id: "media-1",
+					kind: "image",
+					latestOrigin: {
+						conversationId: null,
+						createdAt: "2026-12-28T00:00:00.000Z",
+						id: "orig-1",
+						mediaId: "media-1",
+						messageId: null,
+						model: null,
+						origin: "generated",
+						parameters: null,
+						prompt: "Sunset camp sketch",
+						provider: null,
+						runId: null,
+					},
+					mimeType: "image/png",
+					originCount: 1,
+					origins: ["generated"],
+					sha256: "abc",
+					sizeBytes: 1234,
+					source: "generated",
+					width: 100,
+				},
+			],
+			isError: false,
+			disconnected: false,
+			onOpen: () => {},
+			onToggleFavorite: () => {},
+			onRetry: () => {},
+		});
+		expect(items).toHaveLength(1);
+		expect(items[0]?.id).toBe("library:media:media-1");
+		expect(items[0]?.matched).toBe(true);
+		expect(items[0]?.actions?.map((a) => a.label)).toEqual(["Open", "Favorite"]);
+
+		const errItems = buildLibraryPaletteItems({
+			items: [],
+			isError: true,
+			disconnected: false,
+			onOpen: () => {},
+			onToggleFavorite: () => {},
+			onRetry: () => {},
+		});
+		expect(errItems[0]?.keepOpen).toBe(true);
+		expect(errItems[0]?.matched).toBe(true);
 	});
 });

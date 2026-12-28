@@ -2,33 +2,38 @@
 
 import {
 	Button,
-	Switch,
+	Chip,
+	ConfirmDialog,
 	Field,
+	IconButton,
+	Input,
+	KeyValue,
+	PreferenceRow,
+	ProgressBar,
+	SaveBar,
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-	Input,
-	PreferenceRow,
-	ProgressBar,
 	Spinner,
+	Switch,
+	Textarea,
 	cn,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
+	useUnsavedChanges,
 } from "@tsukaima/sdk/ui";
-import { Save, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
 	emitStickerDataChanged,
 	type ItemRow,
-	joinList,
 	type JobProgressRow,
 	type JobStage,
 	type PackRow,
 	rpcName,
-	splitList,
 } from "./ui-types.ts";
 
 export function JobProgressCard(props: { readonly job: JobProgressRow }) {
@@ -105,6 +110,38 @@ export function StickerMediaPreview(props: {
 	return <Spinner size={14} label={t.t("loading_library")} />;
 }
 
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+	return a.length === b.length && a.every((entry, idx) => entry === b[idx]);
+}
+
+function formatLastUsed(
+	iso: string | null,
+	locale: string,
+	now: Date = new Date(),
+): string | null {
+	if (!iso) return null;
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) return iso;
+	const intlLocale = locale === "zh-cn" ? "zh-CN" : "en";
+	const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+	const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+	const dayDiff = Math.round((todayStart - dateStart) / 86_400_000);
+	if (dayDiff === 0) {
+		return new Intl.DateTimeFormat(intlLocale, {
+			hour: "2-digit",
+			hour12: false,
+			minute: "2-digit",
+		}).format(date);
+	}
+	if (dayDiff === 1) {
+		return intlLocale === "zh-CN" ? "昨天" : "Yesterday";
+	}
+	if (dayDiff > 1 && dayDiff < 7) {
+		return new Intl.DateTimeFormat(intlLocale, { weekday: "short" }).format(date);
+	}
+	return new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short" }).format(date);
+}
+
 export function StickerInspector(props: {
 	readonly item: ItemRow;
 	readonly onChanged: () => Promise<void>;
@@ -117,57 +154,115 @@ export function StickerInspector(props: {
 	const t = usePluginI18n();
 	const rpc = usePluginRpc();
 	const toast = usePluginToast();
+
 	const [name, setName] = useState(item.name);
 	const [description, setDescription] = useState(item.description);
 	const [packId, setPackId] = useState(item.packId);
-	const [keywords, setKeywords] = useState(joinList(item.keywords));
-	const [emotions, setEmotions] = useState(joinList(item.emotions));
+	const [keywords, setKeywords] = useState<string[]>([...item.keywords]);
+	const [emotions, setEmotions] = useState<string[]>([...item.emotions]);
+	const [newTag, setNewTag] = useState("");
 	const [enabled, setEnabled] = useState(item.enabled);
+	const [toggling, setToggling] = useState(false);
 	const [saving, setSaving] = useState(false);
-	const [confirmDelete, setConfirmDelete] = useState(false);
-	const [deleting, setDeleting] = useState(false);
+	const [deleteOpen, setDeleteOpen] = useState(false);
 
 	useEffect(() => {
 		setName(item.name);
 		setDescription(item.description);
 		setPackId(item.packId);
-		setKeywords(joinList(item.keywords));
-		setEmotions(joinList(item.emotions));
+		setKeywords([...item.keywords]);
+		setEmotions([...item.emotions]);
+		setNewTag("");
 		setEnabled(item.enabled);
-		setConfirmDelete(false);
+		setDeleteOpen(false);
 	}, [item]);
+
+	const dirtyCount = useMemo(() => {
+		let count = 0;
+		if (name.trim() !== item.name) count += 1;
+		if (description.trim() !== item.description) count += 1;
+		if (packId !== item.packId) count += 1;
+		if (!sameList(keywords, item.keywords)) count += 1;
+		if (!sameList(emotions, item.emotions)) count += 1;
+		return count;
+	}, [description, emotions, item, keywords, name, packId]);
 
 	const packIds = new Set(packs.map((pack) => pack.id));
 	const hasValidPack = packIds.has(packId);
+	const currentPack = packs.find((pack) => pack.id === item.packId);
 
-	const save = async (): Promise<void> => {
+	const discardDraft = () => {
+		setName(item.name);
+		setDescription(item.description);
+		setPackId(item.packId);
+		setKeywords([...item.keywords]);
+		setEmotions([...item.emotions]);
+		setNewTag("");
+	};
+
+	const save = async (): Promise<boolean> => {
 		setSaving(true);
 		try {
 			await rpc.call(rpcName("items.update"), {
 				description: description.trim(),
-				emotions: splitList(emotions),
-				enabled,
+				emotions,
 				id: item.id,
-				keywords: splitList(keywords),
+				keywords,
 				name: name.trim(),
 				...(packId !== item.packId && packId.length > 0 ? { packId } : {}),
 			});
 			toast.success(t.t("save_success"));
 			emitStickerDataChanged();
 			await onChanged();
+			return true;
 		} catch (error) {
 			toast.error(t.t("save_failed"), String(error));
+			return false;
 		} finally {
 			setSaving(false);
 		}
 	};
 
-	const deleteSticker = async (): Promise<void> => {
-		if (!confirmDelete) {
-			setConfirmDelete(true);
-			return;
+	useUnsavedChanges({
+		dirty: dirtyCount > 0,
+		name: t.t("save_draft_name"),
+		count: dirtyCount,
+		save,
+		discard: discardDraft,
+	});
+
+	// Switch applies immediately per SAVE-02 and P-LB-08.
+	const handleToggleEnabled = async (next: boolean): Promise<void> => {
+		const previous = enabled;
+		setEnabled(next);
+		setToggling(true);
+		try {
+			await rpc.call(rpcName("items.update"), { enabled: next, id: item.id });
+			emitStickerDataChanged();
+			await onChanged();
+			toast.undo?.(t.t("save_success"), async () => {
+				await rpc.call(rpcName("items.update"), { enabled: previous, id: item.id });
+				emitStickerDataChanged();
+				await onChanged();
+			});
+		} catch (error) {
+			setEnabled(previous);
+			toast.error(t.t("save_failed"), String(error));
+		} finally {
+			setToggling(false);
 		}
-		setDeleting(true);
+	};
+
+	const addTag = () => {
+		const trimmed = newTag.trim();
+		if (!trimmed) return;
+		if (!keywords.includes(trimmed) && !emotions.includes(trimmed)) {
+			setKeywords((prev) => [...prev, trimmed]);
+		}
+		setNewTag("");
+	};
+
+	const deleteSticker = async (): Promise<void> => {
 		try {
 			await rpc.call(rpcName("items.delete"), { id: item.id });
 			toast.success(t.t("item_delete_success"));
@@ -176,201 +271,176 @@ export function StickerInspector(props: {
 			await onChanged();
 		} catch (error) {
 			toast.error(t.t("item_delete_failed"), String(error));
-		} finally {
-			setDeleting(false);
+			throw error;
 		}
 	};
 
+	const lastUsed = formatLastUsed(item.lastUsedAt, t.locale);
+	const usedSummary = lastUsed
+		? item.useCount === 1
+			? t.t("field_used_summary_last_one", { time: lastUsed })
+			: t.t("field_used_summary_last", { count: String(item.useCount), time: lastUsed })
+		: item.useCount === 1
+			? t.t("field_used_summary_one")
+			: t.t("field_used_summary", { count: String(item.useCount) });
+
 	return (
-		<aside className="flex flex-col gap-4 border border-border bg-background p-4 lg:sticky lg:top-4">
-			<div className="flex items-start justify-between gap-2">
-				<div className="min-w-0">
-					<div className="truncate text-sm font-medium text-ink">{item.name}</div>
-					<div className="mt-0.5 text-xs text-muted-foreground">
-						{t.t("item_usage", { count: String(item.useCount) })} · {t.t("item_score")}{" "}
-						{item.score.toFixed(2)}
+		<aside className="flex min-h-0 w-full flex-col border-t border-border bg-sidebar lg:w-inspector lg:shrink-0 lg:border-t-0 lg:border-l">
+			<header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border ps-4 pe-2">
+				<h3 className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{item.name}</h3>
+				<IconButton
+					label={t.t("close")}
+					size="sm"
+					icon={<X aria-hidden="true" />}
+					onClick={onClose}
+				/>
+			</header>
+
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+				<div className="flex h-44 items-center justify-center rounded-lg border border-border bg-sunk p-3">
+					<StickerMediaPreview dataBase64={preview} failed={previewFailed} item={item} size="lg" />
+				</div>
+
+				<PreferenceRow label={t.t("allow_use")} className="border-b-0 px-0 py-0">
+					<Switch
+						aria-label={t.t("allow_use")}
+						checked={enabled}
+						loading={toggling}
+						onCheckedChange={(next) => void handleToggleEnabled(next)}
+					/>
+				</PreferenceRow>
+
+				<Field label={t.t("item_name")}>
+					<Input aria-label={t.t("item_name")} value={name} onValueChange={setName} />
+				</Field>
+
+				<div className="flex flex-col gap-2">
+					<span className="text-sm font-medium text-ink">{t.t("when_to_use")}</span>
+					<div className="flex flex-wrap items-center gap-1.5">
+						{emotions.map((emotion) => (
+							<Chip
+								key={`emo:${emotion}`}
+								selected
+								removeLabel={t.t("remove_tag", { tag: emotion })}
+								onRemove={() => setEmotions((prev) => prev.filter((entry) => entry !== emotion))}
+							>
+								{emotion}
+							</Chip>
+						))}
+						{keywords.map((keyword) => (
+							<Chip
+								key={`kw:${keyword}`}
+								removeLabel={t.t("remove_tag", { tag: keyword })}
+								onRemove={() => setKeywords((prev) => prev.filter((entry) => entry !== keyword))}
+							>
+								{keyword}
+							</Chip>
+						))}
+					</div>
+					<div className="flex items-center gap-1.5">
+						<Input
+							size="sm"
+							aria-label={t.t("add_tag_placeholder")}
+							placeholder={t.t("add_tag_placeholder")}
+							value={newTag}
+							onValueChange={setNewTag}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") {
+									event.preventDefault();
+									addTag();
+								}
+							}}
+							className="flex-1"
+						/>
+						<Button
+							size="sm"
+							variant="secondary"
+							leadingIcon={<Plus aria-hidden="true" />}
+							disabled={newTag.trim().length === 0}
+							onClick={addTag}
+						>
+							{t.t("add_tag")}
+						</Button>
 					</div>
 				</div>
-				<Button aria-label={t.t("close")} size="sm" variant="ghost" onClick={onClose}>
-					<X className="size-3.5" />
-				</Button>
-			</div>
 
-			<div className="flex h-44 items-center justify-center border border-border bg-sunk p-3">
-				<StickerMediaPreview dataBase64={preview} failed={previewFailed} item={item} size="lg" />
-			</div>
+				<Field label={t.t("item_description")} hint={t.t("description_hint")}>
+					<Textarea
+						aria-label={t.t("item_description")}
+						rows={3}
+						value={description}
+						onValueChange={setDescription}
+					/>
+				</Field>
 
-			{item.semantic !== undefined ? (
-				<div className="border-t border-border pt-2.5 text-xs text-muted-foreground">
-					<span className="font-medium text-ink">{t.t("semantic_source")}:</span>{" "}
-					{item.semantic.source} ({item.semantic.confidence.toFixed(2)})
-					{item.semantic.labels.length > 0 ? (
-						<div className="mt-1.5 flex flex-wrap gap-1">
-							{item.semantic.labels.map((label) => (
-								<span
-									key={label}
-									className="border border-border bg-sunk px-1.5 py-0.5 text-xs text-ink"
-								>
-									{label}
-								</span>
-							))}
-						</div>
-					) : null}
-				</div>
-			) : null}
-
-			<div className="space-y-3 border-t border-border pt-3">
-				<Field label={t.t("item_pack")}>
+				<Field label={t.t("field_belongs_to")}>
 					<Select value={hasValidPack ? packId : ""} onValueChange={setPackId}>
-						<SelectTrigger aria-label={t.t("item_pack")}>
+						<SelectTrigger aria-label={t.t("field_belongs_to")}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							{([
-							...(hasValidPack ? [] : [{ label: t.t("uncategorized_pack_name"), value: "" }]),
-							...packs.map((pack) => ({ label: pack.name, value: pack.id })),
-						]).map((option) => (
-								<SelectItem key={option.value} value={option.value} label={option.label} {...("disabled" in option && option.disabled ? { disabled: true } : {})}>
+							{[
+								...(hasValidPack ? [] : [{ label: t.t("uncategorized_pack_name"), value: "" }]),
+								...packs.map((pack) => ({ label: pack.name, value: pack.id })),
+							].map((option) => (
+								<SelectItem key={option.value} value={option.value} label={option.label}>
 									{option.label}
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
 				</Field>
-				<Field label={t.t("item_name")}>
-					<Input aria-label={t.t("item_name")} value={name} onValueChange={setName} />
-				</Field>
-				<Field label={t.t("item_description")}>
-					<Input aria-label={t.t("item_description")} value={description} onValueChange={setDescription} />
-				</Field>
-				<Field label={t.t("item_keywords")}>
-					<Input aria-label={t.t("item_keywords")} value={keywords} onValueChange={setKeywords} />
-				</Field>
-				<Field label={t.t("item_emotions")}>
-					<Input aria-label={t.t("item_emotions")} value={emotions} onValueChange={setEmotions} />
-				</Field>
-				<PreferenceRow label={t.t("item_enabled")}>
-					<Switch
-						aria-label={t.t("item_enabled")}
-						checked={enabled}
-						onCheckedChange={setEnabled}
+
+				<div className="border-t border-border pt-2">
+					<KeyValue
+						items={[
+							{ id: "score", label: t.t("item_score"), value: item.score.toFixed(2) },
+							{
+								id: "pack",
+								label: t.t("field_belongs_to"),
+								value: currentPack?.name ?? t.t("uncategorized_pack_name"),
+							},
+							{ id: "used", label: t.t("item_usage", { count: String(item.useCount) }), value: usedSummary },
+							...(item.sourceConversationId
+								? [{ id: "origin", label: t.t("field_origin"), value: item.sourceConversationId, mono: true }]
+								: []),
+						]}
 					/>
-				</PreferenceRow>
+				</div>
+
+				<div className="pt-1">
+					<Button
+						variant="danger"
+						size="sm"
+						leadingIcon={<Trash2 aria-hidden="true" />}
+						onClick={() => setDeleteOpen(true)}
+					>
+						{t.t("item_delete")}
+					</Button>
+				</div>
 			</div>
 
-			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void save()}>
-					{t.t("item_save")}
-				</Button>
-				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deleteSticker()}>
-					{deleting
-						? t.t("deleting")
-						: confirmDelete
-							? t.t("item_delete_confirm")
-							: t.t("item_delete")}
-				</Button>
-			</div>
+			<SaveBar
+				dirtyCount={dirtyCount}
+				saving={saving}
+				labels={{
+					discard: t.t("discard"),
+					save: t.t("item_save"),
+					unsaved: t.t("unsaved_changes"),
+				}}
+				onSave={() => void save()}
+				onDiscard={discardDraft}
+			/>
+
+			<ConfirmDialog
+				open={deleteOpen}
+				onOpenChange={setDeleteOpen}
+				title={t.t("item_delete_title", { name: item.name })}
+				description={t.t("item_delete_body")}
+				confirmLabel={t.t("item_delete")}
+				confirmIcon={<Trash2 aria-hidden="true" />}
+				onConfirm={deleteSticker}
+			/>
 		</aside>
-	);
-}
-
-export function PackHeaderEditor(props: {
-	readonly onChanged: () => Promise<void>;
-	readonly onDeleted: () => void;
-	readonly pack: PackRow;
-}) {
-	const { onChanged, onDeleted, pack } = props;
-	const t = usePluginI18n();
-	const rpc = usePluginRpc();
-	const toast = usePluginToast();
-	const [name, setName] = useState(pack.name);
-	const [tags, setTags] = useState(joinList(pack.tags));
-	const [personas, setPersonas] = useState(joinList(pack.personaIds));
-	const [enabled, setEnabled] = useState(pack.enabled);
-	const [confirmDelete, setConfirmDelete] = useState(false);
-	const [saving, setSaving] = useState(false);
-	const [deleting, setDeleting] = useState(false);
-
-	useEffect(() => {
-		setName(pack.name);
-		setTags(joinList(pack.tags));
-		setPersonas(joinList(pack.personaIds));
-		setEnabled(pack.enabled);
-		setConfirmDelete(false);
-	}, [pack]);
-
-	const savePack = async (): Promise<void> => {
-		setSaving(true);
-		try {
-			await rpc.call(rpcName("packs.save"), {
-				enabled,
-				id: pack.id,
-				name: name.trim(),
-				personaIds: splitList(personas),
-				source: pack.source,
-				tags: splitList(tags),
-			});
-			toast.success(t.t("save_success"));
-			emitStickerDataChanged();
-			await onChanged();
-		} catch (error) {
-			toast.error(t.t("save_failed"), String(error));
-		} finally {
-			setSaving(false);
-		}
-	};
-
-	const deletePack = async (): Promise<void> => {
-		if (!confirmDelete) {
-			setConfirmDelete(true);
-			return;
-		}
-		setDeleting(true);
-		try {
-			await rpc.call(rpcName("packs.delete"), { confirm: true, packId: pack.id });
-			toast.success(t.t("delete_success"));
-			emitStickerDataChanged();
-			onDeleted();
-			await onChanged();
-		} catch (error) {
-			toast.error(t.t("delete_failed"), String(error));
-		} finally {
-			setDeleting(false);
-		}
-	};
-
-	return (
-		<div className="space-y-3 border border-border bg-sunk p-4">
-			<div className="grid gap-3 sm:grid-cols-3">
-				<Field label={t.t("pack_name")}>
-					<Input aria-label={t.t("pack_name")} value={name} onValueChange={setName} />
-				</Field>
-				<Field label={t.t("pack_tags")}>
-					<Input aria-label={t.t("pack_tags")} value={tags} onValueChange={setTags} />
-				</Field>
-				<Field label={t.t("pack_personas")}>
-					<Input aria-label={t.t("pack_personas")} value={personas} onValueChange={setPersonas} />
-				</Field>
-			</div>
-			<PreferenceRow label={t.t("pack_enabled")}>
-				<Switch
-					aria-label={t.t("pack_enabled")}
-					checked={enabled}
-					onCheckedChange={setEnabled}
-				/>
-			</PreferenceRow>
-			<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-				<Button variant="primary" disabled={saving || deleting} leadingIcon={<Save />} loading={saving} size="sm" onClick={() => void savePack()}>
-					{t.t("save_pack")}
-				</Button>
-				<Button disabled={saving || deleting} leadingIcon={<Trash2 />} loading={deleting} size="sm" variant={confirmDelete ? "danger" : "ghost"} onClick={() => void deletePack()}>
-					{deleting
-						? t.t("deleting")
-						: confirmDelete
-							? t.t("pack_delete_confirm")
-							: t.t("delete_pack")}
-				</Button>
-			</div>
-		</div>
 	);
 }

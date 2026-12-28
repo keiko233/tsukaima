@@ -7,7 +7,7 @@ import {
 	Input,
 	PluginSection,
 	PreferenceRow,
-	cn,
+	Textarea,
 	usePluginI18n,
 	usePluginRpc,
 	usePluginToast,
@@ -21,7 +21,6 @@ import {
 	type ExportRow,
 	type JobProgressRow,
 	rpcName,
-	textareaClass,
 } from "./ui-types.ts";
 
 export function StickerLocalBundleTab(props: {
@@ -125,11 +124,12 @@ export function StickerLocalBundleTab(props: {
 					</Button>
 				</div>
 				<Field label={t.t("import_bundle")}>
-					<textarea
+					<Textarea
 						aria-label={t.t("import_bundle")}
-						className={cn("min-h-24 font-mono", textareaClass)}
+						mono
+						rows={4}
 						value={bundle}
-						onChange={(e) => setBundle(e.target.value)}
+						onValueChange={setBundle}
 					/>
 				</Field>
 				<div className="flex flex-wrap gap-2">
@@ -145,9 +145,10 @@ export function StickerLocalBundleTab(props: {
 				) : null}
 				{exported.length > 0 ? (
 					<Field label={t.t("bundle_output")}>
-						<textarea
+						<Textarea
 							aria-label={t.t("bundle_output")}
-							className={cn("min-h-40 font-mono", textareaClass)}
+							mono
+							rows={6}
 							readOnly
 							value={exported}
 						/>

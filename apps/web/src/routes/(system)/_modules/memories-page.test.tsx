@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { MemoryRow } from "@tsukaima/contracts";
-import { MemoryRows } from "./memory-rows";
+import { UnsavedChangesProvider } from "@tsukaima/ui";
 
 const listInputs: unknown[] = [];
 
@@ -15,10 +15,26 @@ mock.module("@/paraglide/messages", () => ({
 				if (typeof property !== "string") return undefined;
 				if (property === "memories_filter_project") return () => "Project";
 				if (property === "memories_filter_project_clear") return () => "Clear project filter";
+				if (property === "memories_scope")
+					return ({ scope }: { readonly scope: string }) => scope;
+				if (property === "library_memories_scope_conversation") return () => "Chats";
+				if (property === "library_memories_scope_project") return () => "Projects";
+				if (property === "library_memories_confidence")
+					return ({ percent }: { readonly percent: number }) => `${percent}% sure`;
+				if (property === "library_memories_created_by_user") return () => "Added by you";
 				return () => property;
 			},
 		},
 	),
+}));
+
+mock.module("@/lib/use-event-stream", () => ({
+	useConnection: () => ({
+		connected: true,
+		disconnected: false,
+		lastEventAt: null,
+		retry: () => {},
+	}),
 }));
 
 mock.module("@/lib/toast", () => ({
@@ -50,10 +66,22 @@ mock.module("@/lib/api", () => {
 			};
 		},
 	};
+	const chatProcedure = {
+		key: () => ["admin", "chats"],
+		queryOptions: () => ({
+			enabled: false,
+			queryFn: async () => [],
+			queryKey: ["admin", "chats", "list"],
+		}),
+	};
 	return {
 		client: {},
 		orpc: {
 			admin: {
+				chats: {
+					key: () => ["admin", "chats"],
+					list: chatProcedure,
+				},
 				memory: {
 					approve: procedure,
 					compact: procedure,
@@ -70,6 +98,7 @@ mock.module("@/lib/api", () => {
 	};
 });
 
+const { MemoryRows } = await import("./memory-rows");
 const { MemoriesPage } = await import("./memories-page");
 const { clearProjectIdParam } = await import("./memories-project-filter");
 
@@ -105,18 +134,32 @@ const memory: MemoryRow = {
 
 function renderWithQuery(component: ReactNode) {
 	return renderToStaticMarkup(
-		<QueryClientProvider client={new QueryClient()}>{component}</QueryClientProvider>,
+		<QueryClientProvider client={new QueryClient()}>
+			<UnsavedChangesProvider>{component}</UnsavedChangesProvider>
+		</QueryClientProvider>,
 	);
 }
 
 describe("memories WebUI", () => {
-	test("renders scoped memory rows with status and pin metadata", () => {
+	test("renders scoped memory rows with summary, content, and scope tag", () => {
 		const html = renderToStaticMarkup(<MemoryRows memories={[memory]} />);
 		expect(html).toContain("Project is called Aurora");
 		expect(html).toContain("The project is called Aurora.");
-		expect(html).toContain("0.90");
-		expect(html).toContain("conversation/fact");
-		expect(html).toContain("memory-1");
+		expect(html).toContain("Chats");
+		expect(html).toContain("data-memory-id=\"memory-1\"");
+	});
+
+	test("shows low confidence only when under 60% and Added by you for user memories", () => {
+		const high = renderToStaticMarkup(<MemoryRows memories={[memory]} />);
+		expect(high).not.toContain("% sure");
+
+		const low = renderToStaticMarkup(
+			<MemoryRows
+				memories={[{ ...memory, confidence: 0.45, createdBy: "user" }]}
+			/>,
+		);
+		expect(low).toContain("45% sure");
+		expect(low).toContain("Added by you");
 	});
 
 	test("renders the empty state", () => {
@@ -125,15 +168,13 @@ describe("memories WebUI", () => {
 
 	test("renders the project id in project-scoped row metadata", () => {
 		const html = renderToStaticMarkup(
-			<MemoryRows
-				memories={[{ ...memory, projectId: "goal-aurora", scope: "project" }]}
-			/>,
+			<MemoryRows memories={[{ ...memory, projectId: "goal-aurora", scope: "project" }]} />,
 		);
-		expect(html).toContain("project/fact");
+		expect(html).toContain("Projects");
 		expect(html).toContain("goal-aurora");
 	});
 
-	test("renders the project filter pill, sends projectId to the list query, and clears only that param", () => {
+	test("renders the project filter chip, sends projectId to the list query, and clears only that param", () => {
 		listInputs.length = 0;
 		const html = renderWithQuery(
 			<MemoriesPage
@@ -144,13 +185,11 @@ describe("memories WebUI", () => {
 		expect(html).toContain("Project");
 		expect(html).toContain("goal-aurora");
 		expect(html).toContain('aria-label="Clear project filter"');
-		expect(listInputs).toEqual([
-			{
-				limit: 200,
-				projectId: "goal-aurora",
-				scope: "project",
-			},
-		]);
+		expect(listInputs[0]).toEqual({
+			limit: 100,
+			projectId: "goal-aurora",
+			scope: "project",
+		});
 		expect(
 			clearProjectIdParam({
 				projectId: "goal-aurora",
