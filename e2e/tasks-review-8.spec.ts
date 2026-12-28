@@ -135,8 +135,8 @@ test.describe("Review 8 fixes (P-TK-21, P-TK-22)", () => {
 
 		// Wide: Schedules list + blank form placeholder
 		await page.goto(new URL("/tasks/schedules", page.url()).toString());
-		await expect(page.getByText("早间天气播报")).toBeVisible();
-		await expect(page.getByText("周末露营群，每天 08:00")).toBeVisible();
+		await expect(page.getByRole("main").getByText("早间天气播报")).toBeVisible();
+		await expect(page.getByRole("main").getByText("周末露营群，每天 08:00")).toBeVisible();
 		await maybeShot(page, "review8-schedules-list-1440.png");
 
 		await page.goto(new URL("/tasks/schedules?create=true", page.url()).toString());
