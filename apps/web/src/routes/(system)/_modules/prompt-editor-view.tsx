@@ -62,13 +62,18 @@ export function PromptEditorView({
 	const effective = override ?? defaultText;
 	const [draft, setDraft] = useState<string>(effective);
 	const [baseOverride, setBaseOverride] = useState<string | null>(override);
+	const [showLatest, setShowLatest] = useState(false);
 
 	useEffect(() => {
-		if (override !== baseOverride && draft === effective) {
+		if (!conflict) setShowLatest(false);
+	}, [conflict]);
+
+	useEffect(() => {
+		if (override !== baseOverride && draft === (baseOverride ?? defaultText)) {
 			setBaseOverride(override);
 			setDraft(override ?? defaultText);
 		}
-	}, [baseOverride, defaultText, draft, effective, override]);
+	}, [baseOverride, defaultText, draft, override]);
 
 	const dirty = draft !== (baseOverride ?? defaultText);
 
@@ -87,7 +92,9 @@ export function PromptEditorView({
 	const handleDiscard = useCallback(() => {
 		setBaseOverride(override);
 		setDraft(override ?? defaultText);
-	}, [defaultText, override]);
+		setShowLatest(false);
+		onShowLatest();
+	}, [defaultText, onShowLatest, override]);
 
 	useUnsavedChanges({
 		dirty,
@@ -134,28 +141,57 @@ export function PromptEditorView({
 								<Button
 									size="sm"
 									variant="secondary"
-									onClick={() => {
-										setBaseOverride(override);
-										setDraft(override ?? defaultText);
-										onShowLatest();
-									}}
+									onClick={() => setShowLatest((current) => !current)}
 								>
-									{m.settings_personas_prompt_show_latest()}
+									{showLatest
+										? m.settings_personas_prompt_hide_latest()
+										: m.settings_personas_prompt_show_latest()}
 								</Button>
 							}
 						/>
 					) : null}
 
-					<Textarea
-						mono
-						rows={14}
-						autoGrow={{ maxRows: 40 }}
-						maxLength={20_000}
-						disabled={saving}
-						aria-label={label}
-						value={draft}
-						onValueChange={setDraft}
-					/>
+					{conflict && showLatest ? (
+						<div className="grid gap-4 lg:grid-cols-2">
+							<div className="flex min-w-0 flex-col gap-1.5">
+								<span className="text-xs font-medium text-muted-foreground">
+									{m.settings_personas_prompt_draft_label()}
+								</span>
+								<Textarea
+									mono
+									rows={14}
+									autoGrow={{ maxRows: 40 }}
+									maxLength={20_000}
+									disabled={saving}
+									aria-label={label}
+									value={draft}
+									onValueChange={setDraft}
+								/>
+							</div>
+							<div className="flex min-w-0 flex-col gap-1.5">
+								<span className="text-xs font-medium text-muted-foreground">
+									{m.settings_personas_prompt_latest_label()}
+								</span>
+								<pre
+									aria-label={m.settings_personas_prompt_latest_label()}
+									className="min-h-64 overflow-auto rounded-md border border-border bg-sunk p-3 font-mono text-xs whitespace-pre-wrap break-words text-ink-soft"
+								>
+									{effective || m.prompts_empty()}
+								</pre>
+							</div>
+						</div>
+					) : (
+						<Textarea
+							mono
+							rows={14}
+							autoGrow={{ maxRows: 40 }}
+							maxLength={20_000}
+							disabled={saving}
+							aria-label={label}
+							value={draft}
+							onValueChange={setDraft}
+						/>
+					)}
 
 					<div className="rounded-xl border border-border bg-card px-4 py-3">
 						<Disclosure>

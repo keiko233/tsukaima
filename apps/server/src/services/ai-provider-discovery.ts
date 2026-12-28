@@ -114,6 +114,56 @@ export function readBoolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
 }
 
+export function normalizeEndpointUrl(baseUrl: string | undefined): string {
+	if (baseUrl === undefined) return "";
+	const trimmed = baseUrl.trim().replace(/\/+$/u, "");
+	if (trimmed.length === 0) return "";
+	try {
+		const parsed = new URL(trimmed);
+		parsed.pathname = parsed.pathname.replace(/\/+$/u, "");
+		if (
+			(parsed.protocol === "https:" && parsed.port === "443") ||
+			(parsed.protocol === "http:" && parsed.port === "80")
+		) {
+			parsed.port = "";
+		}
+		parsed.search = "";
+		parsed.hash = "";
+		return parsed.toString().replace(/\/+$/u, "");
+	} catch {
+		return trimmed;
+	}
+}
+
+export class AiProviderDiscoveryError extends Error {
+	readonly status: number | undefined;
+	readonly reason: "http_error" | "network_error" | "invalid_response" | "missing_config";
+
+	constructor(
+		message: string,
+		options: {
+			readonly status?: number | undefined;
+			readonly reason: "http_error" | "network_error" | "invalid_response" | "missing_config";
+			readonly cause?: unknown;
+		},
+	) {
+		super(message, options.cause === undefined ? undefined : { cause: options.cause });
+		this.name = "AiProviderDiscoveryError";
+		this.status = options.status;
+		this.reason = options.reason;
+	}
+}
+
+function safeHttpFailureCause(status: number): string {
+	if (status === 401) return "unauthorized (check API key)";
+	if (status === 403) return "forbidden";
+	if (status === 404) return "models endpoint not found";
+	if (status === 408) return "request timed out";
+	if (status === 429) return "rate limited";
+	if (status >= 500) return "upstream server error";
+	return `HTTP ${status}`;
+}
+
 function normalizeBaseUrl(baseUrl: string): string {
 	return baseUrl.trim().replace(/\/+$/u, "");
 }
@@ -422,20 +472,36 @@ export async function fetchDiscoveryJson(
 	kind: AiProviderKind,
 	startedAt: number,
 ): Promise<ModelsResponse> {
-	const response = await fetchImplementation(url, {
-		headers,
-		method: "GET",
-	});
+	let response: Response;
+	try {
+		response = await fetchImplementation(url, {
+			headers,
+			method: "GET",
+		});
+	} catch (error) {
+		logger?.warn("AI provider model discovery request failed", {
+			durationMs: Math.round(performance.now() - startedAt),
+			errorClass: error instanceof Error ? error.name : "Error",
+			kind,
+		});
+		throw new AiProviderDiscoveryError("Could not reach provider endpoint", {
+			cause: error,
+			reason: "network_error",
+		});
+	}
 	if (!response.ok) {
-		const detail = (await response.text().catch(() => "")).slice(0, 500);
+		// Never echo the raw upstream response body (it may reflect secrets or internal details).
 		logger?.warn("AI provider model discovery was rejected", {
-			detail: detail.length === 0 ? undefined : detail,
 			durationMs: Math.round(performance.now() - startedAt),
 			kind,
 			status: response.status,
 		});
-		throw new Error(
-			`Model discovery failed (${response.status})${detail.length === 0 ? "" : `: ${detail}`}`,
+		throw new AiProviderDiscoveryError(
+			`HTTP ${response.status}: ${safeHttpFailureCause(response.status)}`,
+			{
+				reason: "http_error",
+				status: response.status,
+			},
 		);
 	}
 	try {
@@ -443,14 +509,15 @@ export async function fetchDiscoveryJson(
 	} catch (error) {
 		logger?.warn("AI provider model discovery returned invalid JSON", {
 			durationMs: Math.round(performance.now() - startedAt),
-			error,
+			errorClass: error instanceof Error ? error.name : "Error",
 			kind,
 			status: response.status,
 		});
-		throw new Error(
-			`Model discovery returned invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-			{ cause: error },
-		);
+		throw new AiProviderDiscoveryError("Provider returned invalid JSON", {
+			cause: error,
+			reason: "invalid_response",
+			status: response.status,
+		});
 	}
 }
 

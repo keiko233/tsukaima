@@ -1,7 +1,7 @@
 "use client";
 
 import { Copy, Globe } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PersonaSummary, PersonaVoiceBinding } from "@tsukaima/contracts";
 import {
 	Chip,
@@ -109,19 +109,34 @@ export function PersonaEditorView({
 	onDuplicate,
 }: PersonaEditorViewProps) {
 	const { disconnected } = useConnection();
-	const baseline = personaToDraft(persona);
-	const baselineKey = JSON.stringify(baseline);
-	const [draft, setDraft] = useState<PersonaDraft>(() => initialDraft ?? baseline);
+	const serverBaseline = personaToDraft(persona);
+	const serverBaselineKey = JSON.stringify(serverBaseline);
+	const [draftBaseline, setDraftBaseline] = useState<PersonaDraft>(serverBaseline);
+	const [draft, setDraft] = useState<PersonaDraft>(() => initialDraft ?? serverBaseline);
 	const [aliasInput, setAliasInput] = useState("");
 	const [toggling, setToggling] = useState(false);
+	const loadedIdRef = useRef<string | undefined>(persona?.id);
 
+	const dirtyCount = countPersonaChanges(draft, draftBaseline, isNew);
+	const dirtyRef = useRef(dirtyCount > 0);
+	dirtyRef.current = dirtyCount > 0;
+
+	// P-SE-51: toggling isActive or refetching must never overwrite a dirty draft.
 	useEffect(() => {
-		if (!isNew) {
-			setDraft(JSON.parse(baselineKey) as PersonaDraft);
+		if (isNew) return;
+		const parsed = JSON.parse(serverBaselineKey) as PersonaDraft;
+		if (loadedIdRef.current !== persona?.id) {
+			loadedIdRef.current = persona?.id;
+			setDraft(parsed);
+			setDraftBaseline(parsed);
+			return;
 		}
-	}, [baselineKey, isNew]);
+		if (!dirtyRef.current) {
+			setDraft(parsed);
+			setDraftBaseline(parsed);
+		}
+	}, [isNew, persona?.id, serverBaselineKey]);
 
-	const dirtyCount = countPersonaChanges(draft, baseline, isNew);
 	const invalid =
 		draft.name.trim().length === 0 ||
 		draft.summary.trim().length === 0 ||
@@ -132,7 +147,7 @@ export function PersonaEditorView({
 
 	const handleSave = useCallback(async (): Promise<boolean> => {
 		if (invalid) return false;
-		return onSave({
+		const ok = await onSave({
 			...(persona === undefined ? {} : { id: persona.id }),
 			name: draft.name.trim(),
 			summary: draft.summary.trim(),
@@ -141,12 +156,23 @@ export function PersonaEditorView({
 			isActive: persona?.isActive ?? true,
 			voice: normalizePersonaVoiceDraft(draft.voice),
 		});
+		if (ok) {
+			setDraftBaseline({
+				name: draft.name.trim(),
+				summary: draft.summary.trim(),
+				prompt: draft.prompt,
+				selfAliases: [...draft.selfAliases],
+				voice: normalizePersonaVoiceDraft(draft.voice),
+			});
+		}
+		return ok;
 	}, [draft, invalid, onSave, persona]);
 
 	const handleDiscard = useCallback(() => {
-		setDraft(baseline);
+		setDraft(serverBaseline);
+		setDraftBaseline(serverBaseline);
 		setAliasInput("");
-	}, [baseline]);
+	}, [serverBaseline]);
 
 	useUnsavedChanges({
 		dirty: dirtyCount > 0,

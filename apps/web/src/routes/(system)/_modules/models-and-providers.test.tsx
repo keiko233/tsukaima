@@ -96,6 +96,7 @@ mock.module("@/paraglide/messages", () => ({
 		settings_models_source_runtime_setting: () => "from the runtime setting",
 		settings_models_unavailable: () => "not offered for this role",
 		settings_models_unresolved: () => "No model resolves for this role yet",
+		settings_provider_endpoint_changed_key: () => "The address changed; enter the key again",
 		settings_provider_key_clear: () => "Clear",
 		settings_provider_key_note: () => "Stored on the server only; it is never shown again.",
 		settings_provider_key_replace: () => "Replace",
@@ -132,6 +133,9 @@ const {
 	isFastNotVision,
 	providerCardStatus,
 } = await import("./model-routing-types.ts");
+const { isStoredKeyEndpointChanged, draftFromProfile, normalizeEndpointUrl } = await import(
+	"./provider-draft.ts"
+);
 const { ProviderKeyField } = await import("./provider-key-field.tsx");
 const { ModelUseInspector } = await import("./model-use-inspector.tsx");
 const { searchSettingsEntries, searchSettingsPages } = await import("./settings-search-index.ts");
@@ -238,6 +242,51 @@ describe("provider key field secret safety (P-SE-13)", () => {
 		expect(html).toContain("Clear");
 		expect(html).toContain("Stored on the server only; it is never shown again.");
 		expect(html).not.toContain('type="password"');
+	});
+
+	test("disables test connection and warns when stored key endpoint changes (P-SE-50)", () => {
+		const profile = makeProfile({
+			apiKeySource: "stored",
+			kind: "openai-compatible",
+			baseUrl: "https://saved.example/v1",
+		});
+		expect(
+			isStoredKeyEndpointChanged(false, profile, {
+				...draftFromProfile(profile),
+				baseUrl: "https://SAVED.example:443/v1/",
+			}),
+		).toBe(false);
+		expect(
+			isStoredKeyEndpointChanged(false, profile, {
+				...draftFromProfile(profile),
+				baseUrl: "https://other.example/v1",
+			}),
+		).toBe(true);
+		expect(
+			normalizeEndpointUrl("https://API.example.com:443/v1/"),
+		).toBe("https://api.example.com/v1");
+
+		const html = renderToStaticMarkup(
+			<ProviderKeyField
+				id="k2"
+				isNew={false}
+				apiKeySource="stored"
+				value=""
+				replacing={false}
+				requiresNewKey
+				clearStoredKey={false}
+				busy={false}
+				disconnected={false}
+				discovering={false}
+				testResult={null}
+				onValueChange={() => {}}
+				onToggleReplace={() => {}}
+				onToggleClear={() => {}}
+				onTestConnection={() => {}}
+			/>,
+		);
+		expect(html).toContain("The address changed; enter the key again");
+		expect(html).toContain("disabled");
 	});
 });
 

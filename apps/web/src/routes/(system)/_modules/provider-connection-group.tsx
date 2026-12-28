@@ -28,6 +28,7 @@ export interface ProviderConnectionGroupProps {
 	readonly idError?: string | undefined;
 	readonly baseUrlError?: string | undefined;
 	readonly replacingKey: boolean;
+	readonly requiresNewKey?: boolean | undefined;
 	readonly busy: boolean;
 	readonly disconnected: boolean;
 	readonly discovering: boolean;
@@ -47,6 +48,7 @@ export function ProviderConnectionGroup({
 	idError,
 	baseUrlError,
 	replacingKey,
+	requiresNewKey = false,
 	busy,
 	disconnected,
 	discovering,
@@ -166,6 +168,7 @@ export function ProviderConnectionGroup({
 					apiKeySource={apiKeySource}
 					value={draft.apiKeyInput}
 					replacing={replacingKey}
+					requiresNewKey={requiresNewKey}
 					clearStoredKey={draft.clearStoredKey}
 					busy={busy}
 					disconnected={disconnected}

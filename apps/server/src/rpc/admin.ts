@@ -7,6 +7,10 @@ import { adminGoalsRouter } from "./goals.ts";
 import { adminWorkspaceProposalsRouter } from "./workspace-proposals.ts";
 import { updatePrompt } from "./admin-prompt-helpers.ts";
 import { modelRoutingView, toCatalogEntry } from "./model-routing-view.ts";
+import {
+	AiProviderDiscoveryError,
+	AiProviderKeyEndpointMismatchError,
+} from "../services/ai-provider-registry.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
 import {
 	abortSessionRun,
@@ -77,6 +81,27 @@ function asSnapshotRpcError(error: unknown): unknown {
 	if (error instanceof ChatSnapshotBlockError) {
 		return new ORPCError("CONFLICT", {
 			data: { blocked: error.blocks },
+			message: error.message,
+		});
+	}
+	return error;
+}
+
+/** Maps AI provider key mismatch and discovery failures to safe structured RPC errors (GAP-24). */
+function asAiProviderRpcError(error: unknown): unknown {
+	if (error instanceof AiProviderKeyEndpointMismatchError) {
+		return new ORPCError("BAD_REQUEST", {
+			data: { reason: error.code },
+			message: error.message,
+		});
+	}
+	if (error instanceof AiProviderDiscoveryError) {
+		const code = error.reason === "missing_config" ? "BAD_REQUEST" : "BAD_GATEWAY";
+		return new ORPCError(code, {
+			data: {
+				reason: error.reason,
+				...(error.status === undefined ? {} : { status: error.status }),
+			},
 			message: error.message,
 		});
 	}
@@ -165,14 +190,23 @@ export const adminRouter = {
 			});
 			return result;
 		}),
-		discoverModels: adminBase.admin.aiProviders.discoverModels.handler(async ({ context, input }) =>
-			context.lifecycle.aiProviders.discoverModels(input),
-		),
+		discoverModels: adminBase.admin.aiProviders.discoverModels.handler(async ({ context, input }) => {
+			try {
+				return await context.lifecycle.aiProviders.discoverModels(input);
+			} catch (error) {
+				throw asAiProviderRpcError(error);
+			}
+		}),
 		list: adminBase.admin.aiProviders.list.handler(({ context }) => [
 			...context.lifecycle.aiProviders.list(),
 		]),
 		upsert: adminBase.admin.aiProviders.upsert.handler(async ({ context, input }) => {
-			const saved = await context.lifecycle.aiProviders.upsert(input);
+			let saved;
+			try {
+				saved = await context.lifecycle.aiProviders.upsert(input);
+			} catch (error) {
+				throw asAiProviderRpcError(error);
+			}
 			await context.lifecycle.writeAudit({
 				action: "ai-provider.upsert",
 				actorKind: "user",
