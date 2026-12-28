@@ -78,6 +78,7 @@ export class RealtimeWsBridge {
 	readonly #isLive1: boolean;
 	readonly #maxReconnectAttempts: number;
 	readonly #modelId: string;
+	readonly #now: () => number;
 	readonly #providerId: string | undefined;
 	readonly #scheduler: RealtimeWsBridgeScheduler;
 	readonly #signal: AbortSignal | undefined;
@@ -111,12 +112,16 @@ export class RealtimeWsBridge {
 			Math.trunc(options.maxReconnectAttempts ?? REALTIME_WS_MAX_RECONNECT_ATTEMPTS),
 		);
 		this.#modelId = options.modelId;
+		this.#now = options.now ?? Date.now;
 		this.#output = new OutputAudioBuffer(!this.#isLive1);
 		this.#providerId = options.providerId;
 		this.#scheduler = options.scheduler ?? DEFAULT_REALTIME_WS_BRIDGE_SCHEDULER;
 		this.#signal = options.signal;
 		this.#usageTracker = options.usageTracker;
-		this.#video = new VideoFrameTracker(options.suppressDuplicateVideoFrames === true);
+		this.#video = new VideoFrameTracker(
+			options.suppressDuplicateVideoFrames === true,
+			options.videoHeartbeatMs ?? 0,
+		);
 		this.#handlers = {
 			onClose: options.onClose,
 			onError: options.onError,
@@ -183,7 +188,7 @@ export class RealtimeWsBridge {
 	/** Immediately sends any pending new/dirty video frame before a discrete text turn. */
 	flushVideoFrameNow(): boolean {
 		if (!this.#enableVideo || !this.#connected || this.#closed) return false;
-		const frame = this.#video.nextFrameToSend();
+		const frame = this.#video.nextFrameToSend(this.#now());
 		if (frame === undefined) return false;
 		return this.#sendJson({
 			event_type: "input.video.append",
@@ -458,7 +463,7 @@ export class RealtimeWsBridge {
 			data: Buffer.from(this.#audio.drainChunk()).toString("base64"),
 		});
 		if (this.#enableVideo && this.#tickCount % REALTIME_WS_VIDEO_INTERVAL_TICKS === 0) {
-			const frame = this.#video.nextFrameToSend();
+			const frame = this.#video.nextFrameToSend(this.#now());
 			if (frame !== undefined) {
 				this.#sendJson({
 					event_type: "input.video.append",

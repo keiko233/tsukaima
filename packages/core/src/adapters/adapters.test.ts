@@ -327,14 +327,220 @@ describe("openai-compatible adapter", () => {
 		expect(toolStarts).toEqual([]);
 	});
 
-	test("supports OpenAICompatibleResponsesAdapter when api is responses", () => {
-		const adapter = createOpenAICompatibleAdapter("gpt-4.1", {
+	test("omits reasoning_effort on omitted DeepSeek levels and off instead of clamping upward to high", async () => {
+		const seenBodies: Record<string, unknown>[] = [];
+		const fetchImpl = asFetch(async (_input, init) => {
+			seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+			return sseResponse([
+				{ choices: [{ delta: { content: "ok" }, index: 0 }], id: "chatcmpl-r", model: "deepseek" },
+				{
+					choices: [{ delta: {}, finish_reason: "stop", index: 0 }],
+					id: "chatcmpl-r",
+					model: "deepseek",
+				},
+			]);
+		});
+
+		const deepseekLevels = compatibleReasoningLevels(DEEPSEEK_THINKING_LEVELS);
+		expect("minimal" in deepseekLevels).toBe(true);
+		expect("low" in deepseekLevels).toBe(true);
+		expect("off" in deepseekLevels).toBe(true);
+		expect(deepseekLevels.minimal).toBeUndefined();
+		expect(deepseekLevels.low).toBeUndefined();
+		expect(deepseekLevels.off).toBeUndefined();
+
+		const chatAdapter = createOpenAICompatibleAdapter("group/deepseek-v4.1-flash-mixed", {
+			apiKey: "sk-synthetic",
+			baseURL: "https://api.example.test/v1",
+			fetch: fetchImpl,
+			name: "openai-compatible",
+		});
+
+		for (const level of ["minimal", "low", "off", "medium", "high"] as const) {
+			await chat({
+				adapter: chatAdapter,
+				messages: [{ content: `level=${level}`, role: "user" }],
+				reasoning: level,
+				stream: false,
+				threadId: `thread-${level}`,
+			});
+		}
+
+		// Object-form reasoning option on an omitted level must also be stripped.
+		await chat({
+			adapter: chatAdapter,
+			messages: [{ content: "level=object-minimal", role: "user" }],
+			reasoning: { level: "minimal", summary: true },
+			stream: false,
+			threadId: "thread-object-minimal",
+		});
+
+		expect(seenBodies.map((body) => body.reasoning_effort)).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			"high",
+			"high",
+			undefined,
+		]);
+
+		// structuredOutput and structuredOutputStream pass reasoning nested under chatOptions.
+		const structuredBodies: Record<string, unknown>[] = [];
+		const structuredAdapter = createOpenAICompatibleAdapter("deepseek-reasoner", {
+			apiKey: "sk-synthetic",
+			baseURL: "https://api.example.test/v1",
+			fetch: asFetch(async (_input, init) => {
+				structuredBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+				const body = JSON.stringify({
+					choices: [
+						{
+							finish_reason: "stop",
+							index: 0,
+							message: { content: '{"ok":true}', role: "assistant" },
+						},
+					],
+					id: "chatcmpl-struct",
+					model: "deepseek-reasoner",
+				});
+				return new Response(body, {
+					headers: { "content-type": "application/json" },
+					status: 200,
+				});
+			}),
+			name: "deepseek",
+		});
+		const outputSchema = {
+			additionalProperties: false,
+			properties: { ok: { type: "boolean" } },
+			required: ["ok"],
+			type: "object",
+		};
+		await chat({
+			adapter: structuredAdapter,
+			messages: [{ content: "struct=minimal", role: "user" }],
+			outputSchema,
+			reasoning: { level: "minimal", summary: true },
+			stream: false,
+			threadId: "thread-struct-minimal",
+		});
+		await chat({
+			adapter: structuredAdapter,
+			messages: [{ content: "struct=high", role: "user" }],
+			outputSchema,
+			reasoning: { level: "high", summary: true },
+			stream: false,
+			threadId: "thread-struct-high",
+		});
+		expect(structuredBodies.map((body) => body.reasoning_effort)).toEqual([undefined, "high"]);
+
+		const streamBodies: Record<string, unknown>[] = [];
+		const streamStructuredAdapter = createOpenAICompatibleAdapter("deepseek-reasoner", {
+			apiKey: "sk-synthetic",
+			baseURL: "https://api.example.test/v1",
+			fetch: asFetch(async (_input, init) => {
+				streamBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+				return sseResponse([
+					{
+						choices: [{ delta: { content: '{"ok":true}' }, index: 0 }],
+						id: "chatcmpl-s",
+						model: "deepseek-reasoner",
+					},
+					{
+						choices: [{ delta: {}, finish_reason: "stop", index: 0 }],
+						id: "chatcmpl-s",
+						model: "deepseek-reasoner",
+					},
+				]);
+			}),
+			name: "deepseek",
+		});
+		await collect(
+			chat({
+				adapter: streamStructuredAdapter,
+				messages: [{ content: "stream-struct=low", role: "user" }],
+				outputSchema,
+				reasoning: { level: "low", summary: true },
+				stream: true,
+				threadId: "thread-stream-struct-low",
+			}),
+		);
+		expect(streamBodies.map((body) => body.reasoning_effort)).toEqual([undefined]);
+
+		const glmBodies: Record<string, unknown>[] = [];
+		const glmAdapter = createOpenAICompatibleAdapter("glm-4.5", {
+			apiKey: "sk-synthetic",
+			baseURL: "https://api.example.test/v1",
+			fetch: asFetch(async (_input, init) => {
+				glmBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+				return sseResponse([
+					{ choices: [{ delta: { content: "ok" }, index: 0 }], id: "chatcmpl-g", model: "glm-4.5" },
+					{
+						choices: [{ delta: {}, finish_reason: "stop", index: 0 }],
+						id: "chatcmpl-g",
+						model: "glm-4.5",
+					},
+				]);
+			}),
+			name: "zhipu",
+		});
+
+		for (const level of ["off", "minimal"] as const) {
+			await chat({
+				adapter: glmAdapter,
+				messages: [{ content: `glm=${level}`, role: "user" }],
+				reasoning: level,
+				stream: false,
+				threadId: `thread-glm-${level}`,
+			});
+		}
+		expect(glmBodies.map((body) => body.reasoning_effort)).toEqual([undefined, "low"]);
+	});
+
+	test("supports OpenAICompatibleResponsesAdapter when api is responses and omits reasoning for omitted levels", async () => {
+		const seenBodies: Record<string, unknown>[] = [];
+		const adapter = createOpenAICompatibleAdapter("deepseek-reasoner", {
 			api: "responses",
 			apiKey: "sk-synthetic",
 			baseURL: "https://api.example.test/v1",
-			fetch: asFetch(async () => new Response("{}", { status: 200 })),
+			fetch: asFetch(async (_input, init) => {
+				seenBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+				const body = [
+					`event: response.completed\ndata: ${JSON.stringify({
+						response: {
+							id: "resp-1",
+							model: "deepseek-reasoner",
+							output: [
+								{
+									content: [{ text: "ok", type: "output_text" }],
+									role: "assistant",
+									type: "message",
+								},
+							],
+							status: "completed",
+						},
+						type: "response.completed",
+					})}\n\n`,
+				].join("");
+				return new Response(body, {
+					headers: { "content-type": "text/event-stream" },
+					status: 200,
+				});
+			}),
+			name: "deepseek",
 		});
 		expect(adapter).toBeInstanceOf(OpenAICompatibleResponsesAdapter);
+
+		for (const level of ["minimal", "high"] as const) {
+			await chat({
+				adapter,
+				messages: [{ content: `resp=${level}`, role: "user" }],
+				reasoning: level,
+				stream: false,
+				threadId: `thread-resp-${level}`,
+			});
+		}
+		expect(seenBodies[0]?.reasoning).toBeUndefined();
+		expect((seenBodies[1]?.reasoning as { effort?: string } | undefined)?.effort).toBe("high");
 	});
 
 	test("throws OpenAIRequestTimeoutError when fetch hangs past timeoutMs", async () => {

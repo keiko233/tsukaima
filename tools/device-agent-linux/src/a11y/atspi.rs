@@ -6,16 +6,106 @@
 //! pixel extents to `[0..1000]` with `#ref` labels, and degrades gracefully if AT-SPI2
 //! is disabled or unreachable.
 
-use crate::a11y::active_window::detect_active_app;
+use crate::a11y::active_window::{
+    detect_active_app, normalize_active_app_field, MAX_ACTIVE_APP_ID_CHARS,
+    MAX_ACTIVE_APP_TITLE_CHARS,
+};
 use crate::a11y::AccessibilityBackend;
 use crate::input::coords::InputCoordinateMapper;
 use crate::protocol::control::{ActiveApp, NormalizedBounds, Resolution, UiNode};
 use anyhow::Result;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_TRAVERSAL_DEPTH: u32 = 12;
+#[cfg(feature = "atspi")]
+const ATSPI_STATUS_RECHECK_INTERVAL: Duration = Duration::from_secs(5);
+#[cfg(feature = "atspi")]
+const ATSPI_ACTIVE_PROBE_BUDGET: Duration = Duration::from_millis(200);
+#[cfg(feature = "atspi")]
+const MAX_TOPLEVEL_CHILDREN_PER_APP: i32 = 12;
+#[cfg(any(feature = "atspi", test))]
+const ATSPI_DISABLED_REASON: &str = "AT-SPI2 desktop accessibility is disabled (org.a11y.Status.IsEnabled=false); enable desktop accessibility to expose UI trees";
+#[cfg(any(feature = "atspi", test))]
+const ATSPI_DISCONNECTED_REASON: &str = "AT-SPI2 accessibility bus is not connected; desktop accessibility may be disabled or unavailable";
+
+#[cfg(any(feature = "atspi", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AtspiWindowCandidate {
+    app_index: usize,
+    bus_name: String,
+    app_name: String,
+    window_name: String,
+    is_active: bool,
+    is_focused: bool,
+}
+
+#[cfg(any(feature = "atspi", test))]
+fn is_atspi_toplevel_window_role(role: &str) -> bool {
+    matches!(
+        role.trim().to_ascii_lowercase().as_str(),
+        "frame"
+            | "window"
+            | "dialog"
+            | "alert"
+            | "file chooser"
+            | "color chooser"
+            | "font chooser"
+            | "application"
+    )
+}
+
+#[cfg(any(feature = "atspi", test))]
+fn select_atspi_active_candidate(
+    candidates: &[AtspiWindowCandidate],
+) -> Option<&AtspiWindowCandidate> {
+    candidates
+        .iter()
+        .find(|c| c.is_active && (!c.app_name.trim().is_empty() || !c.window_name.trim().is_empty()))
+        .or_else(|| {
+            candidates.iter().find(|c| {
+                c.is_focused && (!c.app_name.trim().is_empty() || !c.window_name.trim().is_empty())
+            })
+        })
+}
+
+#[cfg(any(feature = "atspi", test))]
+fn build_atspi_active_app(
+    app_name: &str,
+    window_name: &str,
+    pid: Option<u32>,
+) -> Option<ActiveApp> {
+    let app_id = normalize_active_app_field(Some(app_name.to_string()), MAX_ACTIVE_APP_ID_CHARS);
+    let win_title =
+        normalize_active_app_field(Some(window_name.to_string()), MAX_ACTIVE_APP_TITLE_CHARS);
+    if app_id.is_none() && win_title.is_none() {
+        return None;
+    }
+    let title = win_title.or_else(|| app_id.clone());
+    Some(ActiveApp {
+        app_id: app_id.clone(),
+        package_name: app_id,
+        pid: pid.filter(|&p| p > 0),
+        title,
+        window_id: None,
+    })
+}
+
+#[cfg(any(feature = "atspi", test))]
+fn atspi_unavailable_reason(connected: bool, is_enabled: Option<bool>) -> Option<String> {
+    if !connected {
+        return Some(if is_enabled == Some(false) {
+            ATSPI_DISABLED_REASON.to_string()
+        } else {
+            ATSPI_DISCONNECTED_REASON.to_string()
+        });
+    }
+    if is_enabled == Some(false) {
+        return Some(ATSPI_DISABLED_REASON.to_string());
+    }
+    None
+}
 
 #[cfg(feature = "atspi")]
 async fn role_proxy<'a>(
@@ -70,13 +160,22 @@ struct CachedNodeTarget {
 }
 
 #[cfg(feature = "atspi")]
+struct AtspiTraversalResult {
+    nodes: Vec<UiNode>,
+    targets: HashMap<String, CachedNodeTarget>,
+    active_app: Option<ActiveApp>,
+}
+
+#[cfg(feature = "atspi")]
 pub struct AtSpiAccessibilityBackend {
     a11y_conn: Option<zbus::Connection>,
+    session_conn: Option<zbus::Connection>,
     runtime: tokio::runtime::Handle,
     mapper: InputCoordinateMapper,
     cached_nodes: Arc<RwLock<Vec<UiNode>>>,
     cached_targets: Arc<RwLock<HashMap<String, CachedNodeTarget>>>,
     cached_active_app: Arc<RwLock<Option<ActiveApp>>>,
+    a11y_disabled_reason: Arc<RwLock<Option<String>>>,
     stop_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -85,58 +184,113 @@ impl AtSpiAccessibilityBackend {
     /// Connects to the AT-SPI2 accessibility bus via `org.a11y.Bus` (`GetAddress`)
     /// and starts a background tree refresher.
     pub async fn connect(resolution: Resolution) -> Result<Self> {
-        let a11y_conn = connect_atspi_bus().await?;
-        Ok(Self::from_connection(Some(a11y_conn), resolution))
+        let session_conn = zbus::Connection::session().await.ok();
+        let is_enabled = match session_conn.as_ref() {
+            Some(session) => query_atspi_is_enabled_on_session(session).await.ok(),
+            None => None,
+        };
+        let a11y_conn = match session_conn.as_ref() {
+            Some(session) => connect_atspi_bus_on_session(session).await?,
+            None => connect_atspi_bus().await?,
+        };
+        let reason = atspi_unavailable_reason(true, is_enabled);
+        Ok(Self::from_connection(
+            Some(a11y_conn),
+            session_conn,
+            resolution,
+            reason,
+        ))
     }
 
     /// Connects to AT-SPI2 if available, or returns a gracefully degraded instance
     /// that still reports active windows via compositor IPC without failing startup.
     pub async fn connect_or_degraded(resolution: Resolution) -> Self {
-        match connect_atspi_bus().await {
+        let session_conn = zbus::Connection::session().await.ok();
+        let is_enabled = match session_conn.as_ref() {
+            Some(session) => query_atspi_is_enabled_on_session(session).await.ok(),
+            None => None,
+        };
+        if is_enabled == Some(false) {
+            tracing::warn!(
+                "AT-SPI2 desktop accessibility is disabled (org.a11y.Status.IsEnabled=false); \
+                 most GUI toolkits will not expose UI trees until desktop accessibility is enabled"
+            );
+        }
+        let connect_result = match session_conn.as_ref() {
+            Some(session) => connect_atspi_bus_on_session(session).await,
+            None => connect_atspi_bus().await,
+        };
+        match connect_result {
             Ok(conn) => {
                 tracing::info!("AT-SPI2 accessibility bus connected");
-                Self::from_connection(Some(conn), resolution)
+                let reason = atspi_unavailable_reason(true, is_enabled);
+                Self::from_connection(Some(conn), session_conn, resolution, reason)
             }
             Err(err) => {
                 tracing::warn!(%err, "AT-SPI2 bus unavailable; continuing with degraded accessibility");
-                Self::from_connection(None, resolution)
+                let reason = atspi_unavailable_reason(false, is_enabled);
+                Self::from_connection(None, session_conn, resolution, reason)
             }
         }
     }
 
-    fn from_connection(a11y_conn: Option<zbus::Connection>, resolution: Resolution) -> Self {
+    fn from_connection(
+        a11y_conn: Option<zbus::Connection>,
+        session_conn: Option<zbus::Connection>,
+        resolution: Resolution,
+        initial_disabled_reason: Option<String>,
+    ) -> Self {
         let runtime = tokio::runtime::Handle::current();
         let mapper = InputCoordinateMapper::new(resolution, 1.0);
         let cached_nodes = Arc::new(RwLock::new(Vec::new()));
         let cached_targets = Arc::new(RwLock::new(HashMap::new()));
         let cached_active_app = Arc::new(RwLock::new(detect_active_app()));
+        let a11y_disabled_reason = Arc::new(RwLock::new(initial_disabled_reason));
         let stop_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
         if let Some(ref conn) = a11y_conn {
             let conn_bg = conn.clone();
+            let mut session_bg = session_conn.clone();
             let nodes_bg = Arc::clone(&cached_nodes);
             let targets_bg = Arc::clone(&cached_targets);
             let app_bg = Arc::clone(&cached_active_app);
+            let reason_bg = Arc::clone(&a11y_disabled_reason);
             let stop_bg = Arc::clone(&stop_flag);
             runtime.spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_millis(750));
+                let mut last_status_check: Option<Instant> = None;
                 loop {
                     ticker.tick().await;
                     if stop_bg.load(std::sync::atomic::Ordering::Relaxed) {
                         break;
                     }
                     let active = detect_active_app();
-                    if let Ok(mut g) = app_bg.write() {
-                        *g = active.clone();
-                    }
-                    if let Ok((nodes, targets)) =
+                    if let Ok(traversal) =
                         traverse_atspi_tree(&conn_bg, mapper, 120, active.as_ref()).await
                     {
+                        let nodes_empty = traversal.nodes.is_empty();
+                        let resolved_active = active.or(traversal.active_app);
+                        if let Ok(mut g) = app_bg.write() {
+                            *g = resolved_active;
+                        }
                         if let Ok(mut g) = nodes_bg.write() {
-                            *g = nodes;
+                            *g = traversal.nodes;
                         }
                         if let Ok(mut g) = targets_bg.write() {
-                            *g = targets;
+                            *g = traversal.targets;
+                        }
+                        if !nodes_empty
+                            || last_status_check
+                                .is_none_or(|t| t.elapsed() >= ATSPI_STATUS_RECHECK_INTERVAL)
+                        {
+                            update_disabled_reason(nodes_empty, &mut session_bg, &reason_bg).await;
+                            if nodes_empty {
+                                last_status_check = Some(Instant::now());
+                            }
+                        }
+                    } else if active.is_some() {
+                        if let Ok(mut g) = app_bg.write() {
+                            *g = active;
                         }
                     }
                 }
@@ -145,11 +299,13 @@ impl AtSpiAccessibilityBackend {
 
         Self {
             a11y_conn,
+            session_conn,
             runtime,
             mapper,
             cached_nodes,
             cached_targets,
             cached_active_app,
+            a11y_disabled_reason,
             stop_flag,
         }
     }
@@ -182,28 +338,45 @@ impl AccessibilityBackend for AtSpiAccessibilityBackend {
         // On-demand refresh if cache is empty and we have an AT-SPI2 connection.
         if let Some(ref conn) = self.a11y_conn {
             let conn = conn.clone();
+            let mut session = self.session_conn.clone();
             let mapper = self.mapper;
-            let active = self.active_app();
+            let active = detect_active_app();
+            let active_for_store = active.clone();
             let nodes_store = Arc::clone(&self.cached_nodes);
             let targets_store = Arc::clone(&self.cached_targets);
+            let app_store = Arc::clone(&self.cached_active_app);
+            let reason_store = Arc::clone(&self.a11y_disabled_reason);
             let handle = self.runtime.clone();
             let fetched = tokio::task::block_in_place(|| {
                 handle.block_on(async move {
-                    tokio::time::timeout(
+                    let result = tokio::time::timeout(
                         Duration::from_millis(800),
                         traverse_atspi_tree(&conn, mapper, max_nodes.max(1), active.as_ref()),
                     )
-                    .await
+                    .await;
+                    let nodes_empty = match &result {
+                        Ok(Ok(traversal)) => traversal.nodes.is_empty(),
+                        _ => true,
+                    };
+                    let _ = tokio::time::timeout(
+                        Duration::from_millis(200),
+                        update_disabled_reason(nodes_empty, &mut session, &reason_store),
+                    )
+                    .await;
+                    result
                 })
             });
-            if let Ok(Ok((nodes, targets))) = fetched {
+            if let Ok(Ok(traversal)) = fetched {
+                if let Ok(mut g) = app_store.write() {
+                    *g = active_for_store.or(traversal.active_app);
+                }
                 if let Ok(mut g) = nodes_store.write() {
-                    *g = nodes.clone();
+                    *g = traversal.nodes.clone();
                 }
                 if let Ok(mut g) = targets_store.write() {
-                    *g = targets;
+                    *g = traversal.targets;
                 }
-                return Ok(nodes.into_iter().take(max_nodes).collect());
+                return Ok(traversal.nodes.into_iter().take(max_nodes).collect());
             }
         }
 
@@ -217,6 +390,21 @@ impl AccessibilityBackend for AtSpiAccessibilityBackend {
                 .ok()
                 .and_then(|g| g.clone())
         })
+    }
+
+    fn ui_tree_unavailable_reason(&self) -> Option<String> {
+        if self.a11y_conn.is_none() {
+            return self
+                .a11y_disabled_reason
+                .read()
+                .ok()
+                .and_then(|g| g.clone())
+                .or_else(|| Some(ATSPI_DISCONNECTED_REASON.to_string()));
+        }
+        self.a11y_disabled_reason
+            .read()
+            .ok()
+            .and_then(|g| g.clone())
     }
 
     fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()> {
@@ -283,13 +471,85 @@ impl AccessibilityBackend for AtSpiAccessibilityBackend {
     }
 }
 
-/// Resolves the AT-SPI2 bus address via `org.a11y.Bus.GetAddress` on the session bus
-/// and connects to it.
 #[cfg(feature = "atspi")]
-pub async fn connect_atspi_bus() -> Result<zbus::Connection> {
+async fn query_atspi_is_enabled_on_session(session: &zbus::Connection) -> Result<bool> {
+    let status_proxy = role_proxy(
+        session,
+        "org.a11y.Bus",
+        "/org/a11y/bus",
+        "org.a11y.Status",
+    )
+    .await?;
+    let enabled: bool = status_proxy.get_property("IsEnabled").await?;
+    Ok(enabled)
+}
+
+/// Queries `org.a11y.Status.IsEnabled` on the session bus.
+#[cfg(feature = "atspi")]
+pub async fn query_atspi_is_enabled() -> Result<bool> {
     let session = zbus::Connection::session().await?;
+    query_atspi_is_enabled_on_session(&session).await
+}
+
+#[cfg(feature = "atspi")]
+async fn update_disabled_reason(
+    nodes_empty: bool,
+    session_conn: &mut Option<zbus::Connection>,
+    reason_store: &Arc<RwLock<Option<String>>>,
+) {
+    if !nodes_empty {
+        if let Ok(mut g) = reason_store.write() {
+            *g = None;
+        }
+        return;
+    }
+    if session_conn.is_none() {
+        *session_conn = zbus::Connection::session().await.ok();
+    }
+    let query_result = match session_conn.as_ref() {
+        Some(session) => query_atspi_is_enabled_on_session(session).await,
+        None => Err(anyhow::anyhow!("D-Bus session bus unavailable")),
+    };
+    match query_result {
+        Ok(false) => {
+            if let Ok(mut g) = reason_store.write() {
+                *g = Some(ATSPI_DISABLED_REASON.to_string());
+            }
+        }
+        Ok(true) => {
+            if let Ok(mut g) = reason_store.write() {
+                *g = None;
+            }
+        }
+        Err(err) => {
+            // Drop cached session connection so a future check can reconnect if D-Bus restarted.
+            *session_conn = None;
+            tracing::debug!(%err, "failed to query org.a11y.Status.IsEnabled");
+        }
+    }
+}
+
+#[cfg(feature = "atspi")]
+async fn query_dbus_connection_pid(conn: &zbus::Connection, bus_name: &str) -> Option<u32> {
+    let dbus_proxy = role_proxy(
+        conn,
+        "org.freedesktop.DBus",
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+    )
+    .await
+    .ok()?;
+    let pid: u32 = dbus_proxy
+        .call("GetConnectionUnixProcessID", &(bus_name,))
+        .await
+        .ok()?;
+    (pid > 0).then_some(pid)
+}
+
+#[cfg(feature = "atspi")]
+async fn connect_atspi_bus_on_session(session: &zbus::Connection) -> Result<zbus::Connection> {
     let bus_proxy = zbus::Proxy::new(
-        &session,
+        session,
         "org.a11y.Bus",
         "/org/a11y/bus",
         "org.a11y.Bus",
@@ -305,13 +565,21 @@ pub async fn connect_atspi_bus() -> Result<zbus::Connection> {
     Ok(a11y_conn)
 }
 
+/// Resolves the AT-SPI2 bus address via `org.a11y.Bus.GetAddress` on the session bus
+/// and connects to it.
+#[cfg(feature = "atspi")]
+pub async fn connect_atspi_bus() -> Result<zbus::Connection> {
+    let session = zbus::Connection::session().await?;
+    connect_atspi_bus_on_session(&session).await
+}
+
 #[cfg(feature = "atspi")]
 async fn traverse_atspi_tree(
     conn: &zbus::Connection,
     mapper: InputCoordinateMapper,
     max_nodes: usize,
     active_app: Option<&ActiveApp>,
-) -> Result<(Vec<UiNode>, HashMap<String, CachedNodeTarget>)> {
+) -> Result<AtspiTraversalResult> {
     let registry = role_proxy(
         conn,
         "org.a11y.atspi.Registry",
@@ -322,11 +590,19 @@ async fn traverse_atspi_tree(
 
     let app_count: i32 = registry.get_property("ChildCount").await.unwrap_or(0);
     if app_count <= 0 {
-        return Ok((Vec::new(), HashMap::new()));
+        return Ok(AtspiTraversalResult {
+            nodes: Vec::new(),
+            targets: HashMap::new(),
+            active_app: None,
+        });
     }
 
     // Collect top-level applications and prefer the active application when identifiable.
     let mut apps: Vec<(String, String, bool)> = Vec::new();
+    let mut window_candidates: Vec<AtspiWindowCandidate> = Vec::new();
+    let probe_started = Instant::now();
+    let mut found_active_window = false;
+
     for idx in 0..app_count.min(64) {
         let Ok((bus_name, path)): Result<(String, zbus::zvariant::OwnedObjectPath), _> =
             registry.call("GetChildAtIndex", &(idx,)).await
@@ -355,8 +631,78 @@ async fn traverse_atspi_tree(
                     && (app_name.eq_ignore_ascii_case(needle)
                         || needle.to_ascii_lowercase().contains(&app_name.to_ascii_lowercase()))
             });
-        apps.push((bus_name, path.to_string(), is_preferred));
+        let app_index = apps.len();
+        apps.push((bus_name.clone(), path.to_string(), is_preferred));
+
+        if active_app.is_none()
+            && !found_active_window
+            && probe_started.elapsed() < ATSPI_ACTIVE_PROBE_BUDGET
+        {
+            let child_count: i32 = app_proxy.get_property("ChildCount").await.unwrap_or(0);
+            for child_idx in 0..child_count.min(MAX_TOPLEVEL_CHILDREN_PER_APP) {
+                if probe_started.elapsed() >= ATSPI_ACTIVE_PROBE_BUDGET {
+                    break;
+                }
+                let Ok((win_bus, win_path)): Result<(String, zbus::zvariant::OwnedObjectPath), _> =
+                    app_proxy.call("GetChildAtIndex", &(child_idx,)).await
+                else {
+                    continue;
+                };
+                if win_bus.is_empty() || win_path.as_str().is_empty() {
+                    continue;
+                }
+                let Ok(win_proxy) = role_proxy(
+                    conn,
+                    win_bus.as_str(),
+                    win_path.as_str(),
+                    "org.a11y.atspi.Accessible",
+                )
+                .await
+                else {
+                    continue;
+                };
+                let role: String = win_proxy.call("GetRoleName", &()).await.unwrap_or_default();
+                if !is_atspi_toplevel_window_role(&role) {
+                    continue;
+                }
+                let states: Vec<u32> = win_proxy.call("GetState", &()).await.unwrap_or_default();
+                let is_active = atspi_states::has_state(&states, atspi_states::ACTIVE);
+                let is_focused = atspi_states::has_state(&states, atspi_states::FOCUSED);
+                if is_active || is_focused {
+                    let window_name: String =
+                        win_proxy.get_property("Name").await.unwrap_or_default();
+                    let has_identity =
+                        !app_name.trim().is_empty() || !window_name.trim().is_empty();
+                    window_candidates.push(AtspiWindowCandidate {
+                        app_index,
+                        bus_name: win_bus,
+                        app_name: app_name.clone(),
+                        window_name,
+                        is_active,
+                        is_focused,
+                    });
+                    if is_active && has_identity {
+                        found_active_window = true;
+                        break;
+                    }
+                }
+            }
+        }
     }
+
+    let detected_active_app = if active_app.is_none() {
+        if let Some(winner) = select_atspi_active_candidate(&window_candidates) {
+            if let Some(entry) = apps.get_mut(winner.app_index) {
+                entry.2 = true;
+            }
+            let pid = query_dbus_connection_pid(conn, &winner.bus_name).await;
+            build_atspi_active_app(&winner.app_name, &winner.window_name, pid)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     // Put preferred active app(s) first so bounded traversal captures focused UI first.
     apps.sort_by_key(|a| !a.2);
@@ -380,7 +726,11 @@ async fn traverse_atspi_tree(
         .await;
     }
 
-    Ok((nodes, targets))
+    Ok(AtspiTraversalResult {
+        nodes,
+        targets,
+        active_app: detected_active_app,
+    })
 }
 
 #[cfg(feature = "atspi")]
@@ -592,8 +942,126 @@ impl AccessibilityBackend for AtSpiAccessibilityBackend {
     fn perform_action(&self, _node_ref: &str, _action: &str, _text: Option<&str>) -> Result<()> {
         anyhow::bail!("atspi accessibility backend is not compiled in")
     }
+
+    fn ui_tree_unavailable_reason(&self) -> Option<String> {
+        Some("atspi accessibility backend is not compiled in".to_string())
+    }
 }
 
 /// Ensures `NormalizedBounds` import is used even when `atspi` feature is disabled.
 #[allow(dead_code)]
 fn _bounds_marker(_: Option<NormalizedBounds>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_atspi_toplevel_window_roles() {
+        for role in ["frame", "Frame", "window", "dialog", "alert", "application"] {
+            assert!(is_atspi_toplevel_window_role(role), "expected {role}");
+        }
+        for role in ["panel", "push button", "label", "menu item", "unknown"] {
+            assert!(!is_atspi_toplevel_window_role(role), "unexpected {role}");
+        }
+    }
+
+    #[test]
+    fn selects_active_window_over_focused_and_skips_nameless() {
+        let candidates = vec![
+            AtspiWindowCandidate {
+                app_index: 0,
+                bus_name: ":1.10".into(),
+                app_name: String::new(),
+                window_name: String::new(),
+                is_active: true,
+                is_focused: false,
+            },
+            AtspiWindowCandidate {
+                app_index: 1,
+                bus_name: ":1.11".into(),
+                app_name: "plasmashell".into(),
+                window_name: "Desktop".into(),
+                is_active: false,
+                is_focused: true,
+            },
+            AtspiWindowCandidate {
+                app_index: 2,
+                bus_name: ":1.12".into(),
+                app_name: "dolphin".into(),
+                window_name: "Home — Dolphin".into(),
+                is_active: true,
+                is_focused: false,
+            },
+        ];
+
+        let winner = select_atspi_active_candidate(&candidates).expect("should select active app");
+        assert_eq!(winner.app_index, 2);
+        assert_eq!(winner.app_name, "dolphin");
+
+        let focused_only = vec![candidates[1].clone()];
+        let fallback =
+            select_atspi_active_candidate(&focused_only).expect("should fall back to focused");
+        assert_eq!(fallback.app_name, "plasmashell");
+    }
+
+    #[test]
+    fn builds_atspi_active_app_with_title_and_pid_fallbacks() {
+        let full = build_atspi_active_app("dolphin", "Home — Dolphin", Some(1234))
+            .expect("should build full app");
+        assert_eq!(full.app_id.as_deref(), Some("dolphin"));
+        assert_eq!(full.package_name.as_deref(), Some("dolphin"));
+        assert_eq!(full.title.as_deref(), Some("Home — Dolphin"));
+        assert_eq!(full.pid, Some(1234));
+        assert_eq!(full.window_id, None);
+
+        let app_name_only = build_atspi_active_app("firefox", "   ", Some(0))
+            .expect("should fall back to app name for title");
+        assert_eq!(app_name_only.app_id.as_deref(), Some("firefox"));
+        assert_eq!(app_name_only.title.as_deref(), Some("firefox"));
+        assert_eq!(app_name_only.pid, None);
+
+        let title_only = build_atspi_active_app("", "Settings", Some(99))
+            .expect("should build title-only app");
+        assert_eq!(title_only.app_id, None);
+        assert_eq!(title_only.title.as_deref(), Some("Settings"));
+        assert_eq!(title_only.pid, Some(99));
+
+        assert_eq!(build_atspi_active_app("", "  ", Some(99)), None);
+
+        let long_app = "a".repeat(300);
+        let long_title = "字".repeat(600);
+        let clamped = build_atspi_active_app(&long_app, &long_title, Some(77))
+            .expect("should truncate long fields safely");
+        assert_eq!(
+            clamped.app_id.as_deref().map(|s| s.chars().count()),
+            Some(MAX_ACTIVE_APP_ID_CHARS)
+        );
+        assert_eq!(
+            clamped.title.as_deref().map(|s| s.chars().count()),
+            Some(MAX_ACTIVE_APP_TITLE_CHARS)
+        );
+    }
+
+    #[test]
+    fn formats_atspi_unavailable_reason() {
+        assert_eq!(
+            atspi_unavailable_reason(true, Some(false)).as_deref(),
+            Some(ATSPI_DISABLED_REASON)
+        );
+        assert_eq!(
+            atspi_unavailable_reason(false, Some(false)).as_deref(),
+            Some(ATSPI_DISABLED_REASON)
+        );
+        assert_eq!(
+            atspi_unavailable_reason(false, Some(true)).as_deref(),
+            Some(ATSPI_DISCONNECTED_REASON)
+        );
+        assert_eq!(
+            atspi_unavailable_reason(false, None).as_deref(),
+            Some(ATSPI_DISCONNECTED_REASON)
+        );
+        assert_eq!(atspi_unavailable_reason(true, Some(true)), None);
+        assert_eq!(atspi_unavailable_reason(true, None), None);
+    }
+}

@@ -457,6 +457,9 @@ export function handleNodeBinaryMessage(options: {
 			resolution: meta.resolution,
 			targetId: toExposedTargetId(session, meta.targetId),
 			...(meta.uiNodes === undefined ? {} : { uiNodes: meta.uiNodes }),
+			...(meta.uiTreeSkippedReason === undefined
+				? {}
+				: { uiTreeSkippedReason: meta.uiTreeSkippedReason }),
 		};
 		rpc.resolve(observation);
 		return;

@@ -279,6 +279,18 @@ impl AgentRouter {
         self.a11y.active_app().or_else(|| self.capture.active_app())
     }
 
+    fn empty_ui_tree_unavailable_reason(
+        &self,
+        include_ui_tree: bool,
+        ui_nodes: Option<&[UiNode]>,
+    ) -> Option<String> {
+        if include_ui_tree && ui_nodes.is_none_or(|nodes| nodes.is_empty()) {
+            self.a11y.ui_tree_unavailable_reason()
+        } else {
+            None
+        }
+    }
+
     /// Adds local (CLI/env) Layer 0 blocked app/title patterns.
     pub fn add_blocked_app_patterns(&self, patterns: &[String]) {
         let normalized = normalize_blocked_patterns(patterns.iter().cloned());
@@ -745,6 +757,9 @@ impl AgentRouter {
             }
         }
 
+        let unavailable_ui_tree_reason =
+            self.empty_ui_tree_unavailable_reason(options.include_ui_tree, ui_nodes.as_deref());
+
         if options.include_frame && self.binary_frames_negotiated() {
             match self.capture.capture_frame() {
                 Ok(raw_frame) => {
@@ -782,6 +797,7 @@ impl AgentRouter {
                                     capture_backend: Some(self.capture.backend_name().to_string()),
                                     input_backend: Some(self.input.backend_name().to_string()),
                                     frame_unavailable_reason: None,
+                                    ui_tree_skipped_reason: unavailable_ui_tree_reason.clone(),
                                     frame_seq: Some(unified_seq_u64),
                                     candidates: Some(som.candidates),
                                     output_frame: Some(out_frame),
@@ -815,7 +831,7 @@ impl AgentRouter {
                                     capture_backend: Some(self.capture.backend_name().to_string()),
                                     input_backend: Some(self.input.backend_name().to_string()),
                                     frame_unavailable_reason: Some(err.to_string()),
-                                    ui_tree_skipped_reason: None,
+                                    ui_tree_skipped_reason: unavailable_ui_tree_reason,
                                     frame_seq: Some(unified_seq_u64),
                                     candidates: None,
                                     output_frame: Some(out_frame),
@@ -856,6 +872,7 @@ impl AgentRouter {
                                 capture_backend: Some(self.capture.backend_name().to_string()),
                                 input_backend: Some(self.input.backend_name().to_string()),
                                 frame_unavailable_reason: None,
+                                ui_tree_skipped_reason: unavailable_ui_tree_reason.clone(),
                                 frame_seq: Some(unified_seq_u64),
                                 candidates: None,
                                 output_frame: resolved_output_frame.clone(),
@@ -888,7 +905,7 @@ impl AgentRouter {
                                 capture_backend: Some(self.capture.backend_name().to_string()),
                                 input_backend: Some(self.input.backend_name().to_string()),
                                 frame_unavailable_reason: Some(err.to_string()),
-                                ui_tree_skipped_reason: None,
+                                ui_tree_skipped_reason: unavailable_ui_tree_reason,
                                 frame_seq: Some(unified_seq_u64),
                                 candidates: None,
                                 output_frame: resolved_output_frame,
@@ -915,7 +932,7 @@ impl AgentRouter {
                         capture_backend: Some(self.capture.backend_name().to_string()),
                         input_backend: Some(self.input.backend_name().to_string()),
                         frame_unavailable_reason: Some(err.to_string()),
-                        ui_tree_skipped_reason: None,
+                        ui_tree_skipped_reason: unavailable_ui_tree_reason,
                         frame_seq: None,
                         candidates: None,
                         output_frame: resolved_output_frame,
@@ -948,7 +965,7 @@ impl AgentRouter {
                 None
             },
             ui_tree_skipped_reason: if options.include_ui_tree {
-                None
+                unavailable_ui_tree_reason
             } else {
                 Some("includeUiTree=false".to_string())
             },
@@ -1878,16 +1895,19 @@ impl AgentRouter {
                 }
             }
 
+            let ui_nodes = self.a11y.query_ui_tree(80).ok();
+            let ui_tree_skipped_reason =
+                self.empty_ui_tree_unavailable_reason(true, ui_nodes.as_deref());
             Some(ObservationResult {
                 target_id: request.target_id.clone(),
                 captured_at_ms,
                 resolution,
                 active_app: self.current_active_app(),
-                ui_nodes: self.a11y.query_ui_tree(80).ok(),
+                ui_nodes,
                 capture_backend: Some(self.capture.backend_name().to_string()),
                 input_backend: Some(self.input.backend_name().to_string()),
                 frame_unavailable_reason,
-                ui_tree_skipped_reason: None,
+                ui_tree_skipped_reason,
                 frame_seq,
                 candidates: None,
                 output_frame: None,
@@ -3021,5 +3041,140 @@ mod tests {
             .await;
         assert!(allowed.ok, "safe click should proceed: {allowed:?}");
         assert!(!inp.recorded_events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn observe_populates_ui_tree_skipped_reason_when_atspi_unavailable() {
+        let cap = Arc::new(MockCaptureBackend::new(200, 100));
+        let mapper = InputCoordinateMapper::new(cap.resolution(), 1.0);
+        let inp = Arc::new(MockInputBackend::new(mapper));
+        let a11y = Arc::new(MockAccessibilityBackend::new());
+        let reason = "AT-SPI2 desktop accessibility is disabled (org.a11y.Status.IsEnabled=false)";
+        a11y.set_nodes(Vec::new());
+        a11y.set_unavailable_reason(Some(reason.to_string()));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let router = AgentRouter::with_runtime(
+            "node-1".into(),
+            "linux:display:0".into(),
+            cap,
+            inp,
+            a11y.clone(),
+            MockClipboardBackend::new(true),
+            PreemptCoordinator::new(),
+            InFlightMotionWindow::new(),
+            ShellExecutor::new(false),
+            tx,
+        );
+
+        // JSON observe path (include_frame = false, include_ui_tree = true)
+        router
+            .handle_command(
+                "obs-json".into(),
+                HostCommandPayload::Observe {
+                    options: ObserveOptions {
+                        target_id: "linux:display:0".into(),
+                        fast_capture: None,
+                        fast_path_som: None,
+                        include_frame: false,
+                        include_ui_tree: true,
+                        max_ui_nodes: 80,
+                        output_id: None,
+                        privacy_fail_closed: None,
+                        roi: None,
+                        som_grid: false,
+                    },
+                },
+            )
+            .await;
+        let OutboundWsMessage::Text(json_msg) = rx.recv().await.unwrap() else {
+            panic!("expected JSON node.result");
+        };
+        let env: serde_json::Value = serde_json::from_str(&json_msg).unwrap();
+        assert_eq!(env["payload"]["uiTreeSkippedReason"], reason);
+
+        // Binary unannotated observe path (include_frame = true, include_ui_tree = true)
+        router
+            .handle_command(
+                "obs-bin".into(),
+                HostCommandPayload::Observe {
+                    options: ObserveOptions {
+                        target_id: "linux:display:0".into(),
+                        fast_capture: Some(true),
+                        fast_path_som: None,
+                        include_frame: true,
+                        include_ui_tree: true,
+                        max_ui_nodes: 80,
+                        output_id: None,
+                        privacy_fail_closed: None,
+                        roi: None,
+                        som_grid: false,
+                    },
+                },
+            )
+            .await;
+        let OutboundWsMessage::Binary(bin_msg) = rx.recv().await.unwrap() else {
+            panic!("expected TSKB OBSERVE_BINARY");
+        };
+        let tskb = TskbFrame::decode(bin_msg).unwrap();
+        let meta: ObserveBinaryMeta = serde_json::from_slice(&tskb.meta_bytes).unwrap();
+        assert_eq!(meta.ui_tree_skipped_reason.as_deref(), Some(reason));
+
+        // When include_ui_tree = false, JSON reports includeUiTree=false and binary omits reason.
+        router
+            .handle_command(
+                "obs-no-tree".into(),
+                HostCommandPayload::Observe {
+                    options: ObserveOptions {
+                        target_id: "linux:display:0".into(),
+                        fast_capture: None,
+                        fast_path_som: None,
+                        include_frame: false,
+                        include_ui_tree: false,
+                        max_ui_nodes: 80,
+                        output_id: None,
+                        privacy_fail_closed: None,
+                        roi: None,
+                        som_grid: false,
+                    },
+                },
+            )
+            .await;
+        let OutboundWsMessage::Text(no_tree_msg) = rx.recv().await.unwrap() else {
+            panic!("expected JSON node.result");
+        };
+        let no_tree_env: serde_json::Value = serde_json::from_str(&no_tree_msg).unwrap();
+        assert_eq!(
+            no_tree_env["payload"]["uiTreeSkippedReason"],
+            "includeUiTree=false"
+        );
+
+        // When ui_nodes is non-empty, ui_tree_skipped_reason is None even if backend cached a reason.
+        let sample_nodes = MockAccessibilityBackend::new().query_ui_tree(1).unwrap();
+        a11y.set_nodes(sample_nodes);
+        router
+            .handle_command(
+                "obs-with-nodes".into(),
+                HostCommandPayload::Observe {
+                    options: ObserveOptions {
+                        target_id: "linux:display:0".into(),
+                        fast_capture: Some(true),
+                        fast_path_som: None,
+                        include_frame: true,
+                        include_ui_tree: true,
+                        max_ui_nodes: 80,
+                        output_id: None,
+                        privacy_fail_closed: None,
+                        roi: None,
+                        som_grid: false,
+                    },
+                },
+            )
+            .await;
+        let OutboundWsMessage::Binary(with_nodes_msg) = rx.recv().await.unwrap() else {
+            panic!("expected TSKB OBSERVE_BINARY");
+        };
+        let tskb = TskbFrame::decode(with_nodes_msg).unwrap();
+        let meta: ObserveBinaryMeta = serde_json::from_slice(&tskb.meta_bytes).unwrap();
+        assert_eq!(meta.ui_tree_skipped_reason, None);
     }
 }

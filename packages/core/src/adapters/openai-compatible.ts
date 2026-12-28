@@ -103,17 +103,127 @@ export function thinkingLevelsFor(
 }
 
 /**
- * The `reasoning.levels` bag of a compatible adapter. A level marked `omit` is left out, so the
- * adapter sends no `reasoning_effort` for it instead of clamping a cheap request up to `high`.
+ * The `reasoning.levels` bag of a compatible adapter. A level marked `omit` (and unmapped `off`)
+ * is recorded as an own key with value `undefined` so `@tanstack/ai`'s `clampReasoningLevel`
+ * recognizes the level and returns `undefined` instead of clamping a cheap request up to `high`.
  */
 export function compatibleReasoningLevels(
 	mapping: readonly CompatibleThinkingLevelMapping[],
 ): ReasoningLevels {
-	const levels: Record<string, string> = {};
+	const levels: Record<string, string | undefined> = { off: undefined };
 	for (const entry of mapping) {
-		if ("value" in entry) levels[entry.level] = entry.value;
+		levels[entry.level] = "value" in entry ? entry.value : undefined;
 	}
 	return levels as ReasoningLevels;
+}
+
+type ReasoningCapableAdapter = {
+	chatStream?: (this: unknown, options: Record<string, unknown>) => unknown;
+	structuredOutput?: (this: unknown, options: Record<string, unknown>) => unknown;
+	structuredOutputStream?: (this: unknown, options: Record<string, unknown>) => unknown;
+};
+
+function requestedReasoningLevel(reasoning: unknown): string | undefined {
+	if (typeof reasoning === "string") return reasoning;
+	if (typeof reasoning === "object" && reasoning !== null && "level" in reasoning) {
+		const level = (reasoning as { level?: unknown }).level;
+		return typeof level === "string" ? level : undefined;
+	}
+	return undefined;
+}
+
+function stripOmittedReasoningOptions(
+	options: Record<string, unknown>,
+	omittedLevels: ReadonlySet<string>,
+): Record<string, unknown> {
+	const level = requestedReasoningLevel(options.reasoning);
+	if (level === undefined || !omittedLevels.has(level)) return options;
+	const { reasoning: _omitted, ...rest } = options;
+	return rest;
+}
+
+function stripStructuredOutputReasoningOptions(
+	options: Record<string, unknown>,
+	omittedLevels: ReadonlySet<string>,
+): Record<string, unknown> {
+	const strippedTop = stripOmittedReasoningOptions(options, omittedLevels);
+	const chatOptions = strippedTop.chatOptions;
+	if (typeof chatOptions !== "object" || chatOptions === null || Array.isArray(chatOptions)) {
+		return strippedTop;
+	}
+	const strippedChat = stripOmittedReasoningOptions(
+		chatOptions as Record<string, unknown>,
+		omittedLevels,
+	);
+	if (strippedChat === chatOptions) return strippedTop;
+	return { ...strippedTop, chatOptions: strippedChat };
+}
+
+/**
+ * Strips `options.reasoning` (and `options.chatOptions.reasoning` on structured-output calls)
+ * for levels marked `omit` (or unmapped `off`) before reaching `@tanstack/ai-openai`, defending
+ * against upward clamping even if upstream level resolution changes how `undefined` entries are
+ * handled.
+ */
+function wrapAdapterWithOmittedReasoningGuard<TAdapter>(
+	adapter: TAdapter,
+	mapping: readonly CompatibleThinkingLevelMapping[],
+): TAdapter {
+	const omittedLevels = new Set<string>(["off"]);
+	for (const entry of mapping) {
+		if ("omit" in entry) omittedLevels.add(entry.level);
+		else omittedLevels.delete(entry.level);
+	}
+	if (omittedLevels.size === 0) return adapter;
+	const source = adapter as unknown as ReasoningCapableAdapter;
+	const host = Object.create(Object.getPrototypeOf(adapter)) as Record<string, unknown>;
+	for (const key of Reflect.ownKeys(source)) {
+		const descriptor = Reflect.getOwnPropertyDescriptor(source, key);
+		if (descriptor !== undefined) Object.defineProperty(host, key, descriptor);
+	}
+	const originalChatStream = source.chatStream;
+	if (typeof originalChatStream === "function") {
+		Object.defineProperty(host, "chatStream", {
+			configurable: true,
+			enumerable: true,
+			value(streamOptions: Record<string, unknown>) {
+				return originalChatStream.call(
+					source,
+					stripOmittedReasoningOptions(streamOptions, omittedLevels),
+				);
+			},
+			writable: true,
+		});
+	}
+	const originalStructuredOutput = source.structuredOutput;
+	if (typeof originalStructuredOutput === "function") {
+		Object.defineProperty(host, "structuredOutput", {
+			configurable: true,
+			enumerable: true,
+			value(structuredOptions: Record<string, unknown>) {
+				return originalStructuredOutput.call(
+					source,
+					stripStructuredOutputReasoningOptions(structuredOptions, omittedLevels),
+				);
+			},
+			writable: true,
+		});
+	}
+	const originalStructuredOutputStream = source.structuredOutputStream;
+	if (typeof originalStructuredOutputStream === "function") {
+		Object.defineProperty(host, "structuredOutputStream", {
+			configurable: true,
+			enumerable: true,
+			value(structuredOptions: Record<string, unknown>) {
+				return originalStructuredOutputStream.call(
+					source,
+					stripStructuredOutputReasoningOptions(structuredOptions, omittedLevels),
+				);
+			},
+			writable: true,
+		});
+	}
+	return host as TAdapter;
 }
 
 /**
@@ -127,6 +237,7 @@ export function createOpenAICompatibleAdapter(
 	config: TanStackOpenAICompatibleConfig,
 ) {
 	const timeoutMs = config.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+	const thinkingLevels = config.thinkingLevels ?? thinkingLevelsFor(config.name ?? "", modelId);
 	const adapter = openaiCompatibleText(modelId, {
 		apiKey: config.apiKey,
 		baseURL: config.baseURL,
@@ -137,12 +248,11 @@ export function createOpenAICompatibleAdapter(
 		...(config.name === undefined ? {} : { name: config.name }),
 		reasoning: {
 			budget: false,
-			levels: compatibleReasoningLevels(
-				config.thinkingLevels ?? thinkingLevelsFor(config.name ?? "", modelId),
-			),
+			levels: compatibleReasoningLevels(thinkingLevels),
 		},
 	});
-	return wrapAdapterWithStreamSanitizer(adapter, config.sanitizer ?? {});
+	const guarded = wrapAdapterWithOmittedReasoningGuard(adapter, thinkingLevels);
+	return wrapAdapterWithStreamSanitizer(guarded, config.sanitizer ?? {});
 }
 
 function toSseFromChatCompletion(payload: Record<string, unknown>): string {
@@ -231,6 +341,16 @@ async function normalizeStreamingResponse(response: Response): Promise<Response>
 	});
 }
 
+function isStreamingJsonRequestBody(body: RequestInit["body"] | undefined): boolean {
+	if (typeof body !== "string" || body.length === 0) return false;
+	try {
+		const parsed = JSON.parse(body) as { readonly stream?: unknown };
+		return parsed.stream === true;
+	} catch {
+		return false;
+	}
+}
+
 function createTimeoutFetch(
 	baseFetch: typeof globalThis.fetch,
 	timeoutMs: number,
@@ -270,7 +390,9 @@ function createTimeoutFetch(
 				abortPromise,
 			]);
 			clearTimeout(watchdog);
-			return await normalizeStreamingResponse(response);
+			return isStreamingJsonRequestBody(init?.body)
+				? await normalizeStreamingResponse(response)
+				: response;
 		} catch (error) {
 			clearTimeout(watchdog);
 			if (timedOut) throw new OpenAIRequestTimeoutError(timeoutMs, "response");

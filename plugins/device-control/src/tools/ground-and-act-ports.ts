@@ -4,7 +4,13 @@ import type {
 	GroundAndActAction,
 	NormalizedBounds,
 } from "@tsukaima/contracts";
-import type { PluginContext } from "@tsukaima/sdk";
+import {
+	MEDIA_ROUTING_POLICIES_BINDING,
+	hasVisionInput,
+	type PluginContext,
+	type PluginModelInfo,
+	type PluginRoutingPoliciesPort,
+} from "@tsukaima/sdk";
 import type {
 	CloudGroundingOutcome,
 	CloudPrecisionGroundingPorts,
@@ -13,6 +19,52 @@ import type {
 } from "../cloud-precision-grounding.ts";
 import type { PixelCropBounds } from "../decomposed-grounding.ts";
 import { cropRgbaToNormalizedBounds, decodePngToRgba, encodeRgbaToPng } from "../som-renderer.ts";
+
+export const DEFAULT_VLM_GROUNDING_MAX_TOKENS = 1024;
+
+const GROUNDING_POLICY_PRIORITY = ["decision.fast", "media.understand", "chat.reply"] as const;
+
+const isVisionCapable = (model: PluginModelInfo): boolean =>
+	hasVisionInput(model) ||
+	model.capabilities.includes("vision") ||
+	(model.input?.includes("image") ?? false);
+
+async function resolveVlmGroundingTarget(
+	context: PluginContext,
+): Promise<{ readonly modelId: string; readonly providerId: string } | undefined> {
+	let policies: ReturnType<PluginRoutingPoliciesPort["list"]> = [];
+	try {
+		policies =
+			context.dependencies
+				?.get<PluginRoutingPoliciesPort>(MEDIA_ROUTING_POLICIES_BINDING)
+				?.list() ?? [];
+	} catch {
+		policies = [];
+	}
+	for (const capability of GROUNDING_POLICY_PRIORITY) {
+		const policy = policies.find((entry) => entry.capability === capability);
+		if (policy === undefined) continue;
+		const candidates = [policy.primary, ...(policy.fallbacks ?? [])];
+		for (const ref of candidates) {
+			const model = await context.models
+				.findModel(ref.modelId, ref.providerId)
+				.catch(() => undefined);
+			if (model !== undefined && isVisionCapable(model)) {
+				return { modelId: model.id, providerId: model.providerId };
+			}
+		}
+	}
+	const allModels = await context.models.listModels().catch(() => [] as readonly PluginModelInfo[]);
+	const visionModels = allModels.filter(isVisionCapable);
+	if (visionModels.length > 0) {
+		const preferred =
+			visionModels.find((model) => model.reasoning === undefined) ?? visionModels[0];
+		if (preferred !== undefined) {
+			return { modelId: preferred.id, providerId: preferred.providerId };
+		}
+	}
+	return undefined;
+}
 
 export function groundingMeta(g: CloudGroundingOutcome) {
 	return {
@@ -116,10 +168,11 @@ export function buildGroundingPorts(
 	) => {
 		const view = req.isZoomedCrop ? "a zoomed crop around the target" : "the full screenshot";
 		const prompt = `Locate "${req.targetDescription}" in ${view}. Reply ONLY with JSON {"x":0..1000,"y":0..1000,"confidence":0..1} giving normalized [0, 1000] coordinates inside THIS image.`;
+		const target = await resolveVlmGroundingTarget(context);
 		const res = await context.models.complete({
 			capability: "vision",
 			input: "image",
-			maxTokens: 96,
+			maxTokens: DEFAULT_VLM_GROUNDING_MAX_TOKENS,
 			messages: [
 				{
 					content: [
@@ -129,11 +182,32 @@ export function buildGroundingPorts(
 					role: "user",
 				},
 			],
+			...(target === undefined ? {} : { modelId: target.modelId, providerId: target.providerId }),
 			reasoning: "minimal",
 			...(req.signal === undefined ? {} : { signal: req.signal }),
 			temperature: 0,
 		});
-		return parseVlmLocalizationJson(res.text);
+		if (res.text.trim().length === 0) {
+			context.logger.warn("vlm_grounding_empty_response", {
+				isZoomedCrop: req.isZoomedCrop,
+				modelId: res.modelId,
+				providerId: res.providerId,
+			});
+			throw new Error("vlm_grounding_empty_response");
+		}
+		try {
+			return parseVlmLocalizationJson(res.text);
+		} catch (error) {
+			const errorReason = error instanceof Error ? error.message : String(error);
+			context.logger.warn("vlm_grounding_parse_failed", {
+				errorReason,
+				isZoomedCrop: req.isZoomedCrop,
+				modelId: res.modelId,
+				providerId: res.providerId,
+				textLength: res.text.length,
+			});
+			throw error;
+		}
 	};
 	return {
 		cropFrame: custom?.cropFrame ?? (async (src, crop) => defaultCropPngFrame(src, crop)),

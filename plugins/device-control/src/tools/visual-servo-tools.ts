@@ -88,10 +88,10 @@ export function registerDeviceVisualServoTool(
 				}
 			}
 
-			const observeRaw = (signal?: AbortSignal) =>
+			const observeRaw = (signal?: AbortSignal, fastCapture = false) =>
 				gateway.observe(
 					{
-						fastCapture: true,
+						fastCapture,
 						includeFrame: true,
 						includeUiTree: false,
 						maxUiNodes: 1,
@@ -348,7 +348,7 @@ export function registerDeviceVisualServoTool(
 				});
 				if (!req.observeAfter) return jsonText(payload);
 
-				const afterObs = await observeRaw(invocation.signal);
+				const afterObs = await observeRaw(invocation.signal, true);
 				taintFence.observeSurface({ activeApp: afterObs.activeApp, sessionId });
 				const lastActionTrail = gateway.consumeOrPeekActionTrail(targetId);
 				const ingested = await ingestObservationResult(

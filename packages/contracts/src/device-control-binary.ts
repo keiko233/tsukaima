@@ -90,6 +90,7 @@ export const deviceObserveBinaryMetaSchema = z.object({
 	somAnnotated: z.boolean().optional(),
 	targetId: z.string().trim().min(1).max(128),
 	uiNodes: z.array(deviceUiNodeSchema).max(250).optional(),
+	uiTreeSkippedReason: z.string().max(256).optional(),
 });
 export type DeviceObserveBinaryMeta = z.infer<typeof deviceObserveBinaryMetaSchema>;
 

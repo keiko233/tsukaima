@@ -9,7 +9,42 @@ import type { RealtimeSessionModelBroker } from "../realtime/realtime-session-co
 import type { RealtimeWsBridgeScheduler, RealtimeWsDict } from "../realtime/realtime-ws-bridge.ts";
 
 export const GOAL_VERDICT_PREFIX =
-	/^(?:GOAL_DONE|GOAL_WAIT|GOAL_ATTENTION|GOAL_CONTINUE|GOAL_FAST_SUBGOAL):/mu;
+	/^(?:GOAL_DONE|GOAL_WAIT|GOAL_ATTENTION|GOAL_CONTINUE|GOAL_FAST_SUBGOAL):/u;
+
+/**
+ * Extracts a valid trailing `GOAL_*:` verdict from model output.
+ *
+ * Accepts either:
+ * - the final non-empty line when it starts with a `GOAL_*:` prefix (ignoring earlier prose or
+ *   superseded verdict lines, and never promoting an embedded/quoted `GOAL_DONE:` followed by
+ *   trailing prose), or
+ * - a trailing multiline `GOAL_FAST_SUBGOAL: { ... }` JSON payload block.
+ */
+export function extractTrailingGoalVerdict(rawText: string): string | undefined {
+	const trimmed = rawText.trim();
+	if (trimmed.length === 0) return undefined;
+	const lines = trimmed.split(/\r?\n/u);
+	let lastIdx = lines.length - 1;
+	while (lastIdx >= 0 && (lines[lastIdx]?.trim().length ?? 0) === 0) {
+		lastIdx -= 1;
+	}
+	if (lastIdx < 0) return undefined;
+	const lastLine = lines[lastIdx]?.trim() ?? "";
+	if (GOAL_VERDICT_PREFIX.test(lastLine)) {
+		return lastLine;
+	}
+	if (lastLine.endsWith("}")) {
+		for (let idx = lastIdx; idx >= 0; idx -= 1) {
+			const line = lines[idx]?.trim() ?? "";
+			if (!line.startsWith("GOAL_FAST_SUBGOAL:")) continue;
+			const block = [line, ...lines.slice(idx + 1, lastIdx + 1)].join("\n").trim();
+			const payload = block.slice("GOAL_FAST_SUBGOAL:".length).trim();
+			if (payload.startsWith("{") && payload.endsWith("}")) return block;
+			break;
+		}
+	}
+	return undefined;
+}
 
 export const MUTATING_DEVICE_TOOLS = new Set<string>([
 	"device_act",

@@ -11,8 +11,10 @@ import {
 	LocalRpcBridge,
 	type AuditEntry,
 	type PluginContext,
+	type PluginDependencyBag,
 	type PluginIngressPrincipal,
 	type PluginIngressSocket,
+	type PluginLogger,
 	type PluginMediaRecord,
 	type ToolInvocationContext,
 } from "@tsukaima/sdk";
@@ -67,7 +69,9 @@ export const ADMIN_INVOCATION = (conversationId: string): ToolInvocationContext 
 });
 
 export async function createPluginHarness(options: {
+	readonly dependencies?: PluginDependencyBag;
 	readonly driver: DeviceDriver;
+	readonly logger?: PluginLogger;
 	readonly pluginOptions?: DeviceControlPluginOptions;
 	readonly shellCommands?: string[];
 }) {
@@ -143,7 +147,9 @@ export async function createPluginHarness(options: {
 				audits.push(entry);
 			},
 		},
+		...(options.dependencies === undefined ? {} : { dependencies: options.dependencies }),
 		ingress,
+		...(options.logger === undefined ? {} : { logger: options.logger }),
 		manifest: deviceControlManifest,
 		media: {
 			async findById(id) {

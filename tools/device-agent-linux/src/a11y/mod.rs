@@ -10,6 +10,9 @@ pub trait AccessibilityBackend: Send + Sync {
     fn query_ui_tree(&self, max_nodes: usize) -> Result<Vec<UiNode>>;
     fn active_app(&self) -> Option<ActiveApp>;
     fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()>;
+    fn ui_tree_unavailable_reason(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Graceful fallback accessibility backend when AT-SPI2 is unavailable;
@@ -33,6 +36,7 @@ impl AccessibilityBackend for NoopAccessibilityBackend {
 pub struct MockAccessibilityBackend {
     nodes: Mutex<Vec<UiNode>>,
     active_app: Mutex<Option<ActiveApp>>,
+    unavailable_reason: Mutex<Option<String>>,
 }
 
 impl Default for MockAccessibilityBackend {
@@ -107,6 +111,7 @@ impl MockAccessibilityBackend {
                 window_id: Some("mock-win-1".into()),
                 package_name: None,
             })),
+            unavailable_reason: Mutex::new(None),
         }
     }
 
@@ -121,6 +126,12 @@ impl MockAccessibilityBackend {
             *g = app;
         }
     }
+
+    pub fn set_unavailable_reason(&self, reason: Option<String>) {
+        if let Ok(mut g) = self.unavailable_reason.lock() {
+            *g = reason;
+        }
+    }
 }
 
 impl AccessibilityBackend for MockAccessibilityBackend {
@@ -131,6 +142,10 @@ impl AccessibilityBackend for MockAccessibilityBackend {
 
     fn active_app(&self) -> Option<ActiveApp> {
         self.active_app.lock().ok().and_then(|g| g.clone())
+    }
+
+    fn ui_tree_unavailable_reason(&self) -> Option<String> {
+        self.unavailable_reason.lock().ok().and_then(|g| g.clone())
     }
 
     fn perform_action(&self, node_ref: &str, action: &str, text: Option<&str>) -> Result<()> {

@@ -27,8 +27,8 @@ import {
 	DEFAULT_LIVE_TURN_SCHEDULER,
 	errorCodeOf,
 	extractModelTextFromEvent,
+	extractTrailingGoalVerdict,
 	formatLiveEventDiagnostics,
-	GOAL_VERDICT_PREFIX,
 	isModelTranscriptStopEvent,
 	isTurnCompleteEvent,
 	readTokenTotals,
@@ -45,6 +45,7 @@ import {
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 const DEFAULT_RESPONSE_TIMEOUT_MS = 25_000;
 const DEFAULT_VERDICT_SETTLE_MS = 400;
+const DEFAULT_NON_VERDICT_TRANSCRIPT_STOP_SETTLE_MS = 1_500;
 
 export interface LiveDeviceGoalToolHost {
 	resolveToolsForConversation?(
@@ -147,7 +148,10 @@ export async function runLiveDeviceGoalTurn(
 	const tools = await input.host.resolveToolsForConversation(input.goal.durableConversationId, {
 		onEphemeralToolImages: (_callId, parts) => {
 			const image = extractInlineImage(parts);
-			if (image !== undefined) bridge?.pushVideoFrame(image);
+			if (image !== undefined) {
+				bridge?.pushVideoFrame(image);
+				bridge?.flushVideoFrameNow();
+			}
 		},
 		surface: "goal",
 	});
@@ -214,12 +218,18 @@ export async function runLiveDeviceGoalTurn(
 	};
 
 	const finishTurnWithText = (): void => {
+		if (turnSettled) return;
 		clearTurnTimers();
+		const rawText = accumulatedText.trim();
+		const trailingVerdict = extractTrailingGoalVerdict(rawText);
 		const text =
-			accumulatedText.trim() ||
-			(executedToolCalls > 0
-				? `GOAL_CONTINUE: live interaction completed ${executedToolCalls} tool call(s).`
-				: "");
+			rawText.length === 0
+				? executedToolCalls > 0
+					? `GOAL_CONTINUE: live interaction completed ${executedToolCalls} tool call(s).`
+					: ""
+				: executedToolCalls > 0 && trailingVerdict === undefined
+					? `GOAL_CONTINUE: ${rawText}`
+					: rawText;
 		if (text.length === 0 && executedToolCalls === 0) {
 			trace(
 				{
@@ -232,6 +242,22 @@ export async function runLiveDeviceGoalTurn(
 				activeTarget,
 			);
 			settleTurn({ kind: "fallback", reason: "live_empty_response" });
+			return;
+		}
+		if (executedToolCalls === 0 && trailingVerdict === undefined) {
+			trace(
+				{
+					durationMs: elapsedMs(),
+					...(usageTotals.inputTokens > 0 ? { inputTokens: usageTotals.inputTokens } : {}),
+					errorCode: "live_missing_verdict_no_tools",
+					kind: "escalate",
+					ok: false,
+					...(usageTotals.outputTokens > 0 ? { outputTokens: usageTotals.outputTokens } : {}),
+					summary: `Live turn returned non-verdict text with 0 tool calls (${eventDiagnostics()}); falling back to chat.reply`,
+				},
+				activeTarget,
+			);
+			settleTurn({ kind: "fallback", reason: "live_missing_verdict_no_tools" });
 			return;
 		}
 		completedNormally = true;
@@ -249,15 +275,17 @@ export async function runLiveDeviceGoalTurn(
 		settleTurn({ kind: "completed", text });
 	};
 
-	const scheduleVerdictSettle = (): void => {
+	const scheduleVerdictSettle = (delayOverrideMs?: number): void => {
+		if (turnSettled) return;
 		if (verdictTimer !== undefined) scheduler.clearTimeout(verdictTimer);
 		verdictTimer = scheduler.setTimeout(
 			() => {
 				verdictTimer = undefined;
+				if (turnSettled) return;
 				if (activeToolCalls === 0) finishTurnWithText();
 				else pendingSettleAfterTools = true;
 			},
-			Math.max(1, input.verdictSettleMs ?? DEFAULT_VERDICT_SETTLE_MS),
+			Math.max(1, delayOverrideMs ?? input.verdictSettleMs ?? DEFAULT_VERDICT_SETTLE_MS),
 		);
 	};
 
@@ -353,16 +381,21 @@ export async function runLiveDeviceGoalTurn(
 					responseTimer = undefined;
 				}
 				accumulatedText = textPart.replace ? textPart.text : `${accumulatedText}${textPart.text}`;
-				if (GOAL_VERDICT_PREFIX.test(accumulatedText.trim()) && activeToolCalls === 0) {
+				if (extractTrailingGoalVerdict(accumulatedText) !== undefined && activeToolCalls === 0) {
 					scheduleVerdictSettle();
 				}
 			}
-			if (
-				isModelTranscriptStopEvent(event) &&
-				activeToolCalls === 0 &&
-				(GOAL_VERDICT_PREFIX.test(accumulatedText.trim()) || executedToolCalls > 0)
-			) {
-				scheduleVerdictSettle();
+			if (isModelTranscriptStopEvent(event) && activeToolCalls === 0) {
+				if (extractTrailingGoalVerdict(accumulatedText) !== undefined || executedToolCalls > 0) {
+					scheduleVerdictSettle();
+				} else if (accumulatedText.trim().length > 0) {
+					scheduleVerdictSettle(
+						Math.max(
+							input.verdictSettleMs ?? DEFAULT_VERDICT_SETTLE_MS,
+							DEFAULT_NON_VERDICT_TRANSCRIPT_STOP_SETTLE_MS,
+						),
+					);
+				}
 			}
 			if (isTurnCompleteEvent(event, sawAnyModelActivity)) {
 				if (activeToolCalls === 0) finishTurnWithText();
@@ -390,6 +423,7 @@ export async function runLiveDeviceGoalTurn(
 			goalId: input.goal.id,
 			handlers,
 			handshakeTimeoutMs,
+			now,
 			prompt: input.prompt,
 			resolved,
 			scheduler,
@@ -428,7 +462,7 @@ export async function runLiveDeviceGoalTurn(
 
 	if (initialImage !== undefined) {
 		bridge.pushVideoFrame({ data: initialImage.data, mimeType: initialImage.mimeType });
-		if (lease !== undefined) bridge.flushVideoFrameNow();
+		bridge.flushVideoFrameNow();
 	}
 	if (lease !== undefined && !bridge.sendTextInput(input.prompt)) {
 		input.signal.removeEventListener("abort", onAbort);
