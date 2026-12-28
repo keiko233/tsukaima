@@ -144,7 +144,7 @@ export function BehaviourCommonRows({
 											},
 										}),
 								}
-							: { text: m.chats_behaviour_following_default() }
+							: undefined
 					}
 					align="start"
 				>
@@ -184,7 +184,7 @@ export function BehaviourCommonRows({
 										onChange(next);
 									},
 								}
-							: { text: m.chats_behaviour_following_default() }
+							: undefined
 					}
 					align="start"
 				>
@@ -265,7 +265,7 @@ export function BehaviourCommonRows({
 											},
 										}),
 								}
-							: { text: m.chats_behaviour_following_default() }
+							: undefined
 					}
 					align="start"
 				>
@@ -304,7 +304,7 @@ export function BehaviourCommonRows({
 											sidechat: { ...draft.sidechat, enabled: baseline.sidechat.enabled },
 										}),
 								}
-							: { text: m.chats_behaviour_following_default() }
+							: undefined
 					}
 				>
 					<Select
@@ -362,7 +362,7 @@ export function BehaviourCommonRows({
 					modified={
 						!policyValuesEqual(draft.memoryCompactionEnabled, baseline.memoryCompactionEnabled)
 							? { text: m.chats_behaviour_modified() }
-							: { text: m.chats_behaviour_following_default() }
+							: undefined
 					}
 				>
 					<Switch

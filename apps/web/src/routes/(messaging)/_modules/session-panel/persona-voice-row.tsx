@@ -64,7 +64,7 @@ export function PersonaVoiceRow({
 								onVoiceModeChange(voiceExisting?.autoReplyMode ?? "inherit");
 							},
 						}
-					: { text: m.chats_behaviour_following_default() }
+					: undefined
 			}
 			align="start"
 		>

@@ -18,12 +18,11 @@ function collectSchemaKeys(schema: unknown, prefix = ""): string[] {
 	const target = schema as {
 		shape?: Record<string, unknown>;
 		unwrap?: () => unknown;
-		_def?: { shape?: () => Record<string, unknown> };
 	};
 	if (typeof target?.unwrap === "function") {
 		return collectSchemaKeys(target.unwrap(), prefix);
 	}
-	const shape = target?.shape ?? target?._def?.shape?.();
+	const shape = target?.shape;
 	if (!shape) return [];
 	const keys: string[] = [];
 	for (const [key, child] of Object.entries(shape)) {

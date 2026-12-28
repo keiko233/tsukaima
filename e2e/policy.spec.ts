@@ -69,11 +69,11 @@ test.describe("conversation policy and approval state", () => {
 		await expect(panel.getByText("This session overrides 1 settings")).toBeVisible();
 		await expect(panel.getByText("Modified", { exact: true })).toBeVisible();
 		await page.getByRole("button", { name: "Save", exact: true }).click();
-		await expect(page.getByText("Policy saved")).toBeVisible();
+		await expect(page.getByText("Policy saved").first()).toBeVisible();
 
 		await panel.getByRole("button", { name: "Reset to default" }).first().click();
 		await page.getByRole("button", { name: "Save", exact: true }).click();
-		await expect(page.getByText("Policy saved")).toBeVisible();
+		await expect(page.getByText("Policy saved").first()).toBeVisible();
 		await expect(panel.getByText("This session overrides")).toHaveCount(0);
 	});
 });
