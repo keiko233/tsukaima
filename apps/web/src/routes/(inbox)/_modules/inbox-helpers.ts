@@ -475,9 +475,19 @@ export function upgradeModeLabel(mode: "fast_forward" | "workspace" | "image"): 
 	}
 }
 
-// ui-drift-allow F-DR-06: querying form-control roles for KB-10 shortcut guard, not declaring roles
-const FORM_CONTROL_ROLES =
-	'[role="textbox"], [role="searchbox"], [role="combobox"], [role="listbox"], [role="option"], [role="radio"], [role="radiogroup"], [role="checkbox"], [role="switch"], [role="slider"], [role="spinbutton"]';
+const FORM_CONTROL_ROLE_SET = new Set([
+	"textbox",
+	"searchbox",
+	"combobox",
+	"listbox",
+	"option",
+	"radio",
+	"radiogroup",
+	"checkbox",
+	"switch",
+	"slider",
+	"spinbutton",
+]);
 
 /**
  * KB-10: single-letter shortcuts are inactive inside text fields and all other form controls
@@ -488,12 +498,23 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 	const el = target as {
 		readonly tagName?: string;
 		readonly isContentEditable?: boolean;
-		readonly closest?: (selector: string) => unknown;
+		readonly getAttribute?: (name: string) => string | null;
+		readonly closest?: (
+			selector: string,
+		) => { readonly getAttribute?: (name: string) => string | null } | null;
 	};
 	const tag = el.tagName?.toUpperCase();
 	if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "OPTION") return true;
 	if (el.isContentEditable === true) return true;
-	if (typeof el.closest === "function" && el.closest(FORM_CONTROL_ROLES) !== null) return true;
+	if (typeof el.getAttribute === "function") {
+		const ownRole = el.getAttribute("role");
+		if (ownRole !== null && FORM_CONTROL_ROLE_SET.has(ownRole)) return true;
+	}
+	if (typeof el.closest === "function") {
+		const roleHost = el.closest("[role]");
+		const hostRole = roleHost?.getAttribute?.("role") ?? null;
+		if (hostRole !== null && FORM_CONTROL_ROLE_SET.has(hostRole)) return true;
+	}
 	return false;
 }
 

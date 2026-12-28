@@ -186,7 +186,9 @@ describe("inbox helpers", () => {
 
 	test("blocks shortcuts inside form control roles as well as inputs (B2)", () => {
 		const makeTarget = (tagName: string, role?: string, contentEditable = false) => ({
-			closest: (selector: string) => (role && selector.includes(`role="${role}"`) ? {} : null),
+			closest: (selector: string) =>
+				selector === "[role]" && role ? { getAttribute: () => role } : null,
+			getAttribute: (name: string) => (name === "role" ? (role ?? null) : null),
 			isContentEditable: contentEditable,
 			tagName,
 		});
