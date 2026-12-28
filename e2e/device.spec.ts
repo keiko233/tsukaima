@@ -248,19 +248,31 @@ async function installDeviceMocks(page: Page, state: MockState): Promise<void> {
 			body: JSON.stringify({
 				json: [
 					{
+						actorId: "system",
+						actorKind: "system",
 						createdAt: new Date(nowMs - 120_000).toISOString(),
+						eventType: "completed",
 						goalId: "goal-syn-1",
 						id: "gev-1",
-						kind: "completed",
-						message: "打开示例应用",
+						idempotencyKey: null,
+						payload: { summary: "打开示例应用" },
 						seq: 1,
 					},
 					{
+						actorId: "system",
+						actorKind: "system",
 						createdAt: new Date(nowMs - 60_000).toISOString(),
+						eventType: "step",
 						goalId: "goal-syn-1",
 						id: "gev-2",
-						kind: "step",
-						message: "下滑寻找签到按钮",
+						idempotencyKey: null,
+						payload: {
+							durationMs: 420,
+							kind: "action",
+							ok: true,
+							source: "agent",
+							summary: "下滑寻找签到按钮",
+						},
 						seq: 2,
 					},
 				],
@@ -400,7 +412,14 @@ test.describe("device-control v2 review (D1–D7)", () => {
 		await expect(page.getByRole("heading", { name: "Test Tablet A", level: 1 })).toBeVisible();
 		await expect(page.locator("h1")).toHaveCount(1);
 		const sidebarInsideMain = await page.evaluate(() => {
-			const main = document.querySelector("main");
+			const doc = (
+				globalThis as {
+					document?: {
+						querySelector(sel: string): { querySelector(sel: string): unknown } | null;
+					};
+				}
+			).document;
+			const main = doc?.querySelector("main");
 			if (!main) return true;
 			return main.querySelector("nav[aria-label='具身设备与游戏控制']") !== null;
 		});
@@ -439,9 +458,18 @@ test.describe("device-control v2 review (D1–D7)", () => {
 		// D1: Fullscreen holds 全部急停 inside document.fullscreenElement
 		await page.getByRole("button", { name: "全屏" }).click();
 		const fsHasEmergencyStop = await page.evaluate(() => {
-			const fs = document.fullscreenElement;
-			if (!fs) return false;
-			return Array.from(fs.querySelectorAll("button")).some((btn) =>
+			const doc = (
+				globalThis as {
+					document?: {
+						fullscreenElement?: {
+							querySelectorAll(sel: string): ArrayLike<{ textContent: string | null }>;
+						} | null;
+					};
+				}
+			).document;
+			const fullscreenEl = doc?.fullscreenElement;
+			if (!fullscreenEl) return false;
+			return Array.from(fullscreenEl.querySelectorAll("button")).some((btn) =>
 				(btn.textContent ?? "").includes("全部急停"),
 			);
 		});
@@ -532,9 +560,12 @@ test.describe("device-control v2 review (D1–D7)", () => {
 			await expect(page.getByText(/6 小时前在线/u)).toBeVisible();
 			await expect(page.getByRole("link", { name: "节点与事件" })).toHaveCount(0);
 			// D7: Compact destructive header button uses text-destructive
-			const stopColor = await page
-				.getByRole("button", { name: "全部急停" })
-				.evaluate((el) => getComputedStyle(el).color);
+			const stopColor = await page.getByRole("button", { name: "全部急停" }).evaluate((el) => {
+				const win = globalThis as unknown as {
+					getComputedStyle(node: unknown): { color: string };
+				};
+				return win.getComputedStyle(el).color;
+			});
 			expect(stopColor).not.toBe("");
 			await expect(await hasHorizontalOverflow(page)).toBe(false);
 			await maybeShot(page, "device-compact-list-light.png");

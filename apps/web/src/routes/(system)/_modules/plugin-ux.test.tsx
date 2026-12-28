@@ -92,7 +92,7 @@ describe("plugin surface classification", () => {
 
 		expect(pluginSurface(deviceControl)).toBe("workbench");
 		expect(isPluginPinnable(deviceControl)).toBe(true);
-		expect(pluginRailIcon(deviceControl.id)).toBe("monitor");
+		expect(pluginRailIcon(deviceControl.id)).toBe("monitor-smartphone");
 
 		expect(pluginSurface(stickerMeme)).toBe("workbench");
 		expect(isPluginPinnable(stickerMeme)).toBe(true);
