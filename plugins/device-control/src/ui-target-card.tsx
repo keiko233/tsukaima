@@ -1,14 +1,20 @@
 "use client";
 
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
-import { Button, usePluginI18n, usePluginToast } from "@tsukaima/sdk/ui";
+import {
+	Button,
+	IconButton,
+	StatusBadge,
+	Tag,
+	usePluginI18n,
+	usePluginToast,
+} from "@tsukaima/sdk/ui";
 import {
 	ExternalLink,
 	Monitor,
 	MonitorPlay,
 	PictureInPicture2,
 	RefreshCw,
-	ShieldAlert,
 	Smartphone,
 	Terminal,
 	Video,
@@ -36,7 +42,6 @@ function writeLivePreference(live: boolean): void {
 	} catch {}
 }
 
-/** True while the element is on screen and the tab is foregrounded, so idle cards drop their stream. */
 function useActivelyVisible(): readonly [React.RefObject<HTMLDivElement | null>, boolean] {
 	const ref = useRef<HTMLDivElement | null>(null);
 	const [intersecting, setIntersecting] = useState(true);
@@ -159,17 +164,17 @@ export function DeviceTargetCard(props: {
 	};
 
 	return (
-		<div className="grid gap-3 rounded-lg border border-border bg-sunk p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
+		<div className="grid gap-3 border-t border-border py-3 first:border-t-0 lg:grid-cols-[minmax(300px,3fr)_2fr]">
 			<div
 				ref={previewRef}
-				className="relative overflow-hidden rounded-md border border-border bg-black/85"
+				className="relative overflow-hidden rounded-lg border border-border bg-sunk"
 			>
 				{showLive ? (
 					<div
 						className="relative aspect-video w-full cursor-pointer"
 						role="button"
 						tabIndex={0}
-						title={t.t("preview_open_console")}
+						aria-label={t.t("preview_open_console")}
 						onClick={() => onOpenConsole(target)}
 						onKeyDown={(event) => {
 							if (event.key === "Enter" || event.key === " ") onOpenConsole(target);
@@ -183,14 +188,17 @@ export function DeviceTargetCard(props: {
 						/>
 					</div>
 				) : canCaptureFrame && frameUrl !== null ? (
-					<button
-						className="group relative block aspect-video w-full cursor-pointer overflow-hidden text-left"
-						type="button"
-						onClick={() => onOpenConsole(target)}
+					<a
+						className="relative block aspect-video w-full cursor-pointer overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+						href={`#target:${encodeURIComponent(target.targetId)}`}
+						onClick={(event) => {
+							event.preventDefault();
+							onOpenConsole(target);
+						}}
 					>
 						<img
 							alt={target.label}
-							className="h-full w-full object-contain transition-transform duration-150 group-hover:scale-[1.01]"
+							className="size-full object-contain"
 							decoding="async"
 							loading="lazy"
 							src={frameUrl}
@@ -206,94 +214,98 @@ export function DeviceTargetCard(props: {
 							}}
 						/>
 						{!frameLoaded && !frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/70 px-2 text-center text-xs text-white/80">
+							<div className="absolute inset-0 flex items-center justify-center bg-sunk px-2 text-center text-xs text-muted-foreground">
 								{t.t("preview_loading")}
 							</div>
 						) : null}
 						{frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/75 px-2 text-center text-xs text-amber-200">
+							<div className="absolute inset-0 flex items-center justify-center bg-sunk px-2 text-center text-xs text-warning">
 								{t.t("preview_unavailable")}
 							</div>
 						) : null}
-						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-sm bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white/90">
+						<span className="absolute right-2 bottom-2 rounded-sm bg-primary px-1.5 py-0.5 font-mono text-xs text-primary-foreground tabular-nums">
 							{target.resolution.width}x{target.resolution.height}
 						</span>
-					</button>
+					</a>
 				) : (
-					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-white/75">
-						<Terminal className="size-4 text-white/60" />
+					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-muted-foreground">
+						<Terminal aria-hidden="true" className="size-4" />
 						<span>{t.t("preview_headless_notice")}</span>
 					</div>
 				)}
 			</div>
 
 			<div className="flex flex-col justify-between gap-2 text-xs">
-				<div className="space-y-1.5">
+				<div className="flex flex-col gap-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex flex-wrap items-center gap-1.5">
+						<div className="flex min-w-0 flex-wrap items-center gap-1.5">
 							{target.platform === "android" ? (
-								<Smartphone className="size-3.5 text-accent-ink" />
+								<Smartphone aria-hidden="true" className="size-3.5 shrink-0 text-accent-ink" />
 							) : (
-								<Monitor className="size-3.5 text-accent-ink" />
+								<Monitor aria-hidden="true" className="size-3.5 shrink-0 text-accent-ink" />
 							)}
-							<span className="text-base font-medium">{target.label}</span>
-							<code className="font-mono text-xs text-muted-foreground">
-								({target.targetId})
-							</code>
+							<span className="truncate text-base font-medium text-ink">{target.label}</span>
+							<code className="font-mono text-xs text-muted-foreground">({target.targetId})</code>
 						</div>
 
-						<div className="flex items-center gap-1.5">
-							{canCaptureFrame ? (
-								<>
-									<Button size="sm" title={live ? t.t("viewer_live_off") : t.t("viewer_live_on")} variant={live ? "secondary" : "ghost"} onClick={toggleLive}>
-										{live ? <Video className="size-3.5" /> : <VideoOff className="size-3.5" />}
-									</Button>
-									<Button size="sm" title={t.t("preview_refresh")} variant="ghost" onClick={triggerRefresh}>
-										<RefreshCw className="size-3.5" />
-									</Button>
-									<Button size="sm" title={t.t("viewer_float")} variant="ghost" onClick={() => openFloatingViewer(target)}>
-										<PictureInPicture2 className="size-3.5" />
-									</Button>
-									<Button size="sm" title={t.t("viewer_popout")} variant="ghost" onClick={() => {
-											if (!openDeviceViewerPopup(target.targetId)) {
-												toast.error(t.t("action_failed"), t.t("viewer_popup_blocked"));
-											}
-										}}>
-										<ExternalLink className="size-3.5" />
-									</Button>
-								</>
-							) : null}
-							{canCaptureFrame ? (
-								<Button size="sm" variant="secondary" onClick={() => onOpenConsole(target)}>
-									<MonitorPlay className="size-3.5" />
+						{canCaptureFrame ? (
+							<div className="flex items-center gap-1">
+								<IconButton
+									icon={live ? <Video /> : <VideoOff />}
+									label={live ? t.t("viewer_live_off") : t.t("viewer_live_on")}
+									pressed={live}
+									size="sm"
+									onClick={toggleLive}
+								/>
+								<IconButton
+									icon={<RefreshCw />}
+									label={t.t("preview_refresh")}
+									size="sm"
+									onClick={triggerRefresh}
+								/>
+								<IconButton
+									icon={<PictureInPicture2 />}
+									label={t.t("viewer_float")}
+									size="sm"
+									onClick={() => openFloatingViewer(target)}
+								/>
+								<IconButton
+									icon={<ExternalLink />}
+									label={t.t("viewer_popout")}
+									size="sm"
+									onClick={() => {
+										if (!openDeviceViewerPopup(target.targetId)) {
+											toast.error(t.t("action_failed"), t.t("viewer_popup_blocked"));
+										}
+									}}
+								/>
+								<Button
+									leadingIcon={<MonitorPlay />}
+									size="sm"
+									variant="secondary"
+									onClick={() => onOpenConsole(target)}
+								>
 									{t.t("preview_open_console")}
 								</Button>
-							) : null}
-						</div>
+							</div>
+						) : null}
 					</div>
 
 					{activeAppText ? (
-						<div className="truncate font-mono text-xs text-muted-foreground">
-							{activeAppText}
-						</div>
+						<div className="truncate font-mono text-xs text-muted-foreground">{activeAppText}</div>
 					) : null}
 
 					<div className="flex flex-wrap items-center gap-1.5">
 						{humanTakeoverActive ? (
-							<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-1.5 py-0.5 font-medium text-warning">
-								<ShieldAlert className="size-3" />
-								{t.t("preview_human_takeover_badge")}
-							</span>
+							<StatusBadge label={t.t("preview_human_takeover_badge")} state="wait" />
 						) : null}
 						{target.autopilot?.active ? (
-							<span className="rounded-sm bg-accent-soft px-1.5 py-0.5 font-medium text-accent-ink">
-								{t.t("autopilot_active")}
-							</span>
+							<StatusBadge label={t.t("autopilot_active")} state="run" />
 						) : null}
 						{target.capabilities.map((cap) => (
-							<code key={cap} className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
+							<Tag key={cap} mono>
 								{cap}
-							</code>
+							</Tag>
 						))}
 					</div>
 				</div>

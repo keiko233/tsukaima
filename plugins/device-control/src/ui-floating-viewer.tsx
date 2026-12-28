@@ -10,7 +10,7 @@ import {
 	type Modifier,
 } from "@dnd-kit/core";
 import type { DeviceTargetDescriptor } from "@tsukaima/contracts";
-import { usePluginI18n } from "@tsukaima/sdk/ui";
+import { IconButton, StatusBadge, usePluginI18n } from "@tsukaima/sdk/ui";
 import { ExternalLink, GripHorizontal, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { DeviceLiveViewer } from "./ui-live-viewer.tsx";
@@ -29,7 +29,6 @@ import {
 } from "./ui-viewer-store.ts";
 import { openDeviceViewerPopup } from "./ui-viewer-popup.ts";
 
-/** Keeps the dragged window fully inside the viewport (dnd-kit reports the rect at drag start). */
 const restrictToViewport: Modifier = ({ draggingNodeRect, transform }) => {
 	if (draggingNodeRect === null || typeof window === "undefined") return transform;
 	return {
@@ -113,9 +112,9 @@ function FloatingViewerWindow(props: {
 	return (
 		<div
 			ref={setNodeRef}
-			className="pointer-events-auto fixed flex flex-col overflow-hidden rounded-lg border border-border bg-background shadow-overlay"
-			role="dialog"
 			aria-label={target.label}
+			className="pointer-events-auto fixed flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-overlay"
+			role="region"
 			style={{
 				height,
 				left: state.x,
@@ -130,43 +129,36 @@ function FloatingViewerWindow(props: {
 			<div
 				{...attributes}
 				{...listeners}
-				className="flex shrink-0 cursor-grab touch-none select-none items-center justify-between gap-2 border-b border-border bg-sunk px-2 active:cursor-grabbing"
+				className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-border bg-sidebar px-2 select-none active:cursor-grabbing"
 				style={{ height: FLOATING_HEADER_PX }}
 				title={t.t("viewer_drag")}
 			>
-				<span className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
-					<GripHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
+				<span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-ink">
+					<GripHorizontal aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
 					<span className="truncate">{target.label}</span>
 					{props.online ? null : (
-						<span className="rounded-sm bg-destructive-soft px-1 text-xs text-destructive">
-							{t.t("viewer_target_offline_short")}
-						</span>
+						<StatusBadge label={t.t("viewer_target_offline_short")} state="bad" />
 					)}
 				</span>
-				{/* Stop pointerdown here so header buttons do not start a drag. */}
 				<span
 					className="flex shrink-0 items-center gap-0.5"
 					onPointerDown={(e) => e.stopPropagation()}
 				>
-					<button
-						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
-						title={t.t("viewer_popout")}
-						type="button"
+					<IconButton
+						icon={<ExternalLink />}
+						label={t.t("viewer_popout")}
+						size="sm"
 						onClick={() => {
 							openDeviceViewerPopup(target.targetId);
 							closeFloatingViewer(target.targetId);
 						}}
-					>
-						<ExternalLink className="size-3.5" />
-					</button>
-					<button
-						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
-						title={t.t("viewer_close")}
-						type="button"
+					/>
+					<IconButton
+						icon={<X />}
+						label={t.t("viewer_close")}
+						size="sm"
 						onClick={() => closeFloatingViewer(target.targetId)}
-					>
-						<X className="size-3.5" />
-					</button>
+					/>
 				</span>
 			</div>
 
@@ -179,11 +171,12 @@ function FloatingViewerWindow(props: {
 
 			<div
 				aria-label={t.t("viewer_resize")}
-				className="absolute bottom-0 right-0 size-4 cursor-nwse-resize touch-none"
+				aria-orientation="vertical"
+				className="absolute right-0 bottom-0 size-4 cursor-nwse-resize touch-none"
 				role="separator"
 				onPointerDown={startResize}
 			>
-				<span className="absolute bottom-1 right-1 size-2 border-b-2 border-r-2 border-white/70" />
+				<span className="absolute right-1 bottom-1 size-2 border-r-2 border-b-2 border-line2" />
 			</div>
 		</div>
 	);
@@ -209,7 +202,7 @@ export function DeviceFloatingViewerHost() {
 	if (viewers.size === 0) return null;
 	return (
 		<DndContext modifiers={[restrictToViewport]} sensors={sensors} onDragEnd={handleDragEnd}>
-			<div className="pointer-events-none fixed inset-0 z-[70]">
+			<div className="pointer-events-none fixed inset-0 z-70">
 				{Array.from(viewers.entries()).map(([targetId, state]) => {
 					const fresh = latest.get(targetId);
 					return (
