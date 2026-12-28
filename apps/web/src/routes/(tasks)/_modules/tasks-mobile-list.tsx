@@ -20,6 +20,7 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import {
 	HISTORY_SOURCE_LIMIT,
 	activeSchedulesListQueryOptions,
@@ -164,7 +165,13 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 								variant="page"
 								leading={<StatusIcon state={statusFromGoal(goal.status).state} size={18} />}
 								title={goal.title}
-								description={goal.summary ?? goal.targetId ?? undefined}
+								description={(() => {
+									for (const raw of [goal.failureReason, goal.summary, goal.targetId]) {
+										const trimmed = raw?.trim();
+										if (trimmed) return markdownToPlainText(trimmed) || undefined;
+									}
+									return undefined;
+								})()}
 								actions={
 									<Button
 										size="sm"
@@ -296,7 +303,17 @@ function MobileNowList({ onNavigate }: { readonly onNavigate: () => void }) {
 									variant="page"
 									leading={<StatusIcon state={statusFromGoal(entry.item.status).state} size={18} />}
 									title={entry.item.title}
-									description={entry.item.failureReason ?? entry.item.summary ?? entry.item.targetId ?? undefined}
+									description={(() => {
+										for (const raw of [
+											entry.item.failureReason,
+											entry.item.summary,
+											entry.item.targetId,
+										]) {
+											const trimmed = raw?.trim();
+											if (trimmed) return markdownToPlainText(trimmed) || undefined;
+										}
+										return undefined;
+									})()}
 									meta={<span className="tabular-nums">{formatTimestamp(entry.item.updatedAt)}</span>}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: entry.item.id }} onClick={onNavigate} />}
 								/>

@@ -30,6 +30,7 @@ import { agentTaskDriverLabel, agentTaskStatusLabel } from "@/lib/agent-task-dis
 import { statusFromAgentTask, statusFromGoal } from "@/lib/status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import {
 	formatDurationCompact,
 	formatNextRunTime,
@@ -162,6 +163,14 @@ export function NowGroupsList({
 	const inProgressCount = groups.inProgressTasks.length + groups.inProgressGoals.length;
 	const upcomingCount = groups.upcomingSchedules.length;
 
+	const goalPlainDescription = (...candidates: readonly (string | null | undefined)[]) => {
+		for (const candidate of candidates) {
+			const trimmed = candidate?.trim();
+			if (trimmed) return markdownToPlainText(trimmed) || undefined;
+		}
+		return undefined;
+	};
+
 	const taskDescription = (task: AgentTaskSummary) => {
 		const chatTitle =
 			chatLookup.get(task.ownerSessionId)?.title ?? agentTaskDriverLabel(task.driver);
@@ -210,7 +219,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? undefined}
+									description={goalPlainDescription(goal.failureReason, goal.summary, goal.targetId)}
 									render={<Link to="/tasks/goals/$goalId" params={{ goalId: goal.id }} />}
 									actions={
 										<Button
@@ -260,7 +269,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.summary ?? goal.targetId ?? undefined}
+									description={goalPlainDescription(goal.summary, goal.targetId)}
 									meta={
 										<span className="tabular-nums">
 											{m.tasks_v2_goal_turns({
@@ -366,7 +375,7 @@ export function NowGroupsList({
 									variant="page"
 									leading={<StatusIcon state={pres.state} size={18} />}
 									title={goal.title}
-									description={goal.failureReason ?? goal.summary ?? goal.targetId ?? undefined}
+									description={goalPlainDescription(goal.failureReason, goal.summary, goal.targetId)}
 									meta={
 										<span className="tabular-nums">{formatTimestamp(goal.updatedAt)}</span>
 									}

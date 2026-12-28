@@ -14,6 +14,7 @@ import {
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 import { formatDurationCompact } from "../../(tasks)/_modules/tasks-format";
 import { GoalFastPathModelHeader } from "./goal-timeline";
 
@@ -75,8 +76,8 @@ function GoalNotebookSection({ notebookKey }: { readonly notebookKey: string }) 
 			) : (
 				<ul className="space-y-1.5 text-sm text-ink-soft">
 					{topThree.map((memory) => (
-						<li key={memory.id} className="break-words">
-							{memory.summary}
+						<li key={memory.id} className="line-clamp-2 break-words">
+							{markdownToPlainText(memory.summary)}
 						</li>
 					))}
 				</ul>
@@ -165,7 +166,7 @@ export function GoalInspector({
 										{
 											id: "recoveryReason",
 											label: m.goals_recovery_reason(),
-											value: recoveryReason,
+											value: markdownToPlainText(recoveryReason),
 										},
 									]
 								: []),

@@ -20,6 +20,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { m } from "@/paraglide/messages";
+import { markdownToPlainText } from "../../_modules/lib/markdown-plain";
 
 export type InboxKindFilter = "all" | "approval" | "request";
 
@@ -298,7 +299,7 @@ export function inboxItemDescription(item: InboxItem, nowMs: number): string {
 				? item.call.arguments.intentSummary
 				: m.inbox_voice_lead();
 		case "goal":
-			return firstLine(resolveGoalLead(item.goal));
+			return firstLine(markdownToPlainText(resolveGoalLead(item.goal)));
 		case "request": {
 			const comment = item.request.comment?.trim();
 			if (comment && comment.length > 0) return firstLine(comment);
