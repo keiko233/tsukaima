@@ -4,6 +4,78 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.72.0] - 2026-12-28
+
+### Added
+- server: update moved base inside proposal submit and allow re-submit (GAP-26) (#479) (09d4d73a)
+- web: polish settings pages to match WebUI v2 boards (#474) (71694271)
+- server: auto-commit workspace proposals and serve proposal-scoped diffs (GAP-21, GAP-22) (#465) (d2a15342)
+- plugins: v2 plugin panels and optional host APIs (#462) (71d7e648)
+- web: v2 plugins list and plugin page frame (#458) (72a833d1)
+- device-control: WebUI v2 redesign for device screens (#459) (dcec145a)
+- web: redesign tools compression and system maintenance settings (#457) (b4d8b003)
+- web: redesign session defaults, personas, and prompts settings (#456) (0e5957c1)
+- web: redesign settings frame, models, providers, appearance, and login (#453) (1c10a913)
+- web: WebUI v2 Goals redesign (list, form, detail, ledger, panel) (#454) (c78b92f4)
+- web: WebUI v2 Tasks section (Now, schedules, history, task panel) (#451) (ea46318e)
+- web: add workspace change review, inline comments, and proposal merge (v2 PR 2) (#452) (48fdad9b)
+- web: redesign workspace sidebar, transcript, composer, and panel (v2 PR 1) (#450) (e1fbdd58)
+- web: v2 contacts (#448) (efa4a357)
+- web: v2 session panel and behaviour settings (#447) (230e9e07)
+- web: v2 chat list and transcript (#445) (2d9263b7)
+- web: v2 library (#446) (c3231d19)
+- web: v2 inbox (#444) (18d34687)
+- web: v2 app shell, navigation and command palette (#438) (6ec8dcfe)
+- web: component gallery (#433) (26855d61)
+- workspace: queued message control and proposal review (#430) (83e384e2)
+- ui: v2 overlays, undo toast and save bar (#427) (917bfb1b)
+- admin: policy reset, persona unbind, contact editing and media upload (#428) (72587eaf)
+- ui: v2 content components and run ledger (#426) (66da312c)
+- ui: v2 form and action controls (#424) (1aec1e09)
+- inbox: unified inbox feed and change event (#423) (54cc7762)
+- ui: v2 design tokens and drift check (#422) (b0f9e808)
+- media: media library API with provenance, favourites and range requests (#419) (b2ab1028)
+- device-control: add closed-loop homography and gradient-ZNCC visual-servoed split-drag (#436) (fc54e796)
+- device-control: register device_ground_and_act, enforce exec-mode/taint gates, and wire AndroidTouchRouter (#434) (c6e4e630)
+- goals: add zero-thinking direct coordinate fast-actuator lane and wire CU 3.0 mode/reflex runtime (#431) (34bf0f25)
+
+### Changed
+- isolate module mocks between test files (#485) (ebaacf3f)
+- webui: spec changes from design review 11 (#483) (c75a5a00)
+- webui: spec changes from design review 10 (#478) (c567bf70)
+- webui: spec changes from design review 9 (#477) (ceba24ba)
+- webui: spec changes from design review 8 (#473) (fea6678c)
+- webui: spec changes from design review 7 (#468) (bb37e67a)
+- webui: spec changes from design review 6 (#467) (f62e230f)
+- webui: spec changes from design review 5 (#461) (b5ba8acc)
+- webui: spec changes from design review 4 (#460) (038a36bd)
+- webui: spec changes from design review 3 (#449) (b2d775fc)
+- webui: spec changes from design review 2 (#441) (7a424794)
+- webui: spec changes from design review 1 (#435) (faf29335)
+- webui-v2: page specs, data bindings and build split (#425) (44ef48c8)
+- webui-v2: PR 1 — design foundations, component contracts and IA (#420) (1adc5c7c)
+
+### Fixed
+- web: final polish fixes from design review 11 (#484) (ec71991b)
+- plugins: address design review 10 findings (#481) (87d9f659)
+- workspace: address design review 9 before-release findings (#480) (f4dcf3fd)
+- web: address design review 8 findings for tasks and goals (P-TK-21, P-TK-22) (#476) (e83013e7)
+- web: address review 8 findings for inbox, chats, and library (#475) (95c61005)
+- plugins: resolve WebUI v2 design review items PL1-PL14 (#472) (68c7978e)
+- settings: address design review 6 findings (S1-S15, P-SE-47..56, GAP-24) (#471) (46719ec4)
+- workspace: resolve design review findings B1-B5 and W1-W6 (#470) (491394da)
+- device-control: address design review D1–D7 and adopt host contract (#469) (2c8fc423)
+- web: address v2 chats and session panel review findings (#464) (465004f3)
+- web: address tasks and goals review findings (B6, B7, T1-T9) (#466) (45f9a7d8)
+- web: address library and contacts design review (#463) (e285ee9d)
+- web: address inbox design review 3 findings (#455) (3162280f)
+- web,ui: palette, More, rail and log dock details (#443) (bf511be8)
+- web: shell frames, compact navigation and reconnection (#442) (29642ca5)
+- ui: correct components after design review 1 (#439) (7319b424)
+- server: search every active session, newest first (#437) (c687f292)
+- web: repair policy form state, missing confirmations and silent failures (#418) (10662340)
+- realtime,goals: fix Gemini Live transcript/idle protocol, route goals to gemini-live-1, and wire session pool (#429) (8d3cb74e)
+
 ## [0.71.0] - 2026-12-27
 
 ### Added
