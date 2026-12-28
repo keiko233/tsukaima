@@ -1,3 +1,4 @@
+import { and, eq } from "drizzle-orm";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -9,7 +10,13 @@ import {
 	isWorktreeNodeModulesLink,
 	sha256Hex,
 } from "@tsukaima/coding";
-import { resolveTargetBranch } from "./workspace-proposal-git.ts";
+import {
+	codingProposals,
+	codingTasks,
+	workspaceSessions,
+	type TsukaimaDatabase,
+} from "@tsukaima/db";
+import { WorkspaceProposalError, resolveTargetBranch } from "./workspace-proposal-git.ts";
 
 const MAX_FILE_BYTES = 128 * 1024;
 const MAX_DIFF_CHECKSUM_BYTES = 1024 * 1024;
@@ -490,4 +497,99 @@ export async function inspectWorkspaceGit(
 			truncated: source.truncated || patch.stdoutTruncated || patch.stdout.length > MAX_FILE_BYTES,
 		},
 	};
+}
+
+/**
+ * Look up a coding workspace session (and optional proposal owned by that session's task) and
+ * inspect git changes against the task's base, or strictly that proposal's git objects.
+ */
+export async function inspectWorkspaceSessionGit(input: {
+	readonly database: TsukaimaDatabase;
+	readonly defaultRepositoryRoot: string;
+	readonly path?: string | undefined;
+	readonly proposalId?: string | undefined;
+	readonly sessionId: string;
+}) {
+	const { database, path, proposalId, sessionId } = input;
+	const [row] = await database
+		.select({
+			baseRef: codingTasks.baseRef,
+			repositoryRoot: workspaceSessions.repositoryRoot,
+			taskId: codingTasks.id,
+			workspaceBaseRef: workspaceSessions.baseRef,
+			workspaceKind: workspaceSessions.workspaceKind,
+			worktree: codingTasks.worktreePath,
+		})
+		.from(workspaceSessions)
+		.leftJoin(codingTasks, eq(codingTasks.id, workspaceSessions.taskId))
+		.where(eq(workspaceSessions.id, sessionId))
+		.limit(1);
+	if (row === undefined || row.workspaceKind !== "coding") {
+		if (proposalId !== undefined) {
+			throw new WorkspaceProposalError(
+				"NOT_FOUND",
+				"proposal_not_found",
+				"Proposal does not belong to this workspace session",
+			);
+		}
+		return null;
+	}
+	const repositoryRoot = row.repositoryRoot || input.defaultRepositoryRoot;
+	const baseRef = row.baseRef ?? row.workspaceBaseRef;
+	if (proposalId !== undefined) {
+		if (row.taskId === null) {
+			throw new WorkspaceProposalError(
+				"NOT_FOUND",
+				"proposal_not_found",
+				"Proposal does not belong to this workspace session",
+			);
+		}
+		const [proposalRow] = await database
+			.select({
+				evidenceJson: codingProposals.evidenceJson,
+				id: codingProposals.id,
+				sourceRevision: codingProposals.sourceRevision,
+				taskId: codingProposals.taskId,
+			})
+			.from(codingProposals)
+			.where(and(eq(codingProposals.id, proposalId), eq(codingProposals.taskId, row.taskId)))
+			.limit(1);
+		if (proposalRow === undefined) {
+			throw new WorkspaceProposalError(
+				"NOT_FOUND",
+				"proposal_not_found",
+				"Proposal does not belong to this workspace session",
+			);
+		}
+		let baseCommit: string | null = null;
+		if (proposalRow.evidenceJson !== null) {
+			try {
+				const parsed = JSON.parse(proposalRow.evidenceJson) as { baseCommit?: unknown };
+				if (typeof parsed.baseCommit === "string" && parsed.baseCommit.length > 0) {
+					baseCommit = parsed.baseCommit;
+				}
+			} catch {
+				baseCommit = null;
+			}
+		}
+		return inspectWorkspaceGit({
+			baseRef,
+			...(path === undefined ? {} : { path }),
+			proposal: {
+				baseCommit,
+				id: proposalRow.id,
+				sourceRevision: proposalRow.sourceRevision,
+			},
+			repositoryRoot,
+			worktree: row.worktree ?? repositoryRoot,
+		});
+	}
+	return row.worktree
+		? inspectWorkspaceGit({
+				baseRef,
+				...(path === undefined ? {} : { path }),
+				repositoryRoot,
+				worktree: row.worktree,
+			})
+		: null;
 }

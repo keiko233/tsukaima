@@ -41,8 +41,8 @@ import {
 	type SandboxStagedInput,
 } from "./sandbox-files.ts";
 import type { MediaService } from "./media-service.ts";
-import { inspectWorkspaceGit } from "./workspace-git.ts";
-import { WorkspaceProposalError, resolveTargetBranch } from "./workspace-proposal-git.ts";
+import { inspectWorkspaceSessionGit } from "./workspace-git.ts";
+import { resolveTargetBranch } from "./workspace-proposal-git.ts";
 import { latestProposalsByTaskIds } from "./workspace-proposals.ts";
 import {
 	SANDBOX_MAX_ACTIVE_PER_PARENT,
@@ -1309,88 +1309,13 @@ export class WorkspaceService {
 	}
 
 	async git(sessionId: string, path?: string, proposalId?: string) {
-		const database = this.#db();
-		const [row] = await database
-			.select({
-				baseRef: codingTasks.baseRef,
-				repositoryRoot: workspaceSessions.repositoryRoot,
-				taskId: codingTasks.id,
-				workspaceBaseRef: workspaceSessions.baseRef,
-				workspaceKind: workspaceSessions.workspaceKind,
-				worktree: codingTasks.worktreePath,
-			})
-			.from(workspaceSessions)
-			.leftJoin(codingTasks, eq(codingTasks.id, workspaceSessions.taskId))
-			.where(eq(workspaceSessions.id, sessionId))
-			.limit(1);
-		if (row === undefined || row.workspaceKind !== "coding") {
-			if (proposalId !== undefined) {
-				throw new WorkspaceProposalError(
-					"NOT_FOUND",
-					"proposal_not_found",
-					"Proposal does not belong to this workspace session",
-				);
-			}
-			return null;
-		}
-		const repositoryRoot = row.repositoryRoot || this.#repositoryRoot;
-		const baseRef = row.baseRef ?? row.workspaceBaseRef;
-		if (proposalId !== undefined) {
-			if (row.taskId === null) {
-				throw new WorkspaceProposalError(
-					"NOT_FOUND",
-					"proposal_not_found",
-					"Proposal does not belong to this workspace session",
-				);
-			}
-			const [proposalRow] = await database
-				.select({
-					evidenceJson: codingProposals.evidenceJson,
-					id: codingProposals.id,
-					sourceRevision: codingProposals.sourceRevision,
-					taskId: codingProposals.taskId,
-				})
-				.from(codingProposals)
-				.where(and(eq(codingProposals.id, proposalId), eq(codingProposals.taskId, row.taskId)))
-				.limit(1);
-			if (proposalRow === undefined) {
-				throw new WorkspaceProposalError(
-					"NOT_FOUND",
-					"proposal_not_found",
-					"Proposal does not belong to this workspace session",
-				);
-			}
-			let baseCommit: string | null = null;
-			if (proposalRow.evidenceJson !== null) {
-				try {
-					const parsed = JSON.parse(proposalRow.evidenceJson) as { baseCommit?: unknown };
-					if (typeof parsed.baseCommit === "string" && parsed.baseCommit.length > 0) {
-						baseCommit = parsed.baseCommit;
-					}
-				} catch {
-					baseCommit = null;
-				}
-			}
-			return inspectWorkspaceGit({
-				baseRef,
-				...(path === undefined ? {} : { path }),
-				proposal: {
-					baseCommit,
-					id: proposalRow.id,
-					sourceRevision: proposalRow.sourceRevision,
-				},
-				repositoryRoot,
-				worktree: row.worktree ?? repositoryRoot,
-			});
-		}
-		return row.worktree
-			? inspectWorkspaceGit({
-					baseRef,
-					...(path === undefined ? {} : { path }),
-					repositoryRoot,
-					worktree: row.worktree,
-				})
-			: null;
+		return inspectWorkspaceSessionGit({
+			database: this.#db(),
+			defaultRepositoryRoot: this.#repositoryRoot,
+			path,
+			proposalId,
+			sessionId,
+		});
 	}
 
 	async #proposals(taskId: string | null): Promise<WorkspaceProposalSummary[]> {
