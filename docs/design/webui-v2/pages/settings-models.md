@@ -24,7 +24,7 @@ Cards in a wrapping row (min 224): `Avatar shape="square"`, name (else id), a st
 | `wait` 没启用模型 / No models on | `enabledModelCount` 0 | `settings_ai_providers_status_no_enabled_models` |
 | `on` 可用 / Ready | otherwise | `settings_ai_providers_enabled_models_count` |
 
-**P-SE-47** The sidebar and rail use the board's icons: 模型 `cpu`, 会话默认值 `messages-square`, 人设与提示词 `drama`, 工具与压缩 `wrench`, 更新与维护 `refresh-cw`, 日志 `square-terminal`, 外观与语言 `sun-moon`, 设备 `monitor-smartphone`.
+**P-SE-47** The sidebar and rail use the board's icons: 模型 `cpu`, 会话默认值 `messages-square`, 人设与提示词 `drama`, 工具与压缩 `wrench`, 更新与维护 `refresh-cw`, 日志 `terminal` (the board's glyph; `square-terminal` is 工作区), 外观与语言 `sun-moon`, 设备 `monitor-smartphone`.
 
 **P-SE-03** The board's 连不上 with a time is omitted: providers are not probed. 已连接 becomes 可用, which claims only configuration.
 

@@ -124,7 +124,7 @@ List: title, target (never `stage`), state, a `Meter` of model turns; groups 进
 
 **P-TK-21** 自动恢复 appears once, as that fact row, and only when `stopPolicy.autoRecover.enabled` or a recovery record exists. While a record exists, 下次重试 and 最近原因 follow it as rows (`goals_recovery_*`); there is no second section.
 
-**P-TK-22** `stage` is an internal code and is never shown. Goal text written by the model (`summary`, `failureReason`, lessons) is rendered as Markdown in the detail, and reduced to plain text where space is one or two lines: rows, the banner title and the lessons list (two lines each). A goal under 等你处理 shows `failureReason` first.
+**P-TK-22** `stage` is an internal code and is never shown. Goal text written by the model (`summary`, `failureReason`, lessons) is rendered as Markdown in the detail, and reduced to plain text where space is one or two lines: rows and the lessons list (two lines each). The failure banner's title is 需要你处理 or 目标失败 by status, and `failureReason` appears once, as its body. A goal under 等你处理 shows `failureReason` first.
 
 **P-TK-12** 停止 and 紧急停止 confirm with today's text (`goals_action_stop_confirm`, `goals_action_emergency_stop_confirm`): a cancelled goal cannot restart. Pause, resume and takeover run at once; pause and resume undo each other. Terminal goals have no actions or composer.
 
