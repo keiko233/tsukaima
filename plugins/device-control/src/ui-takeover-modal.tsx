@@ -17,11 +17,11 @@ import {
 	usePluginConnection,
 	usePluginI18n,
 } from "@tsukaima/sdk/ui";
-import { Crosshair, Eye, RefreshCw, Sparkles, Wifi } from "lucide-react";
+import { Crosshair, Eye, RefreshCw, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import { DeviceEmergencyStopButton } from "./ui-emergency-stop-button.tsx";
 import { DeviceSomVectorOverlay } from "./ui-som-overlay.tsx";
-import { formatStreamModeBadge, type PointerDownRecord } from "./ui-takeover-format.ts";
+import type { PointerDownRecord } from "./ui-takeover-format.ts";
 import { DeviceTakeoverQuickBar } from "./ui-takeover-quickbar.tsx";
 import {
 	clampNorm,
@@ -80,9 +80,7 @@ export function DeviceTakeoverModal(props: {
 		dispatchSteps,
 		frameSrc,
 		meta,
-		streamCodec,
 		streamMode,
-		transportMode,
 		triggerManualRefresh,
 	} = session;
 
@@ -282,14 +280,6 @@ export function DeviceTakeoverModal(props: {
 			>
 				<div className="flex flex-wrap items-center gap-2">
 					<code className="font-mono text-xs text-muted-foreground">{target.targetId}</code>
-					<Tag>
-						<span className="inline-flex items-center gap-1">
-							<Wifi aria-hidden="true" className="size-3 text-accent-ink" />
-							{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
-						</span>
-					</Tag>
-					<Tag mono>{formatStreamModeBadge(streamMode, streamCodec, t.t)}</Tag>
-					{meta?.captureBackend ? <Tag mono>{meta.captureBackend}</Tag> : null}
 					{canInteract ? (
 						<StatusBadge label={t.t("preview_human_takeover_badge")} state="wait" />
 					) : (
@@ -413,8 +403,7 @@ export function DeviceTakeoverModal(props: {
 							) : null}
 							{meta ? (
 								<span>
-									{meta.nativeResolution.width}x{meta.nativeResolution.height} · #{meta.seq}
-									{meta.uiNodeCount > 0 ? ` · ${meta.uiNodeCount} a11y` : ""}
+									{meta.nativeResolution.width}x{meta.nativeResolution.height}
 								</span>
 							) : null}
 						</span>

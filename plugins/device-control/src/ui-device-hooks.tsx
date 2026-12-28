@@ -183,8 +183,12 @@ export function useEmergencyStop(
 			return { ok: true };
 		} catch (error) {
 			const msg = errorMessage(error);
-			cur.onError?.(msg);
-			cur.toast.error(cur.t.t("action_failed"), msg);
+			// P-PL-09: State the failure once — inline banner when the host surface supplies onError, else toast.
+			if (cur.onError !== undefined) {
+				cur.onError(msg);
+			} else {
+				cur.toast.error(cur.t.t("action_failed"), msg);
+			}
 			return { error: msg, ok: false };
 		}
 	}, []);

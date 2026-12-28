@@ -248,32 +248,38 @@ export function WorkspaceChangesReview({
 				{showDiffPane ? (
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 						<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5">
-							{compact ? (
-								<IconButton
-									size="sm"
-									label={m.workspace_diff_files_back()}
-									icon={<ArrowLeft aria-hidden="true" />}
-									onClick={() => onSelectFile(undefined)}
-								/>
-							) : (
-								<IconButton
-									size="sm"
-									label={m.workspace_diff_back()}
-									icon={<ArrowLeft aria-hidden="true" />}
-									onClick={onBack}
-								/>
-							)}
-							{activePath ? (
-								<>
-									<span className="min-w-0 flex-1 truncate font-mono text-sm text-ink max-md:min-w-36">
-										{activePath}
-									</span>
-									{effectiveMode === "diff" && hasKnownHeaderStats ? (
-										<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
-											<span className="text-success">+{headerAdditions}</span>
-											<span className="text-destructive">−{headerDeletions}</span>
+							<div className="flex min-w-0 flex-1 items-center gap-2 max-md:basis-full">
+								{compact ? (
+									<IconButton
+										size="sm"
+										label={m.workspace_diff_files_back()}
+										icon={<ArrowLeft aria-hidden="true" />}
+										onClick={() => onSelectFile(undefined)}
+									/>
+								) : (
+									<IconButton
+										size="sm"
+										label={m.workspace_diff_back()}
+										icon={<ArrowLeft aria-hidden="true" />}
+										onClick={onBack}
+									/>
+								)}
+								{activePath ? (
+									<>
+										<span className="min-w-0 flex-1 truncate font-mono text-sm text-ink">
+											{activePath}
 										</span>
-									) : null}
+										{effectiveMode === "diff" && hasKnownHeaderStats ? (
+											<span className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums">
+												<span className="text-success">+{headerAdditions}</span>
+												<span className="text-destructive">−{headerDeletions}</span>
+											</span>
+										) : null}
+									</>
+								) : null}
+							</div>
+							{activePath ? (
+								<div className="flex shrink-0 items-center gap-2 max-md:w-full max-md:justify-between">
 									{!isUntracked ? (
 										<SegmentedControl
 											aria-label={m.workspace_review_tab_diff()}
@@ -306,7 +312,7 @@ export function WorkspaceChangesReview({
 									>
 										{isActiveRead ? m.workspace_diff_marked_read() : m.workspace_diff_mark_read()}
 									</Button>
-								</>
+								</div>
 							) : null}
 						</div>
 

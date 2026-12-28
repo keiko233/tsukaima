@@ -119,13 +119,18 @@ describe("device-control review surfaces (D1, D2, D4, D5)", () => {
 		}
 	});
 
-	test("console modal renders inside a real Dialog with emergency stop in header (D1, D2)", () => {
+	test("console modal renders inside a real Dialog with emergency stop, no jargon chips, and stage SoM copy (D1, D2, P-PL-17)", () => {
 		const html = renderWithHost(
 			<DeviceTakeoverModal target={target} onClose={() => {}} />,
 			"zh-cn",
 		);
 		expect(html).toContain("全部急停");
 		expect(html).toContain('role="dialog"');
+		expect(html).toContain("显示识别到的控件");
+		expect(html).not.toContain("WebSocket 实时流");
+		expect(html).not.toContain("RPC 兼容回退");
+		expect(html).not.toContain("WebCodecs");
+		expect(html).not.toContain("矢量 SoM");
 	});
 
 	test("SoM overlay renders only detected control bounds with no dashed axis grid (D4 / P-PL-18)", () => {
