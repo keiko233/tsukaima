@@ -10,6 +10,7 @@ import {
 	EmptyState,
 	PluginPage,
 	PluginSection,
+	PreferenceRow,
 	StatGrid,
 	definePluginUi,
 	usePluginI18n,
@@ -36,6 +37,7 @@ function modelLabel(model: MediaModelOption): string {
 }
 
 function ModalityRow({
+	disabled,
 	modality,
 	label,
 	models,
@@ -45,6 +47,7 @@ function ModalityRow({
 	onSelect,
 }: {
 	readonly autoLabel: string;
+	readonly disabled: boolean;
 	readonly emptyLabel: string;
 	readonly label: string;
 	readonly modality: MediaModality;
@@ -54,13 +57,12 @@ function ModalityRow({
 }) {
 	const value = selected ?? "__auto__";
 	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-2 last:border-b-0">
-			<span className="text-base">{label}</span>
-			<div className="min-w-64">
+		<PreferenceRow label={label}>
+			<div className="w-full sm:min-w-64">
 				{models.length === 0 ? (
 					<span className="text-xs text-muted-foreground">{emptyLabel}</span>
 				) : (
-					<Select value={value} onValueChange={onSelect}>
+					<Select disabled={disabled} value={value} onValueChange={onSelect}>
 						<SelectTrigger aria-label={label}>
 							<SelectValue />
 						</SelectTrigger>
@@ -78,7 +80,7 @@ function ModalityRow({
 					</Select>
 				)}
 			</div>
-		</div>
+		</PreferenceRow>
 	);
 }
 
@@ -146,17 +148,21 @@ function MediaUnderstandingPanel() {
 	return (
 		<PluginPage description={t.t("plugin_description")} title={t.t("panel_media")}>
 			{enabled ? null : <Alert tone="warning">{t.t("config_enabled_hint")}</Alert>}
-			<StatGrid
-				items={[
-					{ label: t.t("enabled"), value: enabled ? 1 : 0 },
-					{ label: t.t("active_modalities"), value: active.length },
-					{
-						label: t.t("cache_results"),
-						value: snapshot?.cacheResults === false ? 0 : 1,
-					},
-					{ label: t.t("max_video_frames"), value: snapshot?.maxVideoFrames ?? 0 },
-				]}
-			/>
+			<PluginSection>
+				<div className="p-4">
+					<StatGrid
+						items={[
+							{ label: t.t("enabled"), value: enabled ? 1 : 0 },
+							{ label: t.t("active_modalities"), value: active.length },
+							{
+								label: t.t("cache_results"),
+								value: snapshot?.cacheResults === false ? 0 : 1,
+							},
+							{ label: t.t("max_video_frames"), value: snapshot?.maxVideoFrames ?? 0 },
+						]}
+					/>
+				</div>
+			</PluginSection>
 			<PluginSection title={t.t("models")}>
 				{snapshot === null ? (
 					<EmptyState
@@ -169,6 +175,7 @@ function MediaUnderstandingPanel() {
 						{MEDIA_MODALITIES.map((modality) => (
 							<ModalityRow
 								autoLabel={t.t("auto_model")}
+								disabled={saving}
 								emptyLabel={t.t("no_models")}
 								key={modality}
 								label={t.t(`modality_${modality}`)}
@@ -182,7 +189,7 @@ function MediaUnderstandingPanel() {
 				)}
 			</PluginSection>
 			<p className="text-xs text-muted-foreground">
-				{saving ? t.t("action_failed") : t.t("config_modalities_hint")}
+				{t.t("config_modalities_hint")}
 			</p>
 		</PluginPage>
 	);
