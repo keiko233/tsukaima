@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { AiProviderProfilePublic } from "@tsukaima/contracts";
-import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
+import { SettingsGroup, PreferenceRow } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { Plus } from "lucide-react";
 import { orpc } from "@/lib/api";
@@ -148,7 +148,7 @@ export function AiProviderCards() {
 					{m.settings_ai_providers_error()}
 				</p>
 			) : null}
-			<EditorialGroup framed title={m.settings_models_group_providers()}>
+			<SettingsGroup title={m.settings_models_group_providers()}>
 				{!providersQuery.isError && profiles.length === 0 ? (
 					<p className="border-b border-border py-3 text-muted-foreground">
 						{m.settings_ai_providers_empty()}
@@ -167,7 +167,7 @@ export function AiProviderCards() {
 						{m.settings_ai_providers_add()}
 					</Button>
 				</div>
-			</EditorialGroup>
+			</SettingsGroup>
 		</div>
 	);
 }

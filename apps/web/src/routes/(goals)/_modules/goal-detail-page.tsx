@@ -11,7 +11,7 @@ import {
 	Resizable,
 	ResizableHandle,
 	ResizablePanel,
-} from "@tsukaima/ui/components/editorial/resizable";
+} from "@tsukaima/ui/components/resizable";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";

@@ -10,7 +10,7 @@ import { setHarnessLiveTurn } from "@/lib/tanstack-ai/harness-turn-store";
 import { publishSessionStreamEvent } from "@/lib/tanstack-ai/session-stream-bus";
 import { useHarnessSession } from "@/lib/use-harness-session";
 import { m } from "@/paraglide/messages";
-import { InlineError } from "../../_modules/shell/primitives";
+import { ErrorState } from "@tsukaima/ui";
 import { MessageList } from "../../(messaging)/_modules/message-list";
 
 /**
@@ -67,10 +67,10 @@ export function GoalTranscript({ sessionId }: { sessionId: string }) {
 	if (chat.error !== undefined) {
 		return (
 			<div className="grid h-full place-items-center">
-				<InlineError
-					message={chat.error.message}
+				<ErrorState
+					variant="row"
+					title={chat.error.message}
 					onRetry={() => void chat.reload()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);

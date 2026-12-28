@@ -7,7 +7,8 @@ import type { SessionDetail, WorkspaceDetail, WorkspaceTodo } from "@tsukaima/co
 import { Button } from "@tsukaima/ui/components/button";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@tsukaima/ui/components/tabs";
-import { TodoList } from "@tsukaima/ui/components/agents/todo-list";
+import { RunLedger, type LedgerStep } from "@tsukaima/ui/components/run-ledger";
+import type { StatusKey } from "@tsukaima/ui/components/status";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { workspaceStatusClass, workspaceStatusLabel } from "@/lib/workspace-status";
@@ -117,12 +118,23 @@ export function WorkspaceInspectorTabs({
 	const isNonCoding = workspaceKind === "sandbox" || workspaceKind === "maintenance";
 	const effectiveSelected =
 		isNonCoding && (selected === "git" || selected === "data") ? "context" : selected;
-	const todoItems = (workspace?.todos ?? []).map((todo) => ({
-		detail: todo.status === "in_progress" ? m.workspace_status_in_progress() : undefined,
-		id: todo.id,
-		status: todoStatus(todo.status),
-		title: todo.content,
-	}));
+	const ledgerSteps: LedgerStep[] = (workspace?.todos ?? []).map((todo) => {
+		const mapped = todoStatus(todo.status);
+		const state: StatusKey =
+			mapped === "in-progress"
+				? "run"
+				: mapped === "completed"
+					? "ok"
+					: mapped === "cancelled"
+						? "off"
+						: "queue";
+		return {
+			id: todo.id,
+			state,
+			title: todo.content,
+			...(todo.status === "in_progress" ? { detail: m.workspace_status_in_progress() } : {}),
+		};
+	});
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
@@ -243,10 +255,10 @@ export function WorkspaceInspectorTabs({
 					) : null}
 				</TabsContent>
 				<TabsContent value="todos" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">
-					{todoItems.length === 0 ? (
+					{ledgerSteps.length === 0 ? (
 						<p className="text-xs text-muted-foreground">{m.workspace_todo_empty()}</p>
 					) : (
-						<TodoList items={todoItems} defaultOpen />
+						<RunLedger label={m.workspace_todo_empty()} steps={ledgerSteps} density="standard" />
 					)}
 				</TabsContent>
 				<TabsContent value="sessions" className="mt-0 min-h-0 flex-1 overflow-y-auto p-3">

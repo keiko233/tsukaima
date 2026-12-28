@@ -8,7 +8,7 @@ import {
 	type ModelRoutingSource,
 	type ModelSelection,
 } from "@tsukaima/contracts";
-import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
+import { SettingsGroup, PreferenceRow } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { Plus, Trash2 } from "lucide-react";
 import { orpc } from "@/lib/api";
@@ -314,7 +314,7 @@ export function ModelRoleCards() {
 	return (
 		<>
 			{ROLE_GROUPS.map((group) => (
-				<EditorialGroup key={group.id} framed title={group.title()}>
+				<SettingsGroup key={group.id} title={group.title()}>
 					{group.roles.map((entry) => {
 						const role = roles.get(entry.capability);
 						if (role === undefined) return null;
@@ -340,7 +340,7 @@ export function ModelRoleCards() {
 							/>
 						);
 					})}
-				</EditorialGroup>
+				</SettingsGroup>
 			))}
 		</>
 	);

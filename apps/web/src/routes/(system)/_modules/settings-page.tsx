@@ -3,7 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import {
-	EditorialGroup,
+	PageHeader,
+	SettingsGroup,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -24,7 +25,6 @@ import {
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { getLocale, locales, toLocale, type Locale } from "@/paraglide/runtime";
-import { SystemPage } from "./page-header";
 import { RunCardRow } from "./run-card-row";
 
 const LOCALE_LABELS: Record<Locale, string> = {
@@ -91,11 +91,12 @@ export function SettingsPage() {
 
 	if (settingsQuery.isError) {
 		return (
-			<SystemPage description={m.settings_general_description()} title={m.settings_tab_general()}>
+			<div className="flex flex-col gap-6">
+				<PageHeader title={m.settings_tab_general()} meta={[m.settings_general_description()]} />
 				<p role="alert" className="text-base text-destructive">
 					{settingsQuery.error.message}
 				</p>
-			</SystemPage>
+			</div>
 		);
 	}
 
@@ -108,9 +109,10 @@ export function SettingsPage() {
 	};
 
 	return (
-		<SystemPage description={m.settings_general_description()} title={m.settings_tab_general()}>
+		<div className="flex flex-col gap-6">
+			<PageHeader title={m.settings_tab_general()} meta={[m.settings_general_description()]} />
 			<div className="flex flex-col gap-7">
-				<EditorialGroup framed title={m.settings_appearance_label()}>
+				<SettingsGroup title={m.settings_appearance_label()}>
 					<PreferenceRow label={m.settings_theme_label()}>
 						<SegmentedControl
 							size="sm"
@@ -155,11 +157,11 @@ export function SettingsPage() {
 							</SelectItem>
 						))}
 					</SelectRow>
-				</EditorialGroup>
-				<EditorialGroup framed title={m.settings_group_session()}>
+				</SettingsGroup>
+				<SettingsGroup title={m.settings_group_session()}>
 					<RunCardRow />
-				</EditorialGroup>
-				<EditorialGroup framed title={m.settings_group_system()}>
+				</SettingsGroup>
+				<SettingsGroup title={m.settings_group_system()}>
 					<SelectRow
 						disabled={updateSettings.isPending}
 						label={m.settings_log_level_label()}
@@ -172,8 +174,8 @@ export function SettingsPage() {
 							</SelectItem>
 						))}
 					</SelectRow>
-				</EditorialGroup>
+				</SettingsGroup>
 			</div>
-		</SystemPage>
+		</div>
 	);
 }

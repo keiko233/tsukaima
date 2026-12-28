@@ -13,13 +13,11 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@tsukaima/ui/components/button";
-import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
+import { ErrorState, KeyValue, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
 import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { InlineError } from "../../_modules/shell/primitives";
 import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
-import { InfoRow } from "./settings-info-row";
 
 function shortCommit(commit: string): string {
 	return commit.length > 12 ? commit.slice(0, 12) : commit;
@@ -110,40 +108,43 @@ function reasonLabel(reason: string | undefined): string | undefined {
 
 function CheckSummary({ check }: { readonly check: UpgradeCheck }) {
 	const mode = check.mode === "none" ? undefined : modeLabel(check.mode);
-	return (
-		<>
-			{check.status === "up_to_date" ? null : (
-				<InfoRow
-					label={m.request_status()}
-					tone={check.status === "available" ? undefined : "warning"}
-					{...(mode === undefined ? {} : { hint: mode })}
-				>
-					{statusLabel(check.status)}
-				</InfoRow>
-			)}
-			<InfoRow label={m.upgrade_branch()} mono>
-				{check.branch || "—"}
-			</InfoRow>
-			<InfoRow label={m.upgrade_remote()} mono>
-				{check.remote}
-			</InfoRow>
-			<InfoRow label={m.upgrade_current_version()} mono>
-				{check.currentVersion || "—"}
-			</InfoRow>
-			<InfoRow label={m.upgrade_target_version()} mono>
-				{check.upstreamVersion || "—"}
-			</InfoRow>
-			<InfoRow label={m.upgrade_commit()} mono>
-				{shortCommit(check.currentCommit) || "—"}
-			</InfoRow>
-			<InfoRow label={m.upgrade_upstream_commits()} mono>
+	const items = [
+		...(check.status === "up_to_date"
+			? []
+			: [
+					{
+						id: "status",
+						label: m.request_status(),
+						value: (
+							<span className={check.status === "available" ? undefined : "text-warning"}>
+								{statusLabel(check.status)}
+							</span>
+						),
+						...(mode === undefined ? {} : { title: mode }),
+					},
+				]),
+		{ id: "branch", label: m.upgrade_branch(), value: check.branch || "—", mono: true },
+		{ id: "remote", label: m.upgrade_remote(), value: check.remote, mono: true },
+		{ id: "current", label: m.upgrade_current_version(), value: check.currentVersion || "—", mono: true },
+		{ id: "target", label: m.upgrade_target_version(), value: check.upstreamVersion || "—", mono: true },
+		{ id: "commit", label: m.upgrade_commit(), value: shortCommit(check.currentCommit) || "—", mono: true },
+		{
+			id: "commits",
+			label: m.upgrade_upstream_commits(),
+			value: (
 				<span className="inline-flex items-center gap-1.5">
 					<ArrowUpFromLine className="size-3" /> {check.ahead}
 					<ArrowDownToLine className="size-3" /> {check.behind}
 				</span>
-			</InfoRow>
+			),
+			mono: true,
+		},
+	];
+	return (
+		<>
+			<KeyValue className="border-t-0 px-4 py-1" items={items} />
 			{check.reason === undefined ? null : (
-				<p className="py-3 text-xs text-warning">{reasonLabel(check.reason)}</p>
+				<p className="px-4 py-3 text-xs text-warning">{reasonLabel(check.reason)}</p>
 			)}
 		</>
 	);
@@ -227,13 +228,13 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 	return (
 		<div className="flex flex-col gap-7">
 			<div className="flex flex-col gap-3">
-				<EditorialGroup framed title={m.upgrade_title()}>
+				<SettingsGroup title={m.upgrade_title()}>
 					{check.isError ? (
 						<div className="py-3">
-							<InlineError
-								message={check.error.message}
+							<ErrorState
+								variant="row"
+								title={check.error.message}
 								onRetry={() => void check.refetch()}
-								retryLabel={m.retry()}
 							/>
 						</div>
 					) : check.data === undefined ? (
@@ -261,7 +262,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 							{m.upgrade_dirty_description()}
 						</p>
 					) : null}
-				</EditorialGroup>
+				</SettingsGroup>
 				<div className="flex flex-wrap items-center gap-2">
 					{fetchAction}
 					<Button leadingIcon={<RefreshCw className={checking ? "animate-spin" : undefined} />} size="sm" variant="secondary" disabled={check.isFetching} onClick={() => void check.refetch()}>
@@ -294,23 +295,33 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 				</div>
 			</div>
 
-			<EditorialGroup framed title={m.upgrade_status()}>
+			<SettingsGroup title={m.upgrade_status()}>
 				{latest === null || latest === undefined ? (
 					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
 				) : (
 					<>
-						<InfoRow
-							label={
-								<span className={recordTone(latest.status)}>{recordStatusLabel(latest.status)}</span>
-							}
-							mono
-							hint={modeLabel(latest.mode)}
-						>
-							{latest.currentVersion} → {latest.targetVersion}
-						</InfoRow>
-						<InfoRow label={m.upgrade_commit()} mono>
-							{shortCommit(latest.currentCommit)} → {shortCommit(latest.targetCommit)}
-						</InfoRow>
+						<KeyValue
+							className="border-t-0 px-4 py-1"
+							items={[
+								{
+									id: "version",
+									label: (
+										<span className={recordTone(latest.status)}>
+											{recordStatusLabel(latest.status)}
+										</span>
+									),
+									value: `${latest.currentVersion} → ${latest.targetVersion}`,
+									mono: true,
+									title: modeLabel(latest.mode),
+								},
+								{
+									id: "commit",
+									label: m.upgrade_commit(),
+									value: `${shortCommit(latest.currentCommit)} → ${shortCommit(latest.targetCommit)}`,
+									mono: true,
+								},
+							]}
+						/>
 						{latest.error === null ? null : (
 							<p className="py-3 text-xs text-destructive">{latest.error}</p>
 						)}
@@ -333,9 +344,9 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						) : null}
 					</>
 				)}
-			</EditorialGroup>
+			</SettingsGroup>
 
-			<EditorialGroup framed title={m.upgrade_history()}>
+			<SettingsGroup title={m.upgrade_history()}>
 				{history.data === undefined || history.data.length === 0 ? (
 					<p className="py-3 text-xs text-muted-foreground">{m.upgrade_history_empty()}</p>
 				) : (
@@ -387,7 +398,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 						</table>
 					</div>
 				)}
-			</EditorialGroup>
+			</SettingsGroup>
 		</div>
 	);
 }

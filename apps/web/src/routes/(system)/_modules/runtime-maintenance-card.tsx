@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Power, RefreshCw, Rocket, Square } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/button";
-import { EditorialGroup } from "@tsukaima/ui";
+import { SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -46,7 +46,7 @@ export function RuntimeMaintenanceCard() {
 	const status = restart.data;
 	const active = status?.status === "scheduled" || status?.status === "executing";
 	return (
-		<EditorialGroup framed title={m.runtime_maintenance_title()}>
+		<SettingsGroup title={m.runtime_maintenance_title()}>
 			{active ? (
 				<div className="flex flex-col gap-0.5 border-b border-border py-3 text-xs text-warning">
 					<div className="text-sm">
@@ -105,6 +105,6 @@ export function RuntimeMaintenanceCard() {
 					</Button>
 				</ModalActions>
 			</Modal>
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }

@@ -11,7 +11,7 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../lib/format";
-import { Avatar, InlineError } from "../shell/primitives";
+import { Avatar, ErrorState } from "@tsukaima/ui";
 import { requestKindLabel, requestStatusLabel } from "../shell/request-meta";
 import { Modal, ModalActions } from "../ui/modal";
 import {
@@ -73,10 +73,10 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 	if (request.isError) {
 		return (
 			<div className="grid h-full place-items-center">
-				<InlineError
-					message={request.error.message}
+				<ErrorState
+					variant="row"
+					title={request.error.message}
 					onRetry={() => void request.refetch()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);
@@ -97,7 +97,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-base" name={displayName} />}
+			leading={<Avatar decorative size={40} name={displayName} />}
 			subtitle={requestKindLabel(selected.kind)}
 			title={displayName}
 			footer={

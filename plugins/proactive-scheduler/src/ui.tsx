@@ -4,8 +4,10 @@ import {
 	Alert,
 	Button,
 	Switch,
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
 	EmptyState,
-	ExpandableRow,
 	Field,
 	Input,
 	PluginPage,
@@ -118,8 +120,8 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 		}
 	};
 	return (
-		<ExpandableRow
-			summary={
+		<Disclosure className="border-t border-border">
+			<DisclosureTrigger>
 				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 					<span className="font-medium">{task.kind}</span>
 					<span className="text-xs text-muted-foreground">{task.status}</span>
@@ -133,8 +135,8 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 						{task.attempts}/{task.maxAttempts}
 					</span>
 				</span>
-			}
-		>
+			</DisclosureTrigger>
+			<DisclosurePanel>
 			<div className="space-y-3">
 				<Field label={t.t("task_prompt")}>
 					<Input aria-label={t.t("task_prompt")} value={prompt} onValueChange={setPrompt} />
@@ -149,7 +151,8 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 					</Button>
 				</div>
 			</div>
-		</ExpandableRow>
+			</DisclosurePanel>
+		</Disclosure>
 	);
 }
 
@@ -457,18 +460,20 @@ function SchedulerPanel() {
 				{simulations.length === 0 ? null : (
 					<div className="mt-2">
 						{simulations.map((row) => (
-							<ExpandableRow
+							<Disclosure
 								key={row.conversationId}
 								defaultOpen
-								summary={
+								className="border-t border-border"
+							>
+								<DisclosureTrigger>
 									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 										<span className="break-all font-mono text-xs">{row.conversationId}</span>
 										<span className="text-xs text-muted-foreground">
 											{row.eligible ? t.t("gate_passed") : t.t("gate_blocked")}
 										</span>
 									</span>
-								}
-							>
+								</DisclosureTrigger>
+								<DisclosurePanel>
 								<ul className="text-xs">
 									{row.gates.map((gate) => (
 										<li
@@ -487,7 +492,8 @@ function SchedulerPanel() {
 										</li>
 									))}
 								</ul>
-							</ExpandableRow>
+								</DisclosurePanel>
+							</Disclosure>
 						))}
 					</div>
 				)}

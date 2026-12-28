@@ -8,7 +8,7 @@ import type {
 	DataHygieneState,
 	ModelCatalogEntry,
 } from "@tsukaima/contracts";
-import { EditorialGroup, SelectItem } from "@tsukaima/ui";
+import { SettingsGroup, SelectItem } from "@tsukaima/ui";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -118,7 +118,7 @@ export function HygieneSettingsSection({
 		);
 	return (
 		<div className="flex flex-col gap-3">
-			<EditorialGroup framed title={m.hygiene_settings_title()}>
+			<SettingsGroup title={m.hygiene_settings_title()}>
 				<ToggleSetting
 					checked={current.enabled}
 					id={`${id}-enabled`}
@@ -219,7 +219,7 @@ export function HygieneSettingsSection({
 				{availableModels.length === 0 ? (
 					<p className="py-3 text-xs text-warning">{m.hygiene_model_empty()}</p>
 				) : null}
-			</EditorialGroup>
+			</SettingsGroup>
 			<FormActionBar
 				dirty={changed}
 				saveDisabled={!valid}

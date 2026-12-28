@@ -2,12 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Inbox } from "lucide-react";
+import { Inbox, Search } from "lucide-react";
 import { useState } from "react";
+import { EmptyState, ErrorState, Input, ListRow, ListRowIconTile } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { IconTile, InlineError, SidebarEmpty, SidebarSearch, rowClass } from "./primitives";
 import {
 	requestIcon,
 	requestKindLabel,
@@ -50,7 +50,7 @@ export function RequestsSidebar({
 						</span>
 					) : null}
 				</div>
-				<SidebarSearch label={m.search_requests()} value={search} onChange={setSearch} />
+				<Input aria-label={m.search_requests()} placeholder={m.search_requests()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 				<div className="flex gap-1">
 					{(["pending", "processed"] as const).map((value) => (
 						<button
@@ -78,49 +78,49 @@ export function RequestsSidebar({
 				{requests.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : requests.isError ? (
-					<InlineError
-						message={requests.error.message}
+					<ErrorState
+						variant="row"
+						title={requests.error.message}
 						onRetry={() => void requests.refetch()}
-						retryLabel={m.retry()}
 					/>
 				) : filtered.length === 0 ? (
-					<SidebarEmpty
-						icon={Inbox}
+					<EmptyState
+						icon={<Inbox />}
 						title={m.requests_empty_title()}
 					/>
 				) : (
-					filtered.map((request) => {
-						const Icon = requestIcon(request.kind);
-						const selected = request.id === selectedId;
-						return (
-							<Link
-								key={request.id}
-								to="/requests/$requestId"
-								params={{ requestId: request.id }}
-								aria-current={selected ? "page" : undefined}
-								onClick={onNavigate}
-								className={rowClass(selected)}
-							>
-								<IconTile icon={Icon} />
-								<span className="min-w-0 flex-1">
-									<span className="flex items-baseline justify-between gap-2">
-										<span className="truncate text-sm font-medium">
-											{request.requesterDisplayName ?? request.requesterExternalId}
-										</span>
-										{request.status === "failed" || request.status === "uncertain" ? (
-											<span className={cn("shrink-0 text-xs", requestStatusClass(request.status))}>
+					<ul className="flex flex-col gap-0.5">
+						{filtered.map((request) => {
+							const Icon = requestIcon(request.kind);
+							const selected = request.id === selectedId;
+							return (
+								<ListRow
+									key={request.id}
+									selected={selected}
+									leading={<ListRowIconTile icon={<Icon />} />}
+									title={request.requesterDisplayName ?? request.requesterExternalId}
+									description={
+										request.comment ??
+										`${requestKindLabel(request.kind)}${request.groupExternalId ? ` · ${request.groupExternalId}` : ""}`
+									}
+									meta={
+										request.status === "failed" || request.status === "uncertain" ? (
+											<span className={requestStatusClass(request.status)}>
 												{requestStatusLabel(request.status)}
 											</span>
-										) : null}
-									</span>
-									<span className="block truncate text-xs text-muted-foreground">
-										{request.comment ??
-											`${requestKindLabel(request.kind)}${request.groupExternalId ? ` · ${request.groupExternalId}` : ""}`}
-									</span>
-								</span>
-							</Link>
-						);
-					})
+										) : undefined
+									}
+									render={
+										<Link
+											to="/requests/$requestId"
+											params={{ requestId: request.id }}
+											onClick={onNavigate}
+										/>
+									}
+								/>
+							);
+						})}
+					</ul>
 				)}
 			</div>
 		</div>

@@ -12,7 +12,7 @@ import {
 	type AiProviderProfilePublic,
 } from "@tsukaima/contracts";
 import {
-	EditorialGroup,
+	SettingsGroup,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -173,8 +173,8 @@ export function ProviderEditor({
 
 	return (
 		<div className="flex flex-col gap-6">
-			<EditorialGroup
-				framed
+			<SettingsGroup
+			
 				title={title}
 				actions={
 					profile === undefined ? null : (
@@ -279,9 +279,9 @@ export function ProviderEditor({
 						) : null}
 					</div>
 				</PreferenceRow>
-			</EditorialGroup>
+			</SettingsGroup>
 
-			<EditorialGroup
+			<SettingsGroup
 				title={m.settings_ai_providers_models_heading()}
 				actions={
 					<Button size="sm" variant="secondary" disabled={busy || discovering} leadingIcon={<RefreshCw className={discovering ? "animate-spin" : undefined} />} onClick={() => void handleDiscover()}>
@@ -304,7 +304,7 @@ export function ProviderEditor({
 						}
 					/>
 				</div>
-			</EditorialGroup>
+			</SettingsGroup>
 
 			<FormActionBar
 				dirty={dirty}

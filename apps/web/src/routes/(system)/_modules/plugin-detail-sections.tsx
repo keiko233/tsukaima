@@ -16,7 +16,7 @@ import {
 	statusText,
 	usePluginPanel,
 } from "@tsukaima/sdk/ui";
-import { EditorialGroup } from "@tsukaima/ui";
+import { SettingsGroup } from "@tsukaima/ui";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
 import type { PluginRow } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -69,7 +69,7 @@ export function PluginProblemsSection({
 	}));
 	const progress = status.progress;
 	return (
-		<EditorialGroup framed title={m.plugins_tab_status()}>
+		<SettingsGroup title={m.plugins_tab_status()}>
 			<div className="flex flex-col gap-4 py-3">
 				<div className="flex flex-col gap-1">
 					<p
@@ -134,7 +134,7 @@ export function PluginProblemsSection({
 					</div>
 				) : null}
 			</div>
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }
 
@@ -175,12 +175,12 @@ export function PluginCapabilitiesSection({ plugin }: { plugin: PluginRow }) {
 				<span>{m.plugins_capabilities_toggle()}</span>
 				<span className="font-mono text-xs text-muted-foreground">({count})</span>
 			</summary>
-			<EditorialGroup framed>
+			<SettingsGroup>
 					<ChipRow items={plugin.tools} label={m.plugins_facts_tools()} />
 					<ChipRow items={plugin.rpcMethods} label={m.plugins_facts_rpc()} />
 					<ChipRow items={plugin.modelProviders} label={m.plugins_facts_providers()} />
 					<ChipRow items={plugin.permissions} label={m.plugins_facts_permissions()} />
-				</EditorialGroup>
+				</SettingsGroup>
 		</details>
 	);
 }

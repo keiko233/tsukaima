@@ -2,10 +2,10 @@
 
 import { ChevronDown } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { StatusIcon } from "@tsukaima/ui/components/status";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { useRunCardDefault } from "@/lib/run-card-preference";
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
-import { RunCardGlyph } from "./run-card";
 
 /**
  * A child Coding Agent turn as one run-card row with its own expandable steps, indented one
@@ -29,9 +29,16 @@ export function SubagentCard({
 	const open = expandable && (userOpen ?? (defaultOpen || content.status === "failed"));
 	const header = (
 		<>
-			<RunCardGlyph
-				tone={content.status === "failed" ? "failed" : undefined}
-				working={content.status === "running"}
+			<StatusIcon
+				aria-hidden
+				size={14}
+				state={
+					content.status === "running"
+						? "run"
+						: content.status === "failed"
+							? "bad"
+							: "ok"
+				}
 			/>
 			<span
 				className={cn(

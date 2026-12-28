@@ -9,7 +9,7 @@ import type {
 	DataHygieneSpawnInput,
 	DataHygieneSpawnOutput,
 } from "@tsukaima/contracts";
-import { Button, EditorialGroup, SelectItem, cn } from "@tsukaima/ui";
+import { Button, SettingsGroup, SelectItem, cn } from "@tsukaima/ui";
 import { RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
@@ -114,7 +114,7 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 	const deterministicInput = useMemo((): DataHygieneDeterministicInput => ({ scope }), [scope]);
 	return (
 		<div className="flex flex-col gap-3">
-			<EditorialGroup framed title={m.hygiene_runs_title()}>
+			<SettingsGroup title={m.hygiene_runs_title()}>
 				<SelectSetting
 					id={`${id}-scope`}
 					label={m.hygiene_scope_label()}
@@ -154,7 +154,7 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 						{m.hygiene_char_count({ count: instructions.length, max: 4_000 })}
 					</p>
 				</div>
-			</EditorialGroup>
+			</SettingsGroup>
 			<div className="flex flex-wrap gap-2">
 				<Button leadingIcon={<RefreshCw />} loading={check.isPending} size="sm" variant="secondary" onClick={() => check.mutate()}>
 					{m.hygiene_check()}

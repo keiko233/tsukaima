@@ -5,8 +5,10 @@ import {
 	Alert,
 	Button,
 	CodeBlock,
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
 	EmptyState,
-	ExpandableRow,
 	PluginPage,
 	PluginSection,
 	StatGrid,
@@ -54,8 +56,8 @@ function SkillRow({
 }) {
 	const metadata = Object.entries(skill.metadata ?? {});
 	return (
-		<ExpandableRow
-			summary={
+		<Disclosure className="border-t border-border">
+			<DisclosureTrigger>
 				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 					<span className="font-mono">{skill.name}</span>
 					{skill.category === undefined ? null : (
@@ -78,8 +80,8 @@ function SkillRow({
 						{skill.description}
 					</span>
 				</span>
-			}
-		>
+			</DisclosureTrigger>
+			<DisclosurePanel>
 			<div className="space-y-3">
 				<p className="text-xs text-muted-foreground">{skill.description}</p>
 				{metadata.length === 0 ? null : (
@@ -118,7 +120,8 @@ function SkillRow({
 					{previewLabel}
 				</Button>
 			</div>
-		</ExpandableRow>
+			</DisclosurePanel>
+		</Disclosure>
 	);
 }
 

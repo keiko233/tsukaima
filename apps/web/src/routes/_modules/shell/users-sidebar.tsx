@@ -2,11 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Users } from "lucide-react";
+import { Search, Users } from "lucide-react";
 import { useState } from "react";
+import { Avatar, EmptyState, ErrorState, Input, ListRow } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { Avatar, InlineError, RowText, SidebarEmpty, SidebarSearch, rowClass } from "./primitives";
 
 export function UsersSidebar({
 	onNavigate,
@@ -35,7 +35,7 @@ export function UsersSidebar({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<h1 className="text-base font-semibold">{m.tab_users()}</h1>
-				<SidebarSearch label={m.search_users()} value={search} onChange={setSearch} />
+				<Input aria-label={m.search_users()} placeholder={m.search_users()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 			</div>
 			<div
 				role="list"
@@ -45,36 +45,38 @@ export function UsersSidebar({
 				{users.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : users.isError ? (
-					<InlineError
-						message={users.error.message}
+					<ErrorState
+						variant="row"
+						title={users.error.message}
 						onRetry={() => void users.refetch()}
-						retryLabel={m.retry()}
 					/>
 				) : filtered.length === 0 ? (
-					<SidebarEmpty
-						icon={Users}
+					<EmptyState
+						icon={<Users />}
 						title={query.length > 0 ? m.users_no_results() : m.users_empty_title()}
 					/>
 				) : (
-					filtered.map((user) => {
-						const selected = user.id === selectedId;
-						return (
-							<Link
-								key={user.id}
-								to="/users/$userId"
-								params={{ userId: user.id }}
-								aria-current={selected ? "page" : undefined}
-								onClick={onNavigate}
-								className={rowClass(selected)}
-							>
-								<Avatar kind={user.kind === "bot" ? "bot" : "human"} name={user.displayName} />
-								<RowText
-									preview={user.identities[0]?.externalId ?? user.id}
+					<ul className="flex flex-col gap-0.5">
+						{filtered.map((user) => {
+							const selected = user.id === selectedId;
+							return (
+								<ListRow
+									key={user.id}
+									selected={selected}
+									leading={<Avatar decorative name={user.displayName} />}
 									title={user.displayName}
+									description={user.identities[0]?.externalId ?? user.id}
+									render={
+										<Link
+											to="/users/$userId"
+											params={{ userId: user.id }}
+											onClick={onNavigate}
+										/>
+									}
 								/>
-							</Link>
-						);
-					})
+							);
+						})}
+					</ul>
 				)}
 			</div>
 		</div>

@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToString } from "react-dom/server";
 
 mock.module("@/paraglide/messages", () => ({
 	m: {
@@ -10,7 +10,7 @@ mock.module("@/paraglide/messages", () => ({
 	},
 }));
 
-const { RunCard, resolveRunCardView } = await import("./run-card");
+const { TurnRunLedger } = await import("./run-step-items");
 
 const rows = ["alpha", "beta", "gamma"].map((name) => ({
 	key: name,
@@ -18,8 +18,8 @@ const rows = ["alpha", "beta", "gamma"].map((name) => ({
 }));
 
 const render = (mode: "expanded" | "current" | "collapsed", working = true) =>
-	renderToStaticMarkup(
-		<RunCard
+	renderToString(
+		<TurnRunLedger
 			currentTool="gamma"
 			elapsedSeconds={14}
 			mode={mode}
@@ -29,7 +29,7 @@ const render = (mode: "expanded" | "current" | "collapsed", working = true) =>
 		/>,
 	);
 
-describe("RunCard default modes", () => {
+describe("TurnRunLedger default modes", () => {
 	test("expanded shows every step and no trimming affordance", () => {
 		const html = render("expanded");
 		for (const name of ["alpha", "beta", "gamma"]) expect(html).toContain(name);
@@ -55,30 +55,11 @@ describe("RunCard default modes", () => {
 		expect(html).not.toContain("alpha");
 	});
 
-	test("header is a tall touch target and the card has no success colouring", () => {
+	test("uses v2 RunLedger tokens without legacy colour classes", () => {
 		const html = render("expanded", false);
-		expect(html).toContain("min-h-11");
+		expect(html).toContain("bg-sunk");
 		expect(html).toContain("3 steps");
 		expect(html).not.toContain("text-sage");
 		expect(html).not.toContain("text-terra");
-	});
-
-	test("operator toggle wins over the default and revealing earlier steps is per card", () => {
-		expect(resolveRunCardView({ mode: "collapsed", rowCount: 3, showAll: false, userOpen: true })).toEqual({
-			hidden: 0,
-			open: true,
-		});
-		expect(resolveRunCardView({ mode: "expanded", rowCount: 3, showAll: false, userOpen: false })).toEqual({
-			hidden: 0,
-			open: false,
-		});
-		expect(resolveRunCardView({ mode: "current", rowCount: 3, showAll: false, userOpen: undefined })).toEqual({
-			hidden: 2,
-			open: true,
-		});
-		expect(resolveRunCardView({ mode: "current", rowCount: 3, showAll: true, userOpen: undefined })).toEqual({
-			hidden: 0,
-			open: true,
-		});
 	});
 });

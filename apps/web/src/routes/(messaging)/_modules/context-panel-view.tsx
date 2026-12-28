@@ -6,7 +6,7 @@ import type { SessionContextStats } from "@tsukaima/contracts";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
-import { InlineError } from "../../_modules/shell/primitives";
+import { ErrorState } from "@tsukaima/ui";
 
 export function formatCompactTokens(tokens: number): string {
 	const safe = Math.max(0, Math.round(tokens));
@@ -249,10 +249,10 @@ export function ContextPanelContent({
 					<div className="py-8 text-center text-xs text-muted-foreground">{m.loading()}</div>
 				) : isError ? (
 					<div className="py-6">
-						<InlineError
-							message={errorMessage ?? m.error_generic()}
+						<ErrorState
+							variant="row"
+							title={errorMessage ?? m.error_generic()}
 							onRetry={onRetry ?? (() => {})}
-							retryLabel={m.retry()}
 						/>
 					</div>
 				) : stats === null || stats === undefined ? (

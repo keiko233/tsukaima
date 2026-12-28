@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NATIVE_DECISION_MODELS } from "@tsukaima/contracts";
-import { EditorialGroup, PreferenceRow } from "@tsukaima/ui";
+import { SettingsGroup, PreferenceRow } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
@@ -54,7 +54,7 @@ export function ModelUsageGroup() {
 	}));
 
 	return (
-		<EditorialGroup framed title={m.settings_models_group_usage()}>
+		<SettingsGroup title={m.settings_models_group_usage()}>
 			<PreferenceRow label={m.settings_models_role_chat()}>
 				<div className="flex flex-col gap-2 sm:flex-row">
 					<SelectionPicker
@@ -140,6 +140,6 @@ export function ModelUsageGroup() {
 			{settings !== undefined && available.length === 0 ? (
 				<p className="py-3 text-xs text-warning">{m.settings_model_defaults_empty()}</p>
 			) : null}
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }

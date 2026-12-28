@@ -1,6 +1,6 @@
 "use client";
 
-import { PreferenceRow } from "@tsukaima/ui/components/editorial/preference-row";
+import { PreferenceRow } from "@tsukaima/ui/components/preference-row";
 import {
 	Select,
 	SelectContent,

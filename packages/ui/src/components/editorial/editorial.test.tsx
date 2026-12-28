@@ -11,50 +11,43 @@ import {
 	EditorialDialogDescription,
 	EditorialDialogTitle,
 	EditorialDialogTrigger,
-	EditorialGroup,
-	EditorialPageHeader,
 	EditorialPopover,
 	EditorialPopoverClose,
 	EditorialPopoverContent,
 	EditorialPopoverDescription,
 	EditorialPopoverTitle,
 	EditorialPopoverTrigger,
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-	Switch,
-	Tabs,
-	TabsContent,
-	TabsList,
-	TabsTrigger,
-	ExpandableRow,
-	KpiStrip,
+	KeyValue,
+	PageHeader,
 	PreferenceRow,
 	Resizable,
 	ResizableHandle,
 	ResizablePanel,
 	SegmentedControl,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	SettingsGroup,
+	Switch,
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
 } from "../../index.ts";
 
-describe("editorial server rendering", () => {
+describe("editorial overlays and migrated content rendering", () => {
 	test("renders selected tabs, checked controls and visible preference text", () => {
 		const html = renderToString(
 			<Tabs value="general">
-				<EditorialPageHeader
-					eyebrow="Settings"
-					title="Preferences"
-					meta="Personal"
-					tabs={
-						<TabsList aria-label="Settings pages">
-							<TabsTrigger value="general">General</TabsTrigger>
-							<TabsTrigger value="advanced">Advanced</TabsTrigger>
-						</TabsList>
-					}
-				/>
+				<PageHeader title="Preferences" meta={["Personal"]} />
+				<TabsList aria-label="Settings pages">
+					<TabsTrigger value="general">General</TabsTrigger>
+					<TabsTrigger value="advanced">Advanced</TabsTrigger>
+				</TabsList>
 				<TabsContent value="general">
-					<EditorialGroup title="Appearance">
+					<SettingsGroup title="Appearance">
 						<PreferenceRow htmlFor="digest" label="Digest" hint="Send a weekly summary">
 							<Switch id="digest" checked onCheckedChange={() => {}} />
 						</PreferenceRow>
@@ -67,13 +60,13 @@ describe("editorial server rendering", () => {
 								{ value: "ink", label: "Deep Ink" },
 							]}
 						/>
-						<KpiStrip items={[{ label: "Runs", value: 42, tone: "success" }]} />
-					</EditorialGroup>
+						<KeyValue items={[{ id: "runs", label: "Runs", value: 42, mono: true }]} />
+					</SettingsGroup>
 				</TabsContent>
 				<TabsContent value="advanced">Advanced preferences</TabsContent>
 			</Tabs>,
 		);
-		expect(html).toContain('<h1 class="font-semibold text-xl text-ink">Preferences</h1>');
+		expect(html).toContain("Preferences");
 		expect(html).toContain('role="tablist"');
 		expect(html).toContain('aria-selected="true"');
 		expect(html).toContain('role="switch"');
@@ -124,16 +117,17 @@ describe("editorial server rendering", () => {
 		expect(html).toContain("--resizable-panel-size");
 	});
 
-	test("renders disclosure state and a panel with only the accent rail", () => {
+	test("renders disclosure open/closed state", () => {
 		const html = renderToStaticMarkup(
 			<>
 				<Disclosure open={false}>
 					<DisclosureTrigger>Closed summary</DisclosureTrigger>
 					<DisclosurePanel>Closed details</DisclosurePanel>
 				</Disclosure>
-				<ExpandableRow summary="Open summary" defaultOpen>
-					Open details
-				</ExpandableRow>
+				<Disclosure defaultOpen>
+					<DisclosureTrigger>Open summary</DisclosureTrigger>
+					<DisclosurePanel>Open details</DisclosurePanel>
+				</Disclosure>
 			</>,
 		);
 		expect(html).toContain('aria-expanded="false"');
@@ -141,8 +135,6 @@ describe("editorial server rendering", () => {
 		expect(html).toContain("Closed summary");
 		expect(html).not.toContain("Closed details");
 		expect(html).toContain("Open details");
-		expect(html).toContain("ms-1 py-3 ps-4");
-		expect(html).not.toMatch(/\b(?:bg-\S+|rounded-\S+)\b/);
 	});
 
 	test("renders open dialogs and popovers with accessible names", () => {
@@ -177,7 +169,7 @@ describe("editorial server rendering", () => {
 	});
 });
 
-test("plugin sections and KPI strips use hairlines and retain embedded titles in SSR", () => {
+test("plugin sections and stats compose v2 SettingsGroup and KeyValue", () => {
 	const html = renderToStaticMarkup(
 		<PluginPage title="Panel title">
 			<PluginSection title="Service status">
@@ -194,14 +186,13 @@ test("plugin sections and KPI strips use hairlines and retain embedded titles in
 	expect(html).toContain("Service status");
 	expect(html).toContain("Requests");
 	expect(html).toContain("Retries");
-	expect(html).toContain("divide-border");
-	expect(html).toContain("font-semibold text-xl tabular-nums");
-	expect(html).not.toMatch(/rounded-xl|bg-card/);
+	expect(html).toContain("rounded-xl border border-border bg-card");
+	expect(html).toContain("font-mono tabular-nums");
 	expect(
 		renderToStaticMarkup(
 			<PluginPage embedded={false} title="Standalone">
 				{null}
 			</PluginPage>,
 		),
-	).toContain('<h2 class="font-semibold text-xl text-ink">Standalone</h2>');
+	).toContain("Standalone");
 });

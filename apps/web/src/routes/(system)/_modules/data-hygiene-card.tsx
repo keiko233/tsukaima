@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { DataHygieneState, ModelCatalogEntry } from "@tsukaima/contracts";
-import { EditorialGroup, cn } from "@tsukaima/ui";
+import { SettingsGroup, cn } from "@tsukaima/ui";
 import type { ReactNode } from "react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -167,9 +167,9 @@ export function DataHygieneCardView({
 }) {
 	return (
 		<div className="flex flex-col gap-7">
-			<EditorialGroup framed title={m.hygiene_title()}>
+			<SettingsGroup title={m.hygiene_title()}>
 				<HygieneSummary health={state.health} runtime={state.runtime} />
-			</EditorialGroup>
+			</SettingsGroup>
 			<HygieneRunsSection initialDryRunDefault={state.settings.dryRunDefault} />
 			<HygieneSettingsSection availableModels={availableModels} state={state} />
 		</div>

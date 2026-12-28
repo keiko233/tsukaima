@@ -10,7 +10,7 @@ import {
 	Resizable,
 	ResizableHandle,
 	ResizablePanel,
-} from "@tsukaima/ui/components/editorial/resizable";
+} from "@tsukaima/ui/components/resizable";
 import type { MessagePart } from "@tsukaima/contracts";
 import { client, orpc, type DeliveryStatus } from "@/lib/api";
 import { invalidateMessageLists, upsertMessagesInCache } from "@/lib/message-cache";
@@ -25,7 +25,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import { useShellNavigation } from "../../_modules/shell/admin-shell";
-import { InlineError } from "../../_modules/shell/primitives";
+import { ErrorState } from "@tsukaima/ui";
 import { ActiveTasksBanner } from "./active-tasks-banner";
 import { MessageComposer } from "./message-composer";
 import { MessageList } from "./message-list";
@@ -341,10 +341,10 @@ export function ChatPage({
 	if (session.isError) {
 		return (
 			<div className="grid h-full place-items-center">
-				<InlineError
-					message={session.error.message}
+				<ErrorState
+					variant="row"
+					title={session.error.message}
 					onRetry={() => void session.refetch()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);
@@ -479,10 +479,10 @@ export function ChatPage({
 									</div>
 								) : chat.error !== undefined ? (
 									<div className="grid h-full place-items-center">
-										<InlineError
-											message={chat.error.message}
+										<ErrorState
+											variant="row"
+											title={chat.error.message}
 											onRetry={() => void chat.reload()}
-											retryLabel={m.retry()}
 										/>
 									</div>
 								) : (

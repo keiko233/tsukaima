@@ -22,7 +22,7 @@ import {
 	THINKING_LEVELS,
 	thinkingLevelLabel,
 } from "../../_modules/policy/conversation-policy-fields";
-import { InlineError } from "../../_modules/shell/primitives";
+import { ErrorState } from "@tsukaima/ui";
 
 const INHERIT = "__inherit__";
 
@@ -89,10 +89,10 @@ export function SessionModelView({
 	if (policy.isError) {
 		return (
 			<div className="px-3 py-4">
-				<InlineError
-					message={errorMessage(policy.error)}
+				<ErrorState
+					variant="row"
+					title={errorMessage(policy.error)}
 					onRetry={() => void policy.refetch()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);

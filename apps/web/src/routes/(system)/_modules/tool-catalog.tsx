@@ -7,7 +7,7 @@ import {
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
-	EditorialGroup,
+	SettingsGroup,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -277,8 +277,8 @@ export function ToolCatalog({
 	}, [query, sourceFilter, statusFilter, tools]);
 
 	return (
-		<EditorialGroup
-			framed
+		<SettingsGroup
+		
 			actions={
 				<div className="flex flex-wrap items-center gap-2">
 					<Button leadingIcon={<RefreshCw />} loading={checking} size="sm" variant="secondary" onClick={onCheck}>
@@ -348,6 +348,6 @@ export function ToolCatalog({
 					))}
 				</div>
 			)}
-		</EditorialGroup>
+		</SettingsGroup>
 	);
 }

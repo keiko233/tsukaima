@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight, MessageCircle, UserRoundX, Users } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
-import { Avatar, InlineError } from "../shell/primitives";
+import { Avatar, ErrorState } from "@tsukaima/ui";
 import {
 	DetailField,
 	DetailSection,
@@ -26,10 +26,10 @@ export function UserDetailPage({ userId }: { userId: string }) {
 	if (detail.isError) {
 		return (
 			<div className="grid h-full place-items-center">
-				<InlineError
-					message={detail.error.message}
+				<ErrorState
+					variant="row"
+					title={detail.error.message}
 					onRetry={() => void detail.refetch()}
-					retryLabel={m.retry()}
 				/>
 			</div>
 		);
@@ -47,7 +47,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-base" name={user.displayName} />}
+			leading={<Avatar decorative size={40} name={user.displayName} />}
 			subtitle={user.preferredName ?? user.identities[0]?.externalId ?? user.id}
 			title={user.displayName}
 			trailing={
