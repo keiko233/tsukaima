@@ -9,8 +9,7 @@ import { MessageScroller } from "@tsukaima/ui/components/agents/message";
 import { TSUKAIMA_ACTIVITY } from "@/lib/tanstack-ai/tsukaima-messages";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../../_modules/lib/format";
-import { buildDisplayRows, type DisplayRow } from "../message-list";
-import { sameSender } from "../ui-message-view";
+import { buildDisplayRows, sameSender, type DisplayRow } from "./transcript-parse";
 import { TranscriptLedger } from "./transcript-ledger";
 import { TranscriptMessageRow } from "./message-row";
 

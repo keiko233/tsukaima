@@ -17,7 +17,7 @@ import {
 	modelOptionLabel,
 	modelSelectionKey,
 	parseModelSelectionKey,
-} from "../../_modules/policy/conversation-policy-fields";
+} from "../../_modules/policy/model-options";
 import { NumberSetting, SelectSetting, ToggleSetting } from "./data-hygiene-shared";
 
 const DEFAULT_HYGIENE_MODEL = "__default_hygiene_model__";

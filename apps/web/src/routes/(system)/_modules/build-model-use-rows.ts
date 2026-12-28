@@ -4,7 +4,7 @@ import {
 	type SettingsView,
 } from "@tsukaima/contracts";
 import { m } from "@/paraglide/messages";
-import { modelOptionLabel } from "../../_modules/policy/conversation-policy-fields";
+import { modelOptionLabel } from "../../_modules/policy/model-options";
 import {
 	BACKGROUND_ROLE_CAPABILITIES,
 	MEDIA_ROLE_CAPABILITIES,

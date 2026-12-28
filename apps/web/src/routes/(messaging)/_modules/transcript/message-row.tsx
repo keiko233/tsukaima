@@ -13,7 +13,7 @@ import { TSUKAIMA_ACTIVITY, type PhaseActivityContent } from "@/lib/tanstack-ai/
 import { m } from "@/paraglide/messages";
 import { formatDateTime, formatTimestamp } from "../../../_modules/lib/format";
 import { MessageText } from "../message-text";
-import { parseAssistant, tsukaimaMeta } from "../ui-message-view";
+import { parseAssistant, tsukaimaMeta } from "./transcript-parse";
 import {
 	DeliveryModeTag,
 	DeliveryProblem,
