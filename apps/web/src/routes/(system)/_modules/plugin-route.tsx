@@ -73,26 +73,30 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 
 	if (pluginsQuery.isPending) {
 		return (
-			<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
-				<Skeleton variant="form" count={4} />
-			</div>
+			<main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+				<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
+					<Skeleton variant="form" count={4} />
+				</div>
+			</main>
 		);
 	}
 	if (pluginsQuery.isError) {
 		return (
-			<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
-				<ErrorState
-					variant="block"
-					title={m.plugins_error_load_title()}
-					description={errorMessage(pluginsQuery.error)}
-					onRetry={() => void pluginsQuery.refetch()}
-				/>
-			</div>
+			<main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+				<div className="mx-auto w-full max-w-form px-6 py-8 max-md:px-4">
+					<ErrorState
+						variant="block"
+						title={m.plugins_error_load_title()}
+						description={errorMessage(pluginsQuery.error)}
+						onRetry={() => void pluginsQuery.refetch()}
+					/>
+				</div>
+			</main>
 		);
 	}
 	if (plugin === undefined) {
 		return (
-			<div className="grid min-h-64 flex-1 place-items-center p-6">
+			<main className="grid min-h-64 flex-1 place-items-center p-6">
 				<EmptyState
 					icon={<Puzzle aria-hidden="true" />}
 					title={m.plugins_unknown()}
@@ -103,7 +107,7 @@ export function PluginRoute({ pluginIdOverride }: { readonly pluginIdOverride?: 
 						</Button>
 					}
 				/>
-			</div>
+			</main>
 		);
 	}
 	return (

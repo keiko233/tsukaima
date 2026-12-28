@@ -29,7 +29,7 @@ const WORKBENCH_PLUGIN_IDS = new Set([
 
 const BUILTIN_PLUGIN_ICONS: Record<string, PluginPanelIcon> = {
 	acp: "terminal",
-	"device-control": "monitor",
+	"device-control": "monitor-smartphone",
 	"image-generation": "image",
 	mcp: "plug",
 	"media-understanding": "image",

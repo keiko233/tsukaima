@@ -50,6 +50,15 @@ function useVirtualKeyboardOpen(enabled: boolean): boolean {
 	return open;
 }
 
+function isPluginDetailRoute(pathname: string): boolean {
+	return (
+		pathname.startsWith("/plugins/") &&
+		pathname.length > "/plugins/".length &&
+		pathname !== "/plugins/sticker-meme" &&
+		!pathname.startsWith("/plugins/sticker-meme/")
+	);
+}
+
 function isFullBleedRoute(pathname: string): boolean {
 	return (
 		pathname === "/" ||
@@ -134,6 +143,7 @@ export function AppFrame({ children }: { readonly children?: ReactNode }) {
 	const sidebarVisible = hasSidebar && (!mobile || !isDetail);
 	const contentVisible = !hasSidebar || !mobile || isDetail;
 	const fullBleed = isFullBleedRoute(pathname);
+	const pluginOwnsMain = isPluginDetailRoute(pathname);
 
 	return (
 		<ShellActionsContext.Provider value={actions}>
@@ -157,22 +167,33 @@ export function AppFrame({ children }: { readonly children?: ReactNode }) {
 									<Sidebar onNavigate={showContent} />
 								</SidebarFrame>
 							) : null}
-							<main
-								className={cn(
-									"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
-									!contentVisible && "hidden",
-								)}
-							>
-								{fullBleed ? (
-									(children ?? <Outlet />)
-								) : (
-									<div className="min-h-0 flex-1 overflow-y-auto">
-										<div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5">
-											{children ?? <Outlet />}
+							{pluginOwnsMain ? (
+								<div
+									className={cn(
+										"flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background",
+										!contentVisible && "hidden",
+									)}
+								>
+									{children ?? <Outlet />}
+								</div>
+							) : (
+								<main
+									className={cn(
+										"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background",
+										!contentVisible && "hidden",
+									)}
+								>
+									{fullBleed ? (
+										(children ?? <Outlet />)
+									) : (
+										<div className="min-h-0 flex-1 overflow-y-auto">
+											<div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5">
+												{children ?? <Outlet />}
+											</div>
 										</div>
-									</div>
-								)}
-							</main>
+									)}
+								</main>
+							)}
 						</div>
 					</div>
 					{mobile && !keyboardOpen ? <TabBar /> : null}

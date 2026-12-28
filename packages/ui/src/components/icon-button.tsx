@@ -14,6 +14,7 @@ export interface IconButtonProps extends Omit<
 	label: string;
 	icon: ReactNode;
 	pressed?: boolean;
+	destructive?: boolean;
 }
 
 const SIZE_CLASS: Record<ControlSize, string> = {
@@ -26,6 +27,7 @@ export function IconButton({
 	label,
 	icon,
 	pressed,
+	destructive = false,
 	size = "md",
 	loading = false,
 	disabled,
@@ -59,7 +61,11 @@ export function IconButton({
 			onClick={handleClick}
 			className={cn(
 				"inline-flex shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11",
-				disabled && "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-muted-foreground",
+				destructive && "text-destructive hover:bg-destructive-soft hover:text-destructive",
+				disabled &&
+					(destructive
+						? "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-destructive"
+						: "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-muted-foreground"),
 				pressed && "bg-accent-soft text-accent-ink hover:bg-accent-soft hover:text-accent-ink",
 				loading && "cursor-wait",
 				SIZE_CLASS[size],

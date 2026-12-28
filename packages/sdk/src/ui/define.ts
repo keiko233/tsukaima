@@ -13,6 +13,7 @@ export type PluginPanelIcon =
 	| "terminal"
 	| "puzzle"
 	| "monitor"
+	| "monitor-smartphone"
 	| "sticker"
 	| "mic"
 	| "image"

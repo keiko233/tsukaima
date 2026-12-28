@@ -290,7 +290,7 @@ export function PluginDetail({
 				/>
 			)}
 
-			<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+			<main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 				{selfFramed ? null : (
 					<PageHeader
 						title={displayName}
@@ -431,9 +431,9 @@ export function PluginDetail({
 					</div>
 				</div>
 				)}
-			</div>
+			</main>
 
-			<PluginCustomUiWarningDialog
+				<PluginCustomUiWarningDialog
 				open={warningOpen}
 				onOpenChange={setWarningOpen}
 				onConfirm={() => {
