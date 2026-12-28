@@ -1,97 +1,77 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConfirmDialog, Dialog, DialogContent, Field, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@tsukaima/ui";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
 	Archive,
-	CalendarClock,
-	CircleDot,
 	ExternalLink,
 	MessageCirclePlus,
-	MoreHorizontal,
+	MessageSquare,
 	Pencil,
-	Plus,
+	Radio,
 	RotateCcw,
 	Trash2,
-	MessageSquare,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { Button } from "@tsukaima/ui/components/button";
-import { Input } from "@tsukaima/ui/components/input";
-import { orpc, type ChatSummary, type SessionSummary } from "@/lib/api";
+import { useMemo, useRef, useState } from "react";
+import type { ChatSummary, SessionSummary } from "@/lib/api";
+import { orpc } from "@/lib/api";
+import { useLiveRunningSessions } from "@/lib/tanstack-ai/running-sessions-store";
 import { errorMessage, useToast } from "@/lib/toast";
-import { cn } from "@tsukaima/ui/lib/utils";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { formatTimestamp, previewText } from "../lib/format";
-import { Avatar, EmptyState, ErrorState } from "@tsukaima/ui";
+import { Button, EmptyState, ErrorState, Skeleton, Tree } from "@tsukaima/ui";
+import {
+	DeleteSessionDialog,
+	NewChatDialog,
+	NewSessionDialog,
+	RenameSessionDialog,
+	useInvalidateChats,
+} from "./chat-tree-dialogs";
+import { MultiSessionChatRow, SingleSessionChatRow, type RowAction } from "./chat-tree-row";
 
-type ChatFilter = "active" | "archived" | "all";
+export type ChatStatusFilter = "active" | "archived";
+export type ChatKindFilter = "all" | "external" | "local";
 
-function RowActions({
-	actions,
-	label,
-}: {
-	actions: readonly {
-		destructive?: boolean;
-		icon: ReactNode;
-		label: string;
-		onSelect: () => void;
-	}[];
-	label: string;
-}) {
-	const regular = actions.filter((action) => !action.destructive);
-	const destructive = actions.filter((action) => action.destructive);
-	return (
-		<Menu>
-			<MenuTrigger render={<IconButton label={label} size="sm" icon={<MoreHorizontal />} />} />
-			<MenuContent side="bottom" align="end" title={label}>
-				{regular.map((action) => (
-					<MenuItem key={action.label} icon={action.icon} onSelect={action.onSelect}>
-						{action.label}
-					</MenuItem>
-				))}
-				{destructive.length > 0 && regular.length > 0 ? <MenuSeparator /> : null}
-				{destructive.map((action) => (
-					<MenuItem
-						key={action.label}
-						destructive
-						icon={action.icon}
-						onSelect={action.onSelect}
-					>
-						{action.label}
-					</MenuItem>
-				))}
-			</MenuContent>
-		</Menu>
-	);
-}
+const CHAT_KINDS = new Set(["private", "group", "webui", "plugin", "task"]);
 
 export function ChatTree({
-	filter,
-	onNavigate,
+	statusFilter,
+	kindFilter,
 	search,
+	onClearSearch,
+	newChatOpen,
+	onNewChatOpenChange,
+	onNavigate,
 }: {
-	filter: ChatFilter;
-	onNavigate: () => void;
-	search: string;
+	readonly statusFilter: ChatStatusFilter;
+	readonly kindFilter: ChatKindFilter;
+	readonly search: string;
+	readonly onClearSearch: () => void;
+	readonly newChatOpen: boolean;
+	readonly onNewChatOpenChange: (open: boolean) => void;
+	readonly onNavigate: () => void;
 }) {
 	const toast = useToast();
-	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const { disconnected } = useConnection();
+	const invalidate = useInvalidateChats();
+	const runningSessions = useLiveRunningSessions();
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
-	const activeSessionId = pathname.startsWith("/chat/") ? pathname.slice("/chat/".length) : null;
-	// Groups start collapsed; the active chat is expanded on demand below, so a long chat list
-	// stays one row per conversation instead of two.
-	const [expanded, setExpanded] = useState<Set<string>>(new Set());
-	const [newChatOpen, setNewChatOpen] = useState(false);
-	const [newChatTitle, setNewChatTitle] = useState("");
-	const [newChatSessionTitle, setNewChatSessionTitle] = useState("");
+	const activeSessionId = pathname.startsWith("/chat/")
+		? (pathname.slice("/chat/".length).split("/")[0] ?? null)
+		: null;
+
+	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 	const [newSessionChat, setNewSessionChat] = useState<ChatSummary | null>(null);
-	const [newSessionTitle, setNewSessionTitle] = useState("");
-	const [renameSession, setRenameSession] = useState<SessionSummary | null>(null);
-	const [renameTitle, setRenameTitle] = useState("");
-	const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null);
+	const [renameTarget, setRenameTarget] = useState<SessionSummary | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<{
+		session: SessionSummary;
+		isLastSession: boolean;
+	} | null>(null);
+
+	// Keep row order frozen while focus is inside the tree (P-CH-05).
+	const treeFocusedRef = useRef(false);
+	const frozenOrderRef = useRef<string[] | null>(null);
 
 	const chats = useQuery(orpc.admin.chats.list.queryOptions({ input: { status: "all" } }));
 	const sessionIds = (chats.data ?? []).flatMap((chat) =>
@@ -102,180 +82,195 @@ export function ChatTree({
 			input: sessionIds.length === 0 ? {} : { sessionIds: sessionIds.slice(0, 100) },
 		}),
 	);
-	const scheduleBySession = new Map(
-		(scheduleSummary.data?.sessions ?? []).map((entry) => [entry.sessionId, entry]),
-	);
+	const inbox = useQuery({
+		...orpc.admin.inbox.list.queryOptions({ input: {} }),
+		staleTime: 15_000,
+	});
 
-	const invalidate = async () => {
-		await Promise.all([
-			queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
-			queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.key() }),
-		]);
-	};
+	const scheduleBySession = useMemo(
+		() =>
+			new Map((scheduleSummary.data?.sessions ?? []).map((entry) => [entry.sessionId, entry])),
+		[scheduleSummary.data],
+	);
+	const waitingSessions = useMemo(() => {
+		const set = new Set<string>();
+		for (const item of inbox.data?.items ?? []) {
+			if (item.context.sessionId) set.add(item.context.sessionId);
+		}
+		return set;
+	}, [inbox.data]);
 
-	const createChat = useMutation(
-		orpc.admin.chats.createLocal.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_chat_create_failed(), { description: errorMessage(error) }),
-			onSuccess: async ({ sessionId }) => {
-				setNewChatOpen(false);
-				setNewChatTitle("");
-				setNewChatSessionTitle("");
-				toast.success(m.toast_chat_created());
-				await invalidate();
-				onNavigate();
-				await navigate({ params: { sessionId }, to: "/chat/$sessionId" });
-			},
-		}),
-	);
-	const createSession = useMutation(
-		orpc.admin.sessions.create.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_session_create_failed(), { description: errorMessage(error) }),
-			onSuccess: async ({ id }) => {
-				setNewSessionChat(null);
-				setNewSessionTitle("");
-				toast.success(m.toast_session_created());
-				await invalidate();
-				onNavigate();
-				await navigate({ params: { sessionId: id }, to: "/chat/$sessionId" });
-			},
-		}),
-	);
 	const updateSession = useMutation(
 		orpc.admin.sessions.update.mutationOptions({
 			onError: (error) =>
 				toast.error(m.toast_session_update_failed(), { description: errorMessage(error) }),
-			onSuccess: async (_, variables) => {
-				setRenameSession(null);
-				if (variables.title !== undefined) toast.success(m.toast_session_renamed());
-				else if (variables.status === "archived") toast.success(m.toast_session_archived());
-				else if (variables.status === "active") toast.success(m.toast_session_restored());
-				await invalidate();
-			},
 		}),
 	);
 	const setReceiving = useMutation(
 		orpc.admin.sessions.setReceiving.mutationOptions({
 			onError: (error) =>
 				toast.error(m.toast_receiving_update_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.toast_receiving_updated());
-				await invalidate();
-			},
 		}),
 	);
-	const deleteSession = useMutation(
-		orpc.admin.sessions.delete.mutationOptions({
-			onError: (error) =>
-				toast.error(m.toast_session_delete_failed(), { description: errorMessage(error) }),
-			onSuccess: async (_, variables) => {
-				setDeleteTarget(null);
-				toast.success(m.toast_session_deleted());
-				await Promise.all([
-					invalidate(),
-					queryClient.invalidateQueries({ queryKey: orpc.admin.groups.key() }),
-					queryClient.invalidateQueries({ queryKey: orpc.admin.users.key() }),
-					queryClient.invalidateQueries({ queryKey: orpc.admin.schedules.key() }),
-				]);
-				if (activeSessionId === variables.sessionId) {
-					await navigate({ to: "/" });
-				}
+
+	const archiveOrRestore = (session: SessionSummary, nextStatus: "active" | "archived") => {
+		const previousStatus = session.status === "archived" ? "archived" : "active";
+		updateSession.mutate(
+			{ sessionId: session.id, status: nextStatus },
+			{
+				onSuccess: async () => {
+					await invalidate();
+					const title =
+						nextStatus === "archived"
+							? m.chats_archived_toast({ title: session.title })
+							: m.chats_restored_toast({ title: session.title });
+					toast.success(title, {
+						undo: async () => {
+							await updateSession.mutateAsync({
+								sessionId: session.id,
+								status: previousStatus,
+							});
+							await invalidate();
+						},
+					});
+				},
 			},
-		}),
-	);
+		);
+	};
+
+	const makeReceiving = (chat: ChatSummary, session: SessionSummary) => {
+		const previousReceiving = chat.sessions.find((entry) => entry.isReceiving);
+		setReceiving.mutate(
+			{ sessionId: session.id },
+			{
+				onSuccess: async () => {
+					await invalidate();
+					toast.success(
+						m.chats_receiving_toast({ title: session.title }),
+						previousReceiving && previousReceiving.id !== session.id
+							? {
+									undo: async () => {
+										await setReceiving.mutateAsync({ sessionId: previousReceiving.id });
+										await invalidate();
+									},
+								}
+							: undefined,
+					);
+				},
+			},
+		);
+	};
 
 	const query = search.trim().toLowerCase();
-	const visibleChats = (chats.data ?? [])
-		.map((chat) => {
-			const chatMatches = query.length === 0 || chat.title.toLowerCase().includes(query);
-			const sessions = chat.sessions.filter((session) => {
-				if (filter === "active" && session.status !== "active") return false;
-				if (filter === "archived" && session.status !== "archived") return false;
-				if (chatMatches) return true;
-				return (
-					session.title.toLowerCase().includes(query) ||
-					(session.latestMessage?.contentText.toLowerCase().includes(query) ?? false)
-				);
+	const filteredChats = useMemo(() => {
+		const list = (chats.data ?? [])
+			.filter((chat) => CHAT_KINDS.has(chat.kind))
+			.filter((chat) => {
+				const isExternal = chat.kind === "private" || chat.kind === "group";
+				if (kindFilter === "external" && !isExternal) return false;
+				if (kindFilter === "local" && isExternal) return false;
+				return true;
+			})
+			.map((chat) => {
+				const chatMatches = query.length === 0 || chat.title.toLowerCase().includes(query);
+				const sessions = chat.sessions.filter((session) => {
+					if (statusFilter === "active" && session.status !== "active") return false;
+					if (statusFilter === "archived" && session.status !== "archived") return false;
+					if (chatMatches) return true;
+					return (
+						session.title.toLowerCase().includes(query) ||
+						(session.latestMessage?.contentText.toLowerCase().includes(query) ?? false)
+					);
+				});
+				return { ...chat, sessions };
+			})
+			.filter((chat) => {
+				if (statusFilter === "archived" && chat.status !== "archived") {
+					return chat.sessions.some((session) => session.status === "archived");
+				}
+				if (statusFilter === "active" && chat.status !== "active") return false;
+				return chat.sessions.length > 0;
 			});
-			return { ...chat, sessions };
-		})
-		.filter((chat) => {
-			if (filter === "archived" && chat.status !== "archived") {
-				return chat.sessions.some((session) => session.status === "archived");
-			}
-			if (filter === "active" && chat.status !== "active") return false;
-			return chat.sessions.length > 0;
-		});
 
-	const toggleExpanded = (chatId: string) => {
-		setExpanded((current) => {
-			const next = new Set(current);
-			if (next.has(chatId)) next.delete(chatId);
-			else next.add(chatId);
-			return next;
-		});
-	};
+		if (treeFocusedRef.current && frozenOrderRef.current !== null) {
+			const orderIndex = new Map(frozenOrderRef.current.map((id, idx) => [id, idx]));
+			return list.toSorted((a, b) => {
+				const ia = orderIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+				const ib = orderIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+				return ia - ib;
+			});
+		}
+		return list;
+	}, [chats.data, kindFilter, query, statusFilter]);
 
 	const openSession = async (sessionId: string) => {
 		onNavigate();
 		await navigate({ params: { sessionId }, to: "/chat/$sessionId" });
 	};
 
-	const openSessionMenu = (chat: ChatSummary, session: SessionSummary) => {
-		const actions: {
-			destructive?: boolean;
-			icon: ReactNode;
-			label: string;
-			onSelect: () => void;
-		}[] = [
+	const buildSessionActions = (chat: ChatSummary, session: SessionSummary): RowAction[] => {
+		const isExternal = chat.kind === "private" || chat.kind === "group";
+		const hasSiblings = chat.sessions.length > 1;
+		const actions: RowAction[] = [
 			{
-				icon: <ExternalLink />,
+				icon: <ExternalLink aria-hidden="true" />,
 				label: m.open_session(),
 				onSelect: () => void openSession(session.id),
 			},
 			{
-				icon: <Pencil />,
+				icon: <Pencil aria-hidden="true" />,
 				label: m.rename(),
-				onSelect: () => {
-					setRenameSession(session);
-					setRenameTitle(session.title);
-				},
+				onSelect: () => setRenameTarget(session),
 			},
 		];
-		if ((chat.kind === "private" || chat.kind === "group") && !session.isReceiving) {
+		if (isExternal && !session.isReceiving) {
 			actions.push({
-				icon: <CircleDot />,
-				label: m.set_receiving(),
-				onSelect: () => setReceiving.mutate({ sessionId: session.id }),
+				icon: <Radio aria-hidden="true" />,
+				label: m.chats_set_receiving(),
+				onSelect: () => makeReceiving(chat, session),
 			});
 		}
-		if (!session.isReceiving) {
-			actions.push(
-				session.status === "archived"
-					? {
-							icon: <RotateCcw />,
-							label: m.restore(),
-							onSelect: () => updateSession.mutate({ sessionId: session.id, status: "active" }),
-						}
-					: {
-							icon: <Archive />,
-							label: m.archive(),
-							onSelect: () => updateSession.mutate({ sessionId: session.id, status: "archived" }),
-						},
-			);
+		if (session.status === "archived") {
+			actions.push({
+				icon: <RotateCcw aria-hidden="true" />,
+				label: m.restore(),
+				onSelect: () => archiveOrRestore(session, "active"),
+			});
+		} else if (!(session.isReceiving && hasSiblings)) {
+			actions.push({
+				icon: <Archive aria-hidden="true" />,
+				label: m.archive(),
+				onSelect: () => archiveOrRestore(session, "archived"),
+			});
 		}
 		actions.push({
 			destructive: true,
-			icon: <Trash2 />,
+			icon: <Trash2 aria-hidden="true" />,
 			label: m.delete_session(),
-			onSelect: () => setDeleteTarget(session),
+			onSelect: () => setDeleteTarget({ session, isLastSession: chat.sessions.length <= 1 }),
 		});
-		return <RowActions label={m.session_actions({ item: session.title })} actions={actions} />;
+		return actions;
 	};
 
+	const expandedIds = useMemo(() => {
+		const next = new Set(expanded);
+		for (const chat of filteredChats) {
+			if (
+				chat.sessions.length > 1 &&
+				(query.length > 0 || chat.sessions.some((s) => s.id === activeSessionId))
+			) {
+				next.add(chat.id);
+			}
+		}
+		return Array.from(next);
+	}, [activeSessionId, expanded, filteredChats, query]);
+
 	if (chats.isPending) {
-		return <div className="px-3 py-4 text-xs text-muted-foreground">{m.loading()}</div>;
+		return (
+			<div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+				<Skeleton variant="rows" count={6} />
+			</div>
+		);
 	}
 	if (chats.isError) {
 		return (
@@ -286,275 +281,130 @@ export function ChatTree({
 			/>
 		);
 	}
+
+	const hasSearch = query.length > 0;
+
 	return (
 		<>
-			<div className="flex items-center justify-between px-3 pb-1">
-				<span className="text-base font-semibold">{m.tab_chats()}</span>
-				<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(true)} className="h-7 gap-1 rounded-lg px-2 text-xs">
-					<Plus className="size-3.5" />
-					{m.new_chat()}
-				</Button>
-			</div>
 			<div
-				role="tree"
-				aria-label={m.tab_chats()}
-				className="min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+				className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 max-md:px-0"
+				onFocusCapture={() => {
+					if (!treeFocusedRef.current) {
+						treeFocusedRef.current = true;
+						frozenOrderRef.current = filteredChats.map((c) => c.id);
+					}
+				}}
+				onBlurCapture={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+						treeFocusedRef.current = false;
+						frozenOrderRef.current = null;
+					}
+				}}
 			>
-				{visibleChats.length === 0 ? (
+				{filteredChats.length === 0 ? (
 					<EmptyState
-						action={
-							<Button size="sm" variant="secondary" onClick={() => setNewChatOpen(true)}>
-								<MessageCirclePlus className="size-3.5" />
-								{m.new_chat()}
-							</Button>
+						icon={<MessageSquare aria-hidden="true" />}
+						title={
+							hasSearch
+								? m.chats_no_results()
+								: statusFilter === "archived"
+									? m.chats_archived_empty()
+									: m.chats_empty_title()
 						}
-						description={query.length > 0 ? m.chats_no_results() : m.chats_empty()}
-						icon={<MessageSquare />}
-						title={query.length > 0 ? m.chats_no_results() : m.chats_empty_title()}
+						description={hasSearch || statusFilter === "archived" ? undefined : m.chats_empty()}
+						action={
+							hasSearch ? (
+								<Button size="sm" variant="secondary" onClick={onClearSearch}>
+									{m.chats_clear_search()}
+								</Button>
+							) : statusFilter === "archived" ? undefined : (
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={disconnected}
+									onClick={() => onNewChatOpenChange(true)}
+								>
+									<MessageCirclePlus aria-hidden="true" className="size-3.5" />
+									{m.new_chat()}
+								</Button>
+							)
+						}
 					/>
 				) : (
-					visibleChats.map((chat) => {
-						const expandedNow =
-							query.length > 0 ||
-							expanded.has(chat.id) ||
-							chat.sessions.some((session) => session.id === activeSessionId);
-						const latest = chat.sessions
-							.map((session) => session.latestMessage)
-							.filter((message) => message !== null)
-							.toSorted((left, right) => right.occurredAt.localeCompare(left.occurredAt))[0];
-						return (
-							<div key={chat.id} role="treeitem" aria-expanded={expandedNow} className="mb-0.5">
-								<div className="group flex min-h-12 items-center rounded-lg pr-0.5 transition-colors hover:bg-hover">
-									<button
-										type="button"
-										onClick={() => toggleExpanded(chat.id)}
-										className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-									>
-										<Avatar
-											decorative
-											shape={chat.kind === "webui" ? "square" : "circle"}
-											name={chat.title}
-										/>
-										<span className="min-w-0 flex-1">
-											<span className="flex items-baseline justify-between gap-2">
-												<span className="truncate text-sm font-medium">{chat.title}</span>
-												{latest === undefined ? null : (
-													<span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-														{formatTimestamp(latest.occurredAt)}
-													</span>
-												)}
-											</span>
-											{previewText(latest?.contentText, "").length === 0 ? null : (
-												<span className="block truncate text-xs text-muted-foreground">
-													{previewText(latest?.contentText, "")}
-												</span>
-											)}
-										</span>
-									</button>
-									<button
-										type="button"
-										aria-label={m.new_session()}
-										title={m.new_session()}
-										onClick={() => {
-											setNewSessionChat(chat);
-											setNewSessionTitle("");
-										}}
-										className="grid size-6 shrink-0 place-items-center rounded-lg text-muted-foreground opacity-0 outline-none transition-[color,background-color,opacity] hover:bg-line2 hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 max-sm:opacity-100"
-									>
-										<Plus className="size-3.5" />
-									</button>
-								</div>
-								{expandedNow ? (
-									<div
-										role="group"
-										className="ml-6 pl-1"
-									>
-										{chat.sessions.map((session) => {
-											const active = activeSessionId === session.id;
-											const message = session.latestMessage;
-											const linked = scheduleBySession.get(session.id);
-											return (
-												<div
-													key={session.id}
-													className={cn(
-														"group/session flex min-h-10 items-center rounded-lg pr-0.5 transition-colors",
-														active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
-													)}
-												>
-													<button
-														type="button"
-														onClick={() => void openSession(session.id)}
-														aria-current={active ? "page" : undefined}
-														className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg px-2 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-													>
-														<span className="min-w-0 flex-1">
-															<span className="flex min-w-0 items-baseline gap-1.5">
-																<span className="truncate text-sm font-medium">
-																	{session.title}
-																</span>
-																{linked !== undefined && linked.active > 0 ? (
-																	<Link
-																		aria-label={m.tasks_linked_badge({ count: linked.active })}
-																		className="inline-flex shrink-0 items-center gap-0.5 self-center font-mono text-xs text-muted-foreground hover:text-ink"
-																		onClick={(event) => event.stopPropagation()}
-																		params={{ sessionId: session.id }}
-																		search={{ sessionId: session.id }}
-																		to="/tasks"
-																	>
-																		<CalendarClock className="size-3" />
-																		{linked.active}
-																	</Link>
-																) : null}
-																<span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-																	{formatTimestamp(message?.occurredAt ?? session.updatedAt)}
-																</span>
-															</span>
-															<span className="block truncate text-xs text-muted-foreground">
-																{previewText(message?.contentText, m.messages_empty())}
-															</span>
-														</span>
-													</button>
-													<span className="opacity-0 transition-opacity group-hover/session:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
-														{openSessionMenu(chat, session)}
-													</span>
-												</div>
-											);
-										})}
-									</div>
-								) : null}
-							</div>
-						);
-					})
+					<Tree
+						aria-label={m.tab_chats()}
+						expanded={expandedIds}
+						onExpandedChange={(next) => setExpanded(new Set(next))}
+						value={activeSessionId}
+						onAction={(value) => {
+							const session = filteredChats
+								.flatMap((chat) => chat.sessions)
+								.find((s) => s.id === value);
+							if (session) void openSession(session.id);
+						}}
+					>
+						{filteredChats.map((chat) => {
+							const single = chat.sessions.length === 1 ? chat.sessions[0] : undefined;
+							if (single !== undefined) {
+								return (
+									<SingleSessionChatRow
+										key={chat.id}
+										chat={chat}
+										session={single}
+										selected={single.id === activeSessionId}
+										running={runningSessions.has(single.id)}
+										waiting={waitingSessions.has(single.id)}
+										disconnected={disconnected}
+										scheduleCount={scheduleBySession.get(single.id)}
+										actions={buildSessionActions(chat, single)}
+										onOpen={() => void openSession(single.id)}
+										onNewSession={() => setNewSessionChat(chat)}
+									/>
+								);
+							}
+							return (
+								<MultiSessionChatRow
+									key={chat.id}
+									chat={chat}
+									activeSessionId={activeSessionId}
+									runningSessions={runningSessions}
+									waitingSessions={waitingSessions}
+									disconnected={disconnected}
+									scheduleBySession={scheduleBySession}
+									buildSessionActions={buildSessionActions}
+									onOpenSession={(id) => void openSession(id)}
+									onNewSession={() => setNewSessionChat(chat)}
+								/>
+							);
+						})}
+					</Tree>
 				)}
 			</div>
 
-			<Dialog open={newChatOpen} onOpenChange={setNewChatOpen}>
-				<DialogContent
-					title={m.new_chat_title()}
-					description={m.new_chat_description()}
-					footer={
-						<>
-							<Button variant="ghost" size="sm" onClick={() => setNewChatOpen(false)}>
-								{m.cancel()}
-							</Button>
-							<Button
-								variant="primary"
-								size="sm"
-								disabled={
-									createChat.isPending ||
-									newChatTitle.trim().length === 0 ||
-									newChatSessionTitle.trim().length === 0
-								}
-								onClick={() =>
-									createChat.mutate({
-										sessionTitle: newChatSessionTitle.trim(),
-										title: newChatTitle.trim(),
-									})
-								}
-							>
-								{m.create()}
-							</Button>
-						</>
-					}
-				>
-					<Field label={m.chat_name_label()}>
-						<Input value={newChatTitle} onValueChange={setNewChatTitle} autoFocus />
-					</Field>
-					<Field label={m.session_name_label()}>
-						<Input value={newChatSessionTitle} onValueChange={setNewChatSessionTitle} />
-					</Field>
-				</DialogContent>
-			</Dialog>
-
-			<Dialog
-				open={newSessionChat !== null}
-				onOpenChange={(open) => {
-					if (!open) setNewSessionChat(null);
-				}}
-			>
-				<DialogContent
-					title={m.new_session_title()}
-					description={m.new_session_description()}
-					footer={
-						<>
-							<Button variant="ghost" size="sm" onClick={() => setNewSessionChat(null)}>
-								{m.cancel()}
-							</Button>
-							<Button
-								variant="primary"
-								size="sm"
-								disabled={createSession.isPending || newSessionTitle.trim().length === 0}
-								onClick={() => {
-									if (newSessionChat === null) return;
-									createSession.mutate({
-										chatObjectId: newSessionChat.id,
-										title: newSessionTitle.trim(),
-									});
-								}}
-							>
-								{m.create()}
-							</Button>
-						</>
-					}
-				>
-					<Field label={m.session_name_label()}>
-						<Input value={newSessionTitle} onValueChange={setNewSessionTitle} autoFocus />
-					</Field>
-				</DialogContent>
-			</Dialog>
-
-			<Dialog
-				open={renameSession !== null}
-				onOpenChange={(open) => {
-					if (!open) setRenameSession(null);
-				}}
-			>
-				<DialogContent
-					title={m.rename()}
-					footer={
-						<>
-							<Button variant="ghost" size="sm" onClick={() => setRenameSession(null)}>
-								{m.cancel()}
-							</Button>
-							<Button
-								variant="primary"
-								size="sm"
-								disabled={updateSession.isPending || renameTitle.trim().length === 0}
-								onClick={() => {
-									if (renameSession === null) return;
-									updateSession.mutate({
-										sessionId: renameSession.id,
-										title: renameTitle.trim(),
-									});
-								}}
-							>
-								{m.rename()}
-							</Button>
-						</>
-					}
-				>
-					<Field label={m.session_name_label()}>
-						<Input value={renameTitle} onValueChange={setRenameTitle} autoFocus />
-					</Field>
-				</DialogContent>
-			</Dialog>
-
-			<ConfirmDialog
-				open={deleteTarget !== null}
-				onOpenChange={(open) => {
-					if (!open && !deleteSession.isPending) setDeleteTarget(null);
-				}}
-				title={m.delete_session_title()}
-				description={
-					deleteTarget === null
-						? ""
-						: m.delete_session_description({ item: deleteTarget.title })
+			<NewChatDialog
+				open={newChatOpen}
+				onOpenChange={onNewChatOpenChange}
+				onCreated={openSession}
+			/>
+			<NewSessionDialog
+				chat={newSessionChat}
+				onClose={() => setNewSessionChat(null)}
+				onCreated={openSession}
+			/>
+			<RenameSessionDialog
+				session={renameTarget}
+				initialTitle={renameTarget?.title ?? ""}
+				onClose={() => setRenameTarget(null)}
+			/>
+			<DeleteSessionDialog
+				session={deleteTarget?.session ?? null}
+				isLastSession={deleteTarget?.isLastSession ?? false}
+				onClose={() => setDeleteTarget(null)}
+				onArchiveInstead={
+					deleteTarget ? () => archiveOrRestore(deleteTarget.session, "archived") : undefined
 				}
-				confirmLabel={m.delete_session_confirm_action()}
-				loading={deleteSession.isPending}
-				onConfirm={() => {
-					if (deleteTarget === null) return;
-					deleteSession.mutate({ sessionId: deleteTarget.id });
+				onDeleted={async (deletedId) => {
+					if (activeSessionId === deletedId) await navigate({ to: "/" });
 				}}
 			/>
 		</>

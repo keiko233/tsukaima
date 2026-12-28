@@ -9,6 +9,10 @@ import { setLiveBaseline } from "./live-baseline-store";
 import { invalidateMessageLists, refreshMessageInCache } from "./message-cache";
 import { updatePluginRowsWithStatus } from "./plugin-status-cache";
 import { runtimeUrl } from "./runtime-url";
+import {
+	clearLiveRunningSessions,
+	setLiveSessionRunning,
+} from "./tanstack-ai/running-sessions-store";
 import { publishSessionStreamEvent } from "./tanstack-ai/session-stream-bus";
 
 const DISCONNECT_DELAY_MS = 3_000;
@@ -101,6 +105,7 @@ function refreshDiagnostics(queryClient: QueryClient): void {
 }
 
 function refreshSnapshot(queryClient: QueryClient): void {
+	clearLiveRunningSessions();
 	void Promise.all([
 		queryClient.invalidateQueries({ queryKey: orpc.admin.chats.key() }),
 		queryClient.invalidateQueries({ queryKey: orpc.admin.sessions.key() }),
@@ -146,6 +151,7 @@ function applyLiveEvent(queryClient: QueryClient, event: LiveEvent): void {
 			refreshConversation(queryClient);
 			return;
 		case "run.state":
+			setLiveSessionRunning(event.sessionId, Boolean(event.run && !event.run.settled));
 			publishSessionStreamEvent(
 				event.sessionId,
 				event.run?.settled ? "run.settled" : "message.received",
