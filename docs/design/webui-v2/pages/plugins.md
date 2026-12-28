@@ -4,7 +4,7 @@
 
 ## List
 
-No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", `extra`: search (`plugins_search_placeholder`); one action, 重新扫描 / Reload (`plugins_reload`): call `admin.plugins.reload`, then refetch, then toast `plugins_reload_done` or `plugins_reload_failed`. The meta is one string, never two items joined by "·". Search matches the display name, the description and the id.
+No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "，{n} 个需要处理" / "{count} plugins, {n} need attention", `extra`: search (`plugins_search_placeholder`); one action, 刷新 / Refresh: it refetches the list and restarts nothing (`admin.plugins.reload` restarts one plugin and is never called for all of them). The meta is one string, never two items joined by "·". Search matches the display name, the description and the id.
 
 | Element | Source (`admin.plugins.list`) |
 | --- | --- |
@@ -37,7 +37,7 @@ No sidebar list; main column max 960. Header 插件, meta "{count} 个" plus "�
 
 **P-PL-21** One glyph per plugin in the list, rail and sidebar (lucide): onebot `message-circle`, device `monitor-smartphone`, mcp `server`, acp `square-terminal`, skills `book-open`, proactive `bell-ring`, history `history`, memory `brain`, image `image`, video `film`, speech `audio-lines`, sticker `smile`, media `scan-eye`, third-party `puzzle`. Add missing names to `PluginPanelIcon`.
 
-**P-PL-22** The list line and badge are chosen by `status.code` (and `metrics`), with zh and en strings in the plugin's catalog. Every first-party `setStatus` sends a code. `status.summary` is shown only for a code the client does not know (third-party) and in About's details. No endpoint, path or version number appears on the list. The line is the plugin's `plugin_summary`, followed by a count clause when the metrics have one (「{servers} 台服务器，{tools} 个工具」, 「{enabled} 个可用」, 「{nodes} 台在线」, 「{packs} 套，{items} 张」, 「{profiles} 个音色」). When something is needed, the line says what to do instead.
+**P-PL-22** The list line and badge are chosen by `status.code` (and `metrics`), with zh and en strings in the plugin's catalog. Every first-party `setStatus` sends a code. `status.summary` is shown only for a code the client does not know (third-party) and in About's details. No endpoint, path or version number appears on the list. The line is the plugin's `plugin_summary`, followed by a count clause when the metrics have one (「{servers} 台服务器，{tools} 个工具」, 「{enabled} 个可用」, 「{nodes} 台在线」, 「{packs} 套，{items} 张」, 「{profiles} 个音色」). When something is needed, the line says what to do instead. A badge says something the switch and the line do not: connected, devices online, generating, sign-in, setup or a model needed, failed. A plugin that is merely ready has none (编码代理 keeps the board's 可用). A feature switched off in the plugin's own settings is said in the line (「还没开始主动发消息，进去打开」), with no badge that contradicts the switch. When setup is needed, the plugin's panel says so in an EmptyState or Banner with a button to the settings, and hides actions and figures that cannot work yet.
 
 | Situation (codes) | Badge state and label | Line |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Plugin status never reads 结果不确定. "需要处理" counts enabled plugins
 | About | today's status, metrics, details, capabilities, tools, RPC methods, providers, permissions, lifecycle failures and quarantine reason (P-PL-23) |
 | config | declarative form from `configSchema`, draft with SaveBar; secrets show 已配置 (`plugins_config_configured`) and keep their value unless retyped; `admin.plugins.updateConfig` |
 
-**P-PL-02** `setEnabled` applies at once with undo (`plugins_toggle_updated`). A disabled plugin keeps About and config; its panels show EmptyState "插件已停用" / "Plugin is off" with 启用.
+**P-PL-02** `setEnabled` applies at once with undo (`plugins_toggle_updated`). A disabled plugin keeps About and config; its panels show EmptyState "插件已停用" / "Plugin is off" with 启用. No other action starts a disabled plugin, a reload included.
 **P-PL-03** Custom UI keeps today's warning dialog before it loads (`plugins_custom_ui_warning_title`), error boundary with retry (`plugins_panel_error`), and `rpc` through `admin.plugins.rpc`. An unknown id: `plugins_unknown`, `plugins_unknown_description`.
 **P-PL-04** Install, uninstall, upgrade and downgrade have procedures but no screen today and none on the boards; they are not added.
 
@@ -83,7 +83,7 @@ Every panel keeps its fields, strings and RPC calls. The change is chrome: SDK c
 **P-PL-06** Deleting or revoking (server, skill, voice profile, machine token, saved host) asks with the SDK `ConfirmDialog`, naming the object; enabling, disabling and disconnecting a node run at once. Today these have no confirmation or undo.
 **P-PL-07** Text or number forms are drafts with a SaveBar; switches apply at once.
 **P-PL-08** The MCP board's tool list shows "{total} 个里开放了 {open} 个" and per-tool switches where the plugin already stores that; its 谁能用 rows appear only if the plugin already has the setting. No setting is invented in the restyle. A tool switched off can be switched on again: the update always sends `disabledTools`, empty included.
-**P-PL-24** An MCP server picked in the sidebar is its own view (`view=server:<id>`), with its header in place of the plugin's (self-framed): name; meta state and URL or command; `extra` 启用; 编辑, then 重新连接 and 删除 in the overflow. The body is open without a further click: a warning Banner with 去登录 when sign-in is needed, then 工具 (open count, search, 全部开放, rows of name, description, switch). 谁能用 maps to stored settings only: 对话 and 工作区 (`surface`; the last one on cannot be turned off) and 仅管理员 (`scope`). The board's "先问我" row is omitted. The 服务器 view lists servers as rows that open that view, without its own stat block.
+**P-PL-24** An MCP server picked in the sidebar is its own view (`view=server:<id>`), with its header in place of the plugin's (self-framed): name; meta state and URL or command; `extra` 启用; 编辑, then 重新连接 and 删除 in the overflow. The body is open without a further click: a warning Banner with 去登录 when sign-in is needed, then 工具 (open count, search, 全部开放, rows of name, description, switch). 谁能用 maps to stored settings only: 对话 and 工作区 (`surface`; the last one on cannot be turned off) and 仅管理员 (`scope`). The board's "先问我" row is omitted. The 服务器 view lists servers as rows that open that view, without its own stat block. On compact the header has back to the server list. Sidebar server rows are two lines, name over tool count. Header order is the shared `PageHeader`'s (`extra`, then actions), not the board's. 这个插件 lists 启用, 配置 (P-PL-23), 状态与详情 (which holds the board's 它能做什么), pin and refresh. The 先问我 row waits for [GAP-27](README.md#backend-gaps).
 
 | Plugin | Panels to verify |
 | --- | --- |

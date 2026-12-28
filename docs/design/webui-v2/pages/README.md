@@ -121,6 +121,7 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-24 | `admin.aiProviders.discoverModels` and `upsert` refuse to use a stored key with a kind or base URL other than the saved one; discovery errors carry the provider's status instead of a generic 500 | settings, models | P1 |
 | GAP-25 | the plugin manifest and `pluginRowSchema` carry localized `displayName`, `description` and metric labels, and `category` (`channel`, `ability`, `media`), so third-party plugins get names, a description line and a group | plugins | P2 |
 | GAP-26 | `admin.workspace.proposals.submit` accepts a moved base: after committing the pending changes it merges the live head into the worktree branch and records the proposal against that head, superseding an older one; a conflict is refused, names the files, and leaves a way to have Tsukaima resolve it. Without it, one merge strands every other open workspace | workspace | P1 |
+| GAP-27 | an MCP server setting that asks before running a tool that writes or deletes (the board's 会写入或删除的工具 → 先问我). Today `defaultSideEffect` only classifies the call; an open tool runs without asking | plugins, mcp | P2 |
 
 ### GAP-01 inbox feed
 
