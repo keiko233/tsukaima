@@ -175,6 +175,8 @@ Implemented once in `apps/web/src/app.css`. Board: `Foundations`.
 | `max-w-form` | 848 | settings forms, schedule, goal |
 | `max-w-wide` | 960 | model tables, plugin list |
 
+**F-LAY-07** A page column narrower than main is centred in it. Boards draw it at the start; centred is the rule.
+
 **F-LAY-02** A resized width is stored under a new versioned key, so everyone starts at the v2 default.
 **F-LAY-03** Page frame: header (min 56) + scrolling body (padding 24 inline, 20 block; blocks 24 or 28 apart) + optional bar. Only panes scroll; the shell never does.
 **F-LAY-04** Breakpoints: compact `< 768` (`max-md:`), medium 768–1199, wide `≥ 1200` (`--breakpoint-wide: 75rem`, `wide:`). The right panel is docked only when wide. Behaviour per IA-19.

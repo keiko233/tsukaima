@@ -68,6 +68,10 @@ Every panel keeps its fields, strings and RPC calls. The change is chrome: SDK c
 | goal and steps | `admin.goals.list({targetId})`, `admin.goals.events({tail:true, limit:20})` |
 
 **P-PL-09** 全部急停 runs at once, with no dialog, and is reachable from every device screen; it toasts `emergency_stop_done`. It is never disabled by another pending action.
+**P-PL-17** "Every device screen" includes the console window, full screen (the element put in full screen holds the button), the pop-out window and the floating viewer's title bar. The console is a `Dialog`: named, focus trapped, Escape closes it.
+
+**P-PL-18** On compact, `/plugins/device-control` is the device list; a device opens its stage with back. 节点与事件 opens from the panel and the header overflow, not from the sidebar. The stage draws detected controls only, no grid.
+
 **P-PL-10** The takeover text states only what the lease does: Tsukaima stops while you hold control, and control returns when you give it back or the lease ends. The board's "5 分钟后先问你" is omitted. Offline devices show `monitor-off` and last seen; no stale frame is presented as live.
 **P-PL-11** Every control of today's overview (node list and disconnect, events, popup viewer, floating viewer, overlay, ADB pairing and connect, SSH and Waydroid, agent install command) stays reachable.
 

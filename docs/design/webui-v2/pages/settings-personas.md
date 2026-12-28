@@ -36,6 +36,8 @@ Header: prompt name, state Tag (meta); one action, 恢复内置 (`prompts_reset`
 **P-SE-25** Save calls `admin.prompts.update({key, override, expectedOverride})`. A conflict keeps the draft, says "这段提示词刚被别处改过" / "This prompt was changed elsewhere" and offers 查看最新 / Show latest.
 **P-SE-26** 恢复内置 runs at once with **undo** (saving the previous override again), replacing the interim confirmation.
 
+**P-SE-55** 查看最新 shows the other text beside the draft; the draft stays until 放弃. With no persona the list says "还没有人设" / "No personas yet" with 新建人设.
+
 ## States
 
 | Situation | Behaviour |

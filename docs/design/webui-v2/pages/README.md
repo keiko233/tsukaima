@@ -117,6 +117,8 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-20 | replies in local (`webui`) sessions are stored as one message with their Markdown, without IM pacing (line splitting and stripping); external channels keep it. Server behaviour, no contract change | chats | P2 |
 | GAP-21 | `admin.workspace.proposals.submit` commits the worktree's pending changes (allowlisted paths, configured git identity) before recording the proposal, and the `node_modules` link is excluded from git status. Without it no proposal can be submitted | workspace | P1 |
 | GAP-22 | `admin.workspace.git` reports files and diffs against the task's base, and gains `proposalId?` to return exactly a proposal's base to source revision | workspace | P1 |
+| GAP-23 | `admin.upgrade.check` also returns the incoming commits (short hash, subject), for 看看改了什么 | settings, system | P2 |
+| GAP-24 | `admin.aiProviders.discoverModels` and `upsert` refuse to use a stored key with a kind or base URL other than the saved one; discovery errors carry the provider's status instead of a generic 500 | settings, models | P1 |
 
 ### GAP-01 inbox feed
 
