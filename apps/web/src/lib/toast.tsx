@@ -16,7 +16,18 @@ export type { ToastAction, ToastApi, ToastOptions, ToastStatus, ToastUpdatePatch
 export { useOptionalToast, useToast };
 
 export function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+	if (error instanceof Error) return error.message;
+	if (typeof error === "string") return error;
+	if (typeof error === "object" && error !== null) {
+		const record = error as { readonly message?: unknown; readonly statusText?: unknown };
+		if (typeof record.message === "string" && record.message.trim().length > 0) {
+			return record.message;
+		}
+		if (typeof record.statusText === "string" && record.statusText.trim().length > 0) {
+			return record.statusText;
+		}
+	}
+	return String(error);
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
