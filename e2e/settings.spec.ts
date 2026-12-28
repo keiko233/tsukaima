@@ -87,6 +87,40 @@ test.describe("settings sections", () => {
 		await expect(page).toHaveURL(/\/settings\/sessions$/u);
 		await openAuthenticatedPage(page, "/settings/prompts");
 		await expect(page).toHaveURL(/\/settings\/personas$/u);
+		await openAuthenticatedPage(page, "/settings/upgrades");
+		await expect(page).toHaveURL(/\/settings\/system$/u);
+		await openAuthenticatedPage(page, "/settings/maintenance");
+		await expect(page).toHaveURL(/\/settings\/system$/u);
+	});
+
+	test("tools and compression page renders catalog and inspector (P-SE-33, P-SE-35)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/tools");
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Tools and compression" }),
+		).toBeVisible();
+		await expect(page.getByText("Shorter tool descriptions save context")).toBeVisible();
+		await expect(page.getByRole("button", { name: /Check updates/u })).toBeVisible();
+		await expect(page.getByRole("button", { name: /Compress with agent/u })).toBeVisible();
+	});
+
+	test("system page renders health, log level, and gates restart behind ConfirmDialog (P-SE-41, P-SE-42)", async ({
+		page,
+	}) => {
+		await openAuthenticatedPage(page, "/settings/system");
+		await expect(
+			page.getByRole("heading", { level: 1, name: "Updates and maintenance" }),
+		).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Health" })).toBeVisible();
+		await expect(page.getByText("Service", { exact: true })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Log level" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
+
+		await page.getByRole("button", { name: "Restart in 1 min" }).click();
+		await expect(page.getByRole("alertdialog")).toBeVisible();
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await expect(page.getByRole("alertdialog")).toBeHidden();
 	});
 
 	test("session defaults search opens a collapsed group and preview renders (P-SE-20)", async ({
