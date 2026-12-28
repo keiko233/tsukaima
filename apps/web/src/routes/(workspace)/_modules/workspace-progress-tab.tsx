@@ -11,6 +11,7 @@ import {
 	SectionLabel,
 	Skeleton,
 	StatusIcon,
+	TextLink,
 	type KeyValueItem,
 	type StatusKey,
 } from "@tsukaima/ui";
@@ -76,12 +77,14 @@ export function WorkspaceProgressTab({
 	workspaceDetail,
 	workspaceError,
 	onRetryWorkspace,
+	onOpenFile,
 	workspacePending,
 }: {
 	readonly sessionId: string;
 	readonly workspaceDetail: WorkspaceDetail | null | undefined;
 	readonly workspaceError?: string | null;
 	readonly onRetryWorkspace?: () => void;
+	readonly onOpenFile?: (path?: string) => void;
 	readonly workspacePending: boolean;
 }) {
 	const nonCoding = isNonCodingWorkspace(workspaceDetail?.workspace);
@@ -179,25 +182,39 @@ export function WorkspaceProgressTab({
 					) : files.length === 0 ? (
 						<p className="text-xs text-muted-foreground">{m.workspace_git_clean()}</p>
 					) : (
-						<ul className="space-y-1">
-							{files.slice(0, 8).map((file) => {
-								const badge = gitStatusWord(file.status);
-								return (
-									<li
-										key={file.path}
-										className="flex items-center justify-between gap-2 rounded-md py-1 text-xs"
-									>
-										<span
-											title={file.path}
-											className="min-w-0 flex-1 truncate font-mono text-ink-soft"
-										>
-											{file.path}
-										</span>
-										<span className={`shrink-0 ${badge.className}`}>{badge.label}</span>
-									</li>
-								);
-							})}
-						</ul>
+						<div className="space-y-1.5">
+							<ul className="space-y-0.5">
+								{files.slice(0, 8).map((file) => {
+									const badge = gitStatusWord(file.status);
+									return (
+										<li key={file.path}>
+											<a
+												href={`?view=changes&file=${encodeURIComponent(file.path)}`}
+												onClick={(event) => {
+													if (!onOpenFile) return;
+													event.preventDefault();
+													onOpenFile(file.path);
+												}}
+												className="flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-hover"
+											>
+												<span
+													title={file.path}
+													className="min-w-0 flex-1 truncate font-mono text-ink-soft"
+												>
+													{file.path}
+												</span>
+												<span className={`shrink-0 ${badge.className}`}>{badge.label}</span>
+											</a>
+										</li>
+									);
+								})}
+							</ul>
+							{files.length > 8 && onOpenFile ? (
+								<TextLink onClick={() => onOpenFile()}>
+									{m.workspace_changes_more({ count: files.length })}
+								</TextLink>
+							) : null}
+						</div>
 					)}
 				</section>
 			) : null}
