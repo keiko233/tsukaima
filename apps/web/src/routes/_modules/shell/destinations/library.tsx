@@ -23,8 +23,12 @@ import type { Destination } from "./types";
 const ACTIVE_MEMORY_COUNT_LIMIT = 500;
 const PENDING_MEMORY_COUNT_LIMIT = 99;
 
-function formatCappedCount(count: number, cap: number): string {
-	return count > cap ? `${cap}+` : String(count);
+function formatActiveCount(count: number): string {
+	return count >= ACTIVE_MEMORY_COUNT_LIMIT ? `${ACTIVE_MEMORY_COUNT_LIMIT}+` : String(count);
+}
+
+function formatPendingCount(count: number): string {
+	return count > PENDING_MEMORY_COUNT_LIMIT ? `${PENDING_MEMORY_COUNT_LIMIT}+` : String(count);
 }
 
 function LibrarySidebar({ onNavigate }: { onNavigate: () => void }) {
@@ -61,7 +65,7 @@ function LibrarySidebar({ onNavigate }: { onNavigate: () => void }) {
 
 	const activeMemoriesQuery = useQuery(
 		orpc.admin.memory.list.queryOptions({
-			input: { limit: ACTIVE_MEMORY_COUNT_LIMIT + 1, status: "active" },
+			input: { limit: ACTIVE_MEMORY_COUNT_LIMIT, status: "active" },
 		}),
 	);
 	const pendingMemoriesQuery = useQuery(
@@ -196,7 +200,7 @@ function LibrarySidebar({ onNavigate }: { onNavigate: () => void }) {
 						leading={<Brain aria-hidden="true" />}
 						title={m.library_sidebar_all_memories()}
 						{...(activeMemoryCount !== undefined
-							? { meta: formatCappedCount(activeMemoryCount, ACTIVE_MEMORY_COUNT_LIMIT) }
+							? { meta: formatActiveCount(activeMemoryCount) }
 							: {})}
 						render={<Link to="/library/memories" search={{}} onClick={onNavigate} />}
 					/>
@@ -206,7 +210,7 @@ function LibrarySidebar({ onNavigate }: { onNavigate: () => void }) {
 						leading={<Clock aria-hidden="true" />}
 						title={m.library_sidebar_pending_memories()}
 						{...(pendingMemoryCount !== undefined && pendingMemoryCount > 0
-							? { meta: formatCappedCount(pendingMemoryCount, PENDING_MEMORY_COUNT_LIMIT) }
+							? { meta: formatPendingCount(pendingMemoryCount) }
 							: {})}
 						render={
 							<Link

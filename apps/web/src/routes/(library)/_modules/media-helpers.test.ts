@@ -1,6 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { MediaDeleteOutput, MediaItemSummary } from "@tsukaima/contracts";
 
+let mockLocale: "en" | "zh-cn" = "en";
+
+mock.module("@/paraglide/runtime", () => ({
+	getLocale: () => mockLocale,
+}));
+
 mock.module("@/paraglide/messages", () => ({
 	m: {
 		library_media_kind_audio: () => "Audio",
@@ -37,6 +43,7 @@ const {
 	parseMediaSearch,
 	partitionDeleteResults,
 } = await import("./media-helpers");
+const { formatTimestamp, formatDateTime } = await import("../../_modules/lib/format");
 
 function makeItem(overrides: Partial<MediaItemSummary> = {}): MediaItemSummary {
 	return {
@@ -208,5 +215,23 @@ describe("media helpers", () => {
 		expect(hasActiveMediaFilters({ view: "list" })).toBe(false);
 		expect(hasActiveMediaFilters({ favorite: true })).toBe(true);
 		expect(hasActiveMediaFilters({ q: "cat" })).toBe(true);
+	});
+
+	test("formats timestamps per CP-04 following the active WebUI locale", () => {
+		const now = new Date(2026, 11, 28, 12, 0, 0);
+		const sameDay = new Date(2026, 11, 28, 8, 5, 0).toISOString();
+		const yesterday = new Date(2026, 11, 27, 21, 0, 0).toISOString();
+		const older = new Date(2026, 10, 3, 9, 30, 0).toISOString();
+
+		mockLocale = "zh-cn";
+		expect(formatTimestamp(sameDay, now)).toBe("08:05");
+		expect(formatTimestamp(yesterday, now)).toBe("昨天");
+		expect(formatTimestamp(older, now)).toContain("11月3日");
+		expect(formatDateTime(older)).not.toMatch(/AM|PM|Nov/u);
+
+		mockLocale = "en";
+		expect(formatTimestamp(sameDay, now)).toBe("08:05");
+		expect(formatTimestamp(yesterday, now)).toBe("Yesterday");
+		expect(formatTimestamp(older, now)).toMatch(/Nov\s*3|3\s*Nov/u);
 	});
 });

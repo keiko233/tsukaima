@@ -230,9 +230,22 @@ describe("built-in plugin panels", () => {
 		for (const [locale, expected] of [
 			[
 				"en",
-				["Sticker library", "Learned candidates", "Import &amp; Export", "Telegram bot token"],
+				[
+					"Disabled only",
+					"Review stickers learned from conversations",
+					"Telegram sticker packs",
+					"Telegram bot token",
+				],
 			],
-			["zh-cn", ["表情包素材库", "学习候选", "导入与导出", "Telegram 机器人 Token"]],
+			[
+				"zh-cn",
+				[
+					"只看已停用",
+					"审核从对话中学习到的候选表情",
+					"Telegram 表情包",
+					"Telegram 机器人 Token",
+				],
+			],
 		] as const) {
 			const i18n = stickerI18n.bind(locale);
 			const ids = ["library", "candidates", "import", "settings"] as const;

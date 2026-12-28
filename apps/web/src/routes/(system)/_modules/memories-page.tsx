@@ -391,7 +391,11 @@ export function MemoriesPage({
 		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
 			<PageHeader
 				title={m.library_memories_title()}
-				meta={[m.library_memories_meta({ count: allMemories.length, pending: pendingBadgeCount })]}
+				meta={[
+					allMemories.length === 1
+						? m.library_memories_meta_one({ pending: pendingBadgeCount })
+						: m.library_memories_meta({ count: allMemories.length, pending: pendingBadgeCount }),
+				]}
 				extra={
 					<Input
 						type="search"

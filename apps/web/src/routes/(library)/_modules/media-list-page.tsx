@@ -256,7 +256,11 @@ export function MediaListPage({ search }: { readonly search: MediaSearch }) {
 		<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
 			<PageHeader
 				title={compact ? m.library_title() : mediaPageTitle(search)}
-				meta={[m.library_media_count({ count: headerCount })]}
+				meta={[
+					headerCount === 1
+						? m.library_media_count_one()
+						: m.library_media_count({ count: headerCount }),
+				]}
 				{...(compact
 					? {
 							back: {

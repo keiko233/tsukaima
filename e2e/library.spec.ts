@@ -357,6 +357,10 @@ test.describe("v2 library desktop", () => {
 		await setLocale(page, "zh-cn");
 		await page.reload();
 		await expect(page.getByRole("heading", { name: "全部媒体" })).toBeVisible();
+		// CP-04: zh-CN times use 24-hour HH:mm and Chinese dates, never AM/PM or English month names.
+		const zhMainText = await page.getByRole("main").innerText();
+		expect(zhMainText).not.toMatch(/\b(AM|PM|Dec)\b/u);
+		expect(zhMainText).toContain("昨天");
 		await maybeShot(page, "gallery-desktop-zh-light.png");
 
 		await setTheme(page, "dark");
@@ -438,11 +442,11 @@ test.describe("v2 library desktop", () => {
 		await maybeShot(page, "media-detail-en-light.png");
 
 		await page.getByRole("button", { name: "Delete" }).click();
-		await expect(page.getByText("Delete 1 files?")).toBeVisible();
-		await page.getByRole("button", { name: "Delete 1 files" }).click();
+		await expect(page.getByText("Delete 1 file?")).toBeVisible();
+		await page.getByRole("button", { name: "Delete 1 file" }).click();
 
 		// Second dialog appears because media is still in transcripts (P-LB-04, P-LB-11).
-		await expect(page.getByText("1 are still in transcripts")).toBeVisible();
+		await expect(page.getByText("1 is still in transcripts")).toBeVisible();
 		await page.getByRole("button", { name: "Delete anyway" }).click();
 		await expect(page).toHaveURL(/\/library\/media$/u);
 		expect(calls).toBe(2);
@@ -474,6 +478,7 @@ test.describe("v2 library desktop", () => {
 
 			const row = page.locator(`[data-memory-id="${memoryId}"]`);
 			await expect(row).toBeVisible();
+			await expect(page.getByText("1 memory, 0 to review")).toBeVisible();
 			await maybeShot(page, "memory-desktop-en-light.png");
 
 			await row.getByRole("button", { name: "Forget" }).click();
@@ -628,9 +633,19 @@ test.describe("v2 library desktop", () => {
 		await setLocale(page, "en");
 		await setTheme(page, "light");
 		await page.reload();
+		await expect(page.getByText("1 pack, 2 stickers, sent 19 times")).toBeVisible();
 		await expect(page.getByRole("button", { name: /Synthetic Wave/u })).toBeVisible();
 		await page.getByRole("button", { name: /Synthetic Wave/u }).click();
 		await expect(page.getByRole("heading", { name: "Synthetic Wave" })).toBeVisible();
+		// Inspector top must touch the tab bar bottom border with no gap strip.
+		const tabListBox = await page.getByRole("tablist").locator("..").boundingBox();
+		const inspectorBox = await page
+			.locator("aside")
+			.filter({ hasText: "Synthetic Wave" })
+			.boundingBox();
+		expect(
+			Math.abs((inspectorBox?.y ?? 0) - ((tabListBox?.y ?? 0) + (tabListBox?.height ?? 0))),
+		).toBeLessThanOrEqual(1);
 		await maybeShot(page, "stickers-desktop-en-light.png");
 	});
 });

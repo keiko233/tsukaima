@@ -218,6 +218,25 @@ function StickerWorkbenchHost({
 	const t = (key: string, params?: Record<string, string>) =>
 		uiState.i18n ? uiState.i18n.t(key, params) : key;
 	const summary = summaryQuery.data;
+	const headerMeta = summary
+		? t(
+				"header_meta_parts",
+				{
+					packs:
+						summary.packs === 1
+							? t("header_pack_one")
+							: t("header_pack_other", { count: String(summary.packs) }),
+					items:
+						summary.items === 1
+							? t("header_item_one")
+							: t("header_item_other", { count: String(summary.items) }),
+					uses:
+						summary.uses === 1
+							? t("header_use_one")
+							: t("header_use_other", { count: String(summary.uses) }),
+				},
+			)
+		: undefined;
 	const panels = uiState.definition.panels;
 	const currentPanel = panels.find((panel) => panel.id === activePanelId) ?? panels[0];
 
@@ -226,17 +245,7 @@ function StickerWorkbenchHost({
 			<div className="flex h-full min-h-0 flex-1 flex-col bg-background">
 				<PageHeader
 					title={t("header_title")}
-					{...(summary
-						? {
-								meta: [
-									t("header_meta", {
-										packs: String(summary.packs),
-										items: String(summary.items),
-										uses: String(summary.uses),
-									}),
-								],
-							}
-						: {})}
+					{...(headerMeta !== undefined ? { meta: [headerMeta] } : {})}
 					{...(compact
 						? {
 								back: {
@@ -293,8 +302,8 @@ function StickerWorkbenchHost({
 								value={panel.id}
 								className={
 									active
-										? "flex min-h-0 flex-1 flex-col overflow-y-auto pt-0"
-										: "hidden"
+										? "mt-0 flex min-h-0 flex-1 flex-col overflow-y-auto pt-0"
+										: "mt-0 hidden"
 								}
 							>
 								{active ? (

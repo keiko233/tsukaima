@@ -114,11 +114,32 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 	return a.length === b.length && a.every((entry, idx) => entry === b[idx]);
 }
 
-function formatLastUsed(iso: string | null, formatDate: (v: string) => string): string | null {
+function formatLastUsed(
+	iso: string | null,
+	locale: string,
+	now: Date = new Date(),
+): string | null {
 	if (!iso) return null;
-	const parsed = new Date(iso);
-	if (Number.isNaN(parsed.getTime())) return iso;
-	return formatDate(iso);
+	const date = new Date(iso);
+	if (Number.isNaN(date.getTime())) return iso;
+	const intlLocale = locale === "zh-cn" ? "zh-CN" : "en";
+	const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+	const dateStart = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+	const dayDiff = Math.round((todayStart - dateStart) / 86_400_000);
+	if (dayDiff === 0) {
+		return new Intl.DateTimeFormat(intlLocale, {
+			hour: "2-digit",
+			hour12: false,
+			minute: "2-digit",
+		}).format(date);
+	}
+	if (dayDiff === 1) {
+		return intlLocale === "zh-CN" ? "昨天" : "Yesterday";
+	}
+	if (dayDiff > 1 && dayDiff < 7) {
+		return new Intl.DateTimeFormat(intlLocale, { weekday: "short" }).format(date);
+	}
+	return new Intl.DateTimeFormat(intlLocale, { day: "numeric", month: "short" }).format(date);
 }
 
 export function StickerInspector(props: {
@@ -254,10 +275,14 @@ export function StickerInspector(props: {
 		}
 	};
 
-	const lastUsed = formatLastUsed(item.lastUsedAt, (iso) => t.formatDate(iso));
+	const lastUsed = formatLastUsed(item.lastUsedAt, t.locale);
 	const usedSummary = lastUsed
-		? t.t("field_used_summary_last", { count: String(item.useCount), time: lastUsed })
-		: t.t("field_used_summary", { count: String(item.useCount) });
+		? item.useCount === 1
+			? t.t("field_used_summary_last_one", { time: lastUsed })
+			: t.t("field_used_summary_last", { count: String(item.useCount), time: lastUsed })
+		: item.useCount === 1
+			? t.t("field_used_summary_one")
+			: t.t("field_used_summary", { count: String(item.useCount) });
 
 	return (
 		<aside className="flex min-h-0 w-full flex-col border-t border-border bg-sidebar lg:w-inspector lg:shrink-0 lg:border-t-0 lg:border-l">

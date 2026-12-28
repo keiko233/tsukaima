@@ -348,7 +348,9 @@ export function StickerLibraryPanel() {
 											<span className="truncate font-medium text-ink">{item.name}</span>
 											<span className="shrink-0 text-muted-foreground tabular-nums">
 												{item.enabled
-													? t.t("tile_uses", { count: String(item.useCount) })
+													? item.useCount === 1
+														? t.t("tile_uses_one")
+														: t.t("tile_uses", { count: String(item.useCount) })
 													: t.t("item_disabled_short")}
 											</span>
 										</div>
@@ -384,7 +386,11 @@ export function StickerLibraryPanel() {
 						open={deletePackOpen}
 						onOpenChange={setDeletePackOpen}
 						title={t.t("pack_delete_title", { name: activePack.name })}
-						description={t.t("pack_delete_body", { count: String(activePack.itemCount) })}
+						description={
+							activePack.itemCount === 1
+								? t.t("pack_delete_body_one")
+								: t.t("pack_delete_body", { count: String(activePack.itemCount) })
+						}
 						confirmLabel={t.t("delete_pack")}
 						confirmIcon={<Trash2 aria-hidden="true" />}
 						onConfirm={deletePack}

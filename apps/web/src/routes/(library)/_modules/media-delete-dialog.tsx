@@ -171,9 +171,17 @@ export function MediaDeleteFlow({
 						onOpenChange(false);
 					}
 				}}
-				title={m.library_media_delete_title({ count: mediaIds.length })}
+				title={
+					mediaIds.length === 1
+						? m.library_media_delete_title_one()
+						: m.library_media_delete_title({ count: mediaIds.length })
+				}
 				description={m.library_media_delete_body()}
-				confirmLabel={m.library_media_delete_confirm({ count: mediaIds.length })}
+				confirmLabel={
+					mediaIds.length === 1
+						? m.library_media_delete_confirm_one()
+						: m.library_media_delete_confirm({ count: mediaIds.length })
+				}
 				confirmIcon={<Trash2 aria-hidden="true" />}
 				loading={deleteMutation.isPending}
 				onConfirm={runInitialDelete}
@@ -194,7 +202,11 @@ export function MediaDeleteFlow({
 						}
 					}
 				}}
-				title={m.library_media_delete_ref_title({ count: messageRefIds.length })}
+				title={
+					messageRefIds.length === 1
+						? m.library_media_delete_ref_title_one()
+						: m.library_media_delete_ref_title({ count: messageRefIds.length })
+				}
 				description={m.library_media_delete_ref_body()}
 				confirmLabel={m.library_media_delete_ref_confirm()}
 				confirmIcon={<Trash2 aria-hidden="true" />}

@@ -7,6 +7,7 @@ import type {
 	MediaOriginKind,
 } from "@tsukaima/contracts";
 import { m } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 
 export type MediaViewMode = "grid" | "list";
 
@@ -181,15 +182,16 @@ export function dayBucketKey(iso: string): string {
 export function formatDayHeading(iso: string, now = new Date()): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return iso;
+	const locale = getLocale() === "zh-cn" ? "zh-CN" : "en";
 	const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 	const startOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 	const diffDays = Math.round((startOfToday - startOfDay) / 86_400_000);
 	if (diffDays === 0) return m.library_media_today();
 	if (diffDays === 1) return m.library_media_yesterday();
 	if (diffDays > 1 && diffDays < 7) {
-		return new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(date);
+		return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(date);
 	}
-	return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+	return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(date);
 }
 
 export interface MediaDayGroup {
