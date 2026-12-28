@@ -86,7 +86,14 @@ export interface ConversationRouterOptions {
 	 * Without this an inbound image keeps only its remote URL, so nothing renders and the model
 	 * sees a placeholder.
 	 */
-	readonly ingestMedia?: (part: MessagePart, channelId: string) => Promise<MessagePart>;
+	readonly ingestMedia?: (
+		part: MessagePart,
+		channelId: string,
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
+	) => Promise<MessagePart>;
 	/** Clock override used for daily session boundaries (defaults to `Date.now`). */
 	readonly now?: () => number;
 	readonly onInboundTrigger?: (durableConversationId: string) => void;
@@ -154,7 +161,14 @@ export class ConversationRouter {
 	readonly #ingestLanes = new Map<string, Promise<unknown>>();
 	readonly #sessionLocks = new Map<string, Promise<void>>();
 	readonly #ingestMedia:
-		| ((part: MessagePart, channelId: string) => Promise<MessagePart>)
+		| ((
+				part: MessagePart,
+				channelId: string,
+				context?: {
+					readonly conversationId?: string | undefined;
+					readonly messageId?: string | undefined;
+				},
+		  ) => Promise<MessagePart>)
 		| undefined;
 	readonly #stats = {
 		ambient: 0,
@@ -545,7 +559,7 @@ export class ConversationRouter {
 			// `@tsukaima/core` never needs channel or database lookups.
 			const hydratedMessage = await this.#enrichReferences(
 				database,
-				await this.#hydrateInboundMedia(message),
+				await this.#hydrateInboundMedia(message, target.sessionId),
 				target.sessionId,
 				reply?.quote,
 			);
@@ -731,13 +745,20 @@ export class ConversationRouter {
 		}
 	}
 
-	async #hydrateInboundMedia(envelope: MessageEnvelope): Promise<MessageEnvelope> {
+	async #hydrateInboundMedia(
+		envelope: MessageEnvelope,
+		conversationId?: string,
+	): Promise<MessageEnvelope> {
 		if (this.#ingestMedia === undefined) return envelope;
 		const ingestMedia = this.#ingestMedia;
+		const context = {
+			conversationId,
+			messageId: envelope.source.messageId ?? envelope.id,
+		};
 		const parts = await Promise.all(
 			envelope.parts.map(async (part) => {
 				try {
-					return await ingestMedia(part, envelope.channelId);
+					return await ingestMedia(part, envelope.channelId, context);
 				} catch (error) {
 					this.#logger.warn("inbound media could not be stored", {
 						error: error instanceof Error ? error.message : String(error),

@@ -424,11 +424,22 @@ export async function viewOneBotAvatar(
 	let storedRecord: PluginMediaRecord | undefined;
 	let hostFetchError: string | undefined;
 
+	const avatarOrigin = {
+		conversationId: actor.conversationId,
+		origin: "avatar" as const,
+		parameters: {
+			avatarKind,
+			avatarSize: size,
+			...(resolvedGroupId === undefined ? {} : { groupId: resolvedGroupId }),
+			...(resolvedUserId === undefined ? {} : { userId: resolvedUserId }),
+		},
+	};
 	if (media?.storeFromUrl !== undefined) {
 		try {
 			storedRecord = await media.storeFromUrl(avatarUrl, {
 				kind: "image",
 				metadata,
+				origin: avatarOrigin,
 				source: "generated",
 			});
 			bytes = await media.readBytes(storedRecord.id);
@@ -466,6 +477,7 @@ export async function viewOneBotAvatar(
 						kind: "image",
 						metadata,
 						mimeType: sniffed,
+						origin: avatarOrigin,
 						source: "generated",
 					});
 					mimeType = storedRecord.mimeType || sniffed;

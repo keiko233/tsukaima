@@ -31,6 +31,7 @@ export async function resolveAvatarUploadFile(
 	if (isPath) {
 		record = await media.storeFromLocalFile?.(reference.replace(/^file:\/\//iu, ""), {
 			kind: "image",
+			origin: { origin: "avatar" },
 			source: "generated",
 		});
 	} else {

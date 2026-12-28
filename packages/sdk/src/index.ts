@@ -38,6 +38,8 @@ export type {
 	PluginLogger,
 	PluginMediaApi,
 	PluginMediaKind,
+	PluginMediaOriginInput,
+	PluginMediaOriginKind,
 	PluginMediaRecord,
 	PluginMediaSource,
 	PluginMediaStageOptions,

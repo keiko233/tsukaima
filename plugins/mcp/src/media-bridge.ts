@@ -376,6 +376,10 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 					kind: "image",
 					...scope,
 					mimeType: block.mimeType,
+					origin: {
+						conversationId: output.conversationId,
+						origin: "generated",
+					},
 					source: "generated",
 				});
 				const dedupeKey = `inline:${record.id}`;
@@ -395,6 +399,10 @@ export class McpMediaBridge implements TsukaimaMcpMediaBridge {
 					const record = await storeFromLocalFile(candidatePath, {
 						kind,
 						...scope,
+						origin: {
+							conversationId: output.conversationId,
+							origin: "generated",
+						},
 						source: "generated",
 					});
 					const dedupeKey = `file:${record.id}`;

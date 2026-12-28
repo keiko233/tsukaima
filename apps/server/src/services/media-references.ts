@@ -24,6 +24,7 @@ const HISTORY_TABLES: ReadonlySet<string> = new Set([
 	"harness_metadata",
 	"harness_session_index",
 	"media",
+	"media_origins",
 	"memory_episodes",
 ]);
 
@@ -96,32 +97,15 @@ async function scanTable(
 	}
 }
 
-async function scanConnection(
-	connection: Database,
-	excluded: ReadonlySet<string>,
-	visit: (text: string) => void,
-	signal: AbortSignal | undefined,
-): Promise<void> {
-	const tables = connection
-		.query(
-			"SELECT name, wr FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
-		)
-		.all() as { readonly name: string; readonly wr: number }[];
-	for (const table of tables) {
-		if (!excluded.has(table.name)) await scanTable(connection, table, visit, signal);
-	}
+export interface MediaReferenceLocation {
+	readonly source: "domain" | "plugin";
+	readonly table: string;
 }
 
-/**
- * Returns the ids of the candidates that some durable record still uses, by id or by content hash.
- *
- * The plugin databases are read from disk rather than through the open connections, because a
- * disabled plugin also keeps its media. Any read failure propagates: an incomplete scan must not
- * be mistaken for "unused".
- */
 export async function findReferencedMedia(input: {
 	readonly candidates: readonly MediaReferenceCandidate[];
 	readonly domain: Database;
+	readonly onLocation?: (mediaId: string, location: MediaReferenceLocation) => void;
 	readonly pluginDatabaseDir: string;
 	readonly signal?: AbortSignal;
 }): Promise<ReadonlySet<string>> {
@@ -131,13 +115,37 @@ export async function findReferencedMedia(input: {
 		idByNeedle.set(sha256, id);
 	}
 	const referenced = new Set<string>();
-	const visit = (text: string): void => {
-		for (const [needle] of text.matchAll(REFERENCE_PATTERN)) {
-			const id = idByNeedle.get(needle);
-			if (id !== undefined) referenced.add(id);
+	const scanWithLocation = async (
+		connection: Database,
+		excluded: ReadonlySet<string>,
+		source: "domain" | "plugin",
+		prefix: string,
+	): Promise<void> => {
+		const tables = connection
+			.query(
+				"SELECT name, wr FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'",
+			)
+			.all() as { readonly name: string; readonly wr: number }[];
+		for (const table of tables) {
+			if (excluded.has(table.name)) continue;
+			const tableLabel = prefix.length > 0 ? `${prefix}:${table.name}` : table.name;
+			await scanTable(
+				connection,
+				table,
+				(text) => {
+					for (const [needle] of text.matchAll(REFERENCE_PATTERN)) {
+						const id = idByNeedle.get(needle);
+						if (id !== undefined) {
+							referenced.add(id);
+							input.onLocation?.(id, { source, table: tableLabel });
+						}
+					}
+				},
+				input.signal,
+			);
 		}
 	};
-	await scanConnection(input.domain, HISTORY_TABLES, visit, input.signal);
+	await scanWithLocation(input.domain, HISTORY_TABLES, "domain", "");
 	const files = await readdir(input.pluginDatabaseDir).catch((error: unknown) => {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
 		throw error;
@@ -145,7 +153,8 @@ export async function findReferencedMedia(input: {
 	for (const file of files.filter((name) => name.endsWith(".sqlite"))) {
 		const connection = new Database(join(input.pluginDatabaseDir, file), { readonly: true });
 		try {
-			await scanConnection(connection, new Set(), visit, input.signal);
+			const pluginName = file.replace(/\.sqlite$/u, "");
+			await scanWithLocation(connection, new Set(), "plugin", pluginName);
 		} finally {
 			connection.close();
 		}

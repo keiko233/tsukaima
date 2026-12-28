@@ -10,6 +10,7 @@ import {
 	machineTokenSummarySchema,
 } from "../machine-tokens.ts";
 import { adminDomainContract } from "./contract-admin-domain.ts";
+import { adminMediaContract } from "./contract-admin-media.ts";
 import { adminTasksContract } from "./contract-admin-tasks.ts";
 import { adminRealtimeContract } from "./contract-realtime.ts";
 import { adminRuntimeContract } from "./contract-admin-runtime.ts";
@@ -21,6 +22,7 @@ export const appContract = oc.router({
 	admin: {
 		...adminDomainContract,
 		...adminRuntimeContract,
+		media: adminMediaContract,
 		realtime: adminRealtimeContract,
 		tasks: adminTasksContract,
 	},

@@ -116,6 +116,30 @@ export type PluginMediaKind = "image" | "sticker" | "audio" | "video" | "file";
 
 export type PluginMediaSource = "channel" | "webui" | "migration" | "generated";
 
+export type PluginMediaOriginKind =
+	| "generated"
+	| "received"
+	| "uploaded"
+	| "device_screenshot"
+	| "avatar"
+	| "outbound_file";
+
+/**
+ * Typed provenance attached to a media write. Values must never contain credentials, tokens, or
+ * signed URLs; the host strips sensitive keys before storing `parameters`.
+ */
+export interface PluginMediaOriginInput {
+	readonly conversationId?: string | undefined;
+	readonly createdAt?: string | undefined;
+	readonly messageId?: string | undefined;
+	readonly model?: string | undefined;
+	readonly origin: PluginMediaOriginKind;
+	readonly parameters?: Readonly<Record<string, unknown>> | undefined;
+	readonly prompt?: string | undefined;
+	readonly provider?: string | undefined;
+	readonly runId?: string | undefined;
+}
+
 export interface PluginMediaStoreInput {
 	readonly bytes: Uint8Array;
 	readonly durationMs?: number;
@@ -124,6 +148,7 @@ export interface PluginMediaStoreInput {
 	readonly kind: PluginMediaKind;
 	readonly metadata?: unknown;
 	readonly mimeType?: string;
+	readonly origin?: PluginMediaOriginInput;
 	readonly source?: PluginMediaSource;
 	readonly width?: number;
 }

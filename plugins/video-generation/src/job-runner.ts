@@ -76,6 +76,17 @@ async function storeAndDeliverVideo(
 		...(status.video.height === undefined ? {} : { height: status.video.height }),
 		...(status.video.width === undefined ? {} : { width: status.video.width }),
 	};
+	const origin = {
+		...(payload.conversationId.length === 0 ? {} : { conversationId: payload.conversationId }),
+		model: payload.modelId,
+		origin: "generated" as const,
+		parameters: {
+			...dimensions,
+			jobId: payload.jobId,
+		},
+		prompt: payload.prompt,
+		provider: payload.providerId,
+	};
 	let stored: PluginMediaRecord;
 	if (status.video.bytes !== undefined) {
 		stored = await media.store({
@@ -84,6 +95,7 @@ async function storeAndDeliverVideo(
 			kind: "video",
 			metadata,
 			mimeType: status.video.mimeType,
+			origin,
 			source: "generated",
 		});
 	} else if (status.video.url !== undefined && media.storeFromUrl !== undefined) {
@@ -92,6 +104,7 @@ async function storeAndDeliverVideo(
 			kind: "video",
 			metadata,
 			mimeType: status.video.mimeType,
+			origin,
 			source: "generated",
 		});
 	} else {

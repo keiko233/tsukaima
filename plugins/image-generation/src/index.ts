@@ -208,6 +208,17 @@ async function storeImages(
 			...(image.height === undefined ? {} : { height: image.height }),
 			...(image.width === undefined ? {} : { width: image.width }),
 		};
+		const origin = {
+			conversationId,
+			model: result.modelId,
+			origin: "generated" as const,
+			parameters: {
+				...dimensions,
+				...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }),
+			},
+			prompt,
+			provider: result.providerId,
+		};
 		if (image.bytes !== undefined) {
 			stored.push(
 				await media.store({
@@ -216,6 +227,7 @@ async function storeImages(
 					kind: "image",
 					metadata,
 					mimeType: image.mimeType,
+					origin,
 					source: "generated",
 				}),
 			);
@@ -228,6 +240,7 @@ async function storeImages(
 					kind: "image",
 					metadata,
 					mimeType: image.mimeType,
+					origin,
 					source: "generated",
 				}),
 			);

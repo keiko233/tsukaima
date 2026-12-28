@@ -99,6 +99,18 @@ export class SpeechTranscribeService {
 					purpose: "voice-input",
 				},
 				mimeType,
+				origin: {
+					origin: "uploaded",
+					parameters: {
+						...(input.durationMs !== undefined &&
+						Number.isFinite(input.durationMs) &&
+						input.durationMs > 0
+							? { durationMs: Math.round(input.durationMs) }
+							: {}),
+						...(input.fileName ? { fileName: input.fileName } : {}),
+						purpose: "voice-input",
+					},
+				},
 				source: "webui",
 			});
 		}

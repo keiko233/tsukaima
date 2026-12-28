@@ -354,6 +354,7 @@ export class StickerUrlImportService {
 			...(normalized.height === null ? {} : { height: normalized.height }),
 			kind: "sticker",
 			mimeType: normalized.mimeType,
+			origin: { origin: "uploaded" },
 			source: "webui",
 			...(normalized.width === null ? {} : { width: normalized.width }),
 		});

@@ -462,6 +462,14 @@ export async function collectSandboxOutputs(input: {
 						sha256: createHash("sha256").update(content).digest("hex"),
 					},
 					mimeType: kind.mimeType,
+					origin: {
+						conversationId: input.ownerConversationId,
+						origin: "outbound_file",
+						parameters: {
+							fileName: entry,
+							sandboxSessionId: input.sandboxSessionId,
+						},
+					},
 					source: "generated",
 				});
 				outputs.push({

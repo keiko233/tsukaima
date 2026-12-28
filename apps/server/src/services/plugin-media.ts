@@ -350,6 +350,7 @@ export function createPluginMediaBridge(
 				kind: mediaKind(input.kind),
 				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 				...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
+				...(input.origin === undefined ? {} : { origin: input.origin }),
 				source: input.source ?? "webui",
 				...(input.width === undefined ? {} : { width: input.width }),
 			});
@@ -364,6 +365,7 @@ export function createPluginMediaBridge(
 				kind: mediaKind(input.kind),
 				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 				...(input.mimeType === undefined ? {} : { mimeType: input.mimeType }),
+				...(input.origin === undefined ? {} : { origin: input.origin }),
 				source: input.source ?? "generated",
 				...(input.width === undefined ? {} : { width: input.width }),
 			});
@@ -401,6 +403,7 @@ export function createPluginMediaBridge(
 				kind: resolvedKind,
 				...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 				...(resolvedMimeType === undefined ? {} : { mimeType: resolvedMimeType }),
+				...(input.origin === undefined ? {} : { origin: input.origin }),
 				source: input.source ?? "generated",
 				...(input.width === undefined ? {} : { width: input.width }),
 			});

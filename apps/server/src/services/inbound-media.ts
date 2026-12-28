@@ -126,6 +126,10 @@ export class InboundMediaResolver {
 	async resolve(
 		part: InboundMediaPart,
 		channel: InboundMediaChannel | undefined,
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
 	): Promise<InboundMediaResolution> {
 		const channelResult = await this.#fromChannel(part, channel);
 		if (channelResult.kind === "bytes") {
@@ -137,12 +141,17 @@ export class InboundMediaResolver {
 								bytes: channelResult.bytes,
 								...(mimeType === undefined ? {} : { mimeType }),
 								kind: "file",
+								origin: {
+									conversationId: context?.conversationId,
+									messageId: context?.messageId,
+									origin: "received",
+								},
 								...(part.sourceUrl === undefined ? {} : { sourceUrl: part.sourceUrl }),
 								source: "channel",
 							})
 						: await this.#media.storeFetchedBytes(
 								channelResult.bytes,
-								this.#storeInput(part, true),
+								this.#storeInput(part, true, context),
 							);
 				return { kind: "stored", stored, via: "channel" };
 			} catch (error) {
@@ -157,7 +166,7 @@ export class InboundMediaResolver {
 			try {
 				const stored = await this.#media.storeFromUrl(
 					part.sourceUrl,
-					this.#storeInput(part, false),
+					this.#storeInput(part, false, context),
 				);
 				return { kind: "stored", stored, via: "url" };
 			} catch (error) {
@@ -177,21 +186,34 @@ export class InboundMediaResolver {
 	#storeInput(
 		part: InboundMediaPart,
 		withSourceUrl: boolean,
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
 	): {
 		readonly durationMs?: number;
 		readonly kind: "audio" | "file" | "image" | "sticker" | "video";
 		readonly mimeType?: string;
+		readonly origin: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+			readonly origin: "received";
+			readonly parameters?: Readonly<Record<string, unknown>> | undefined;
+		};
 		readonly source: "channel";
 		readonly sourceUrl?: string;
 	} {
+		const durationMs = part.type === "audio" || part.type === "video" ? part.durationMs : undefined;
 		return {
-			...(part.type === "audio" || part.type === "video"
-				? part.durationMs === undefined
-					? {}
-					: { durationMs: part.durationMs }
-				: {}),
+			...(durationMs === undefined ? {} : { durationMs }),
 			kind: part.type,
 			...(part.mimeType === undefined ? {} : { mimeType: part.mimeType }),
+			origin: {
+				conversationId: context?.conversationId,
+				messageId: context?.messageId,
+				origin: "received",
+				...(durationMs === undefined ? {} : { parameters: { durationMs } }),
+			},
 			source: "channel",
 			...(withSourceUrl && part.sourceUrl !== undefined ? { sourceUrl: part.sourceUrl } : {}),
 		};

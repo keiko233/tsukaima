@@ -171,7 +171,14 @@ export class LifecycleChannelIngress {
 		}
 	}
 
-	async ingestInboundMedia(part: MessagePart, channelId: string): Promise<MessagePart> {
+	async ingestInboundMedia(
+		part: MessagePart,
+		channelId: string,
+		context?: {
+			readonly conversationId?: string | undefined;
+			readonly messageId?: string | undefined;
+		},
+	): Promise<MessagePart> {
 		if (
 			part.type !== "audio" &&
 			part.type !== "file" &&
@@ -186,6 +193,11 @@ export class LifecycleChannelIngress {
 		if (part.sha256 !== undefined && /^[0-9a-f]{64}$/iu.test(part.sha256)) {
 			const existing = await mediaService.findBySha(part.sha256);
 			if (existing !== undefined) {
+				await mediaService.recordOrigin(existing.id, {
+					conversationId: context?.conversationId,
+					messageId: context?.messageId,
+					origin: "received",
+				});
 				this.deps.runtimeLog.trace("inbound media reused from store", {
 					mediaId: existing.id,
 					sha256: existing.sha256,
@@ -203,7 +215,7 @@ export class LifecycleChannelIngress {
 			}
 		}
 		const channel = this.deps.channels().get(channelId);
-		const resolved = await this.inboundMedia().resolve(part, channel);
+		const resolved = await this.inboundMedia().resolve(part, channel, context);
 		if (resolved.kind === "unavailable") {
 			this.deps.runtimeLog.debug("inbound media is unavailable", {
 				channelId,

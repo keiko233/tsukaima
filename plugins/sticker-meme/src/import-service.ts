@@ -35,6 +35,7 @@ import {
 	type StickerSemanticProfile,
 } from "./domain.ts";
 import { elapsedMs, logErrorMessage, traceLog } from "./logging.ts";
+import { storeStickerMedia } from "./media-store.ts";
 import { StickerRepository } from "./repository.ts";
 import { isHeuristicSemanticClassifier, type StickerSemanticClassifier } from "./semantic.ts";
 
@@ -633,13 +634,12 @@ export class StickerImportService {
 					deduped += 1;
 					return existing;
 				}
-				return await this.#media.store({
+				return storeStickerMedia(this.#media, {
 					bytes: file.bytes,
-					...(manifestItem.height === undefined ? {} : { height: manifestItem.height }),
-					kind: "sticker",
+					height: manifestItem.height,
 					mimeType: manifestItem.mimeType,
 					source: options.source,
-					...(manifestItem.width === undefined ? {} : { width: manifestItem.width }),
+					width: manifestItem.width,
 				});
 			})();
 			storeCache.set(hash, created);

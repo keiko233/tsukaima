@@ -4,8 +4,8 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { ResponseHeadersPlugin } from "@orpc/server/plugins";
 import type { AnyHarness, HarnessHost } from "@tanstack/ai-harness";
 import { createHarnessHandler } from "@tanstack/ai-harness/server";
-import { media } from "@tsukaima/db";
 import { MCP_OAUTH_CALLBACK_PATH } from "@tsukaima/contracts";
+import { handleMediaRequest } from "./http/media-route.ts";
 import { createPluginIngressPlugin } from "./http/plugin-ingress-routes.ts";
 import { createRealtimeRoutesPlugin } from "./http/realtime-routes.ts";
 import {
@@ -13,10 +13,8 @@ import {
 	maybeCompressJsonResponse,
 	mcpOAuthCallbackResponse,
 	resolveRequestThreadId,
-	safeMediaMime,
 } from "./http/response-helpers.ts";
 import type { TsukaimaPlugin } from "@tsukaima/sdk";
-import { eq } from "drizzle-orm";
 import { appRouter } from "./rpc/index.ts";
 import type { TsukaimaApiContext } from "./rpc/base.ts";
 import { loadConfig, type TsukaimaConfig } from "./config.ts";
@@ -199,52 +197,17 @@ export function createApp(
 			httpLog.debug("live event stream opened");
 			return createLiveEventStream(lifecycle, request, eventStreamOptions);
 		})
-		.get("/media/:mediaId", async ({ params, request, status }) => {
-			if (requireAuthForEvents) {
-				const denied = await eventAuthResponse(auth, request);
-				if (denied !== undefined) return denied;
-			}
-			const database = lifecycle.domainDatabase;
-			if (database === undefined) return status(503, "Database is not ready");
-			const [row] = database
-				.select({ mimeType: media.mimeType, sha256: media.sha256 })
-				.from(media)
-				.where(eq(media.id, params.mediaId))
-				.limit(1)
-				.all();
-			if (row === undefined) {
-				httpLog.debug("media metadata not found", { mediaId: params.mediaId });
-				return status(404, "Media not found");
-			}
-			let bytes: Uint8Array;
-			try {
-				bytes = await lifecycle.media.readBytes(row.sha256);
-			} catch {
-				// The row survived but its bytes are gone; the transcript falls back to the
-				// placeholder instead of showing a broken image.
-				httpLog.warn("media blob missing from disk", {
-					mediaId: params.mediaId,
-					sha256: row.sha256,
-				});
-				return status(404, "Media bytes not found");
-			}
-			httpLog.trace("media served", {
-				bytes: bytes.byteLength,
+		.get("/media/:mediaId", ({ params, request }) =>
+			handleMediaRequest({
+				auth,
+				blobPath: (sha256) => lifecycle.media.blobPath(sha256),
+				database: lifecycle.domainDatabase,
+				logger: httpLog,
 				mediaId: params.mediaId,
-				mimeType: row.mimeType,
-			});
-			// `nosniff` stops a crafted upload from being interpreted as HTML/JS in the admin
-			// origin, and the sandbox CSP keeps a directly opened blob inert.
-			return new Response(bytes, {
-				headers: {
-					"cache-control": "private, max-age=31536000, immutable",
-					"content-security-policy": "default-src 'none'; sandbox",
-					"content-length": String(bytes.byteLength),
-					"content-type": safeMediaMime(row.mimeType),
-					"x-content-type-options": "nosniff",
-				},
-			});
-		})
+				request,
+				requireAuth: requireAuthForEvents,
+			}),
+		)
 		.all(
 			"/api/auth/*",
 			async ({ request, server }: { request: Request; server: unknown }) => {
