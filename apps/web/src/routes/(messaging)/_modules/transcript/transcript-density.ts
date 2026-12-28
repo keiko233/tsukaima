@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { LedgerDensity } from "@tsukaima/ui";
+import { formatDurationCompact } from "../../../(tasks)/_modules/tasks-format";
 
 const DENSITY_KEY = "tsukaima.webui.ledger-density.v1";
 
@@ -56,10 +57,8 @@ export function formatLiveTimer(elapsedSeconds: number): string {
 }
 
 export function formatDurationLabel(durationMs: number | undefined): string | undefined {
-	if (durationMs === undefined || !Number.isFinite(durationMs)) return undefined;
-	const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
-	if (totalSeconds < 60) return `${totalSeconds}s`;
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-	return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+	if (durationMs === undefined || !Number.isFinite(durationMs) || durationMs < 1_000) {
+		return undefined;
+	}
+	return formatDurationCompact(durationMs);
 }

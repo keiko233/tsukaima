@@ -114,6 +114,14 @@ mock.module("@/paraglide/messages", () => ({
 		run_steps_load_failed: () => "Could not load steps",
 		run_steps_loading: () => "Loading steps",
 		tab_chats: () => "Chats",
+		tasks_v2_duration_days: ({ days }: { days: number }) => `${days}d`,
+		tasks_v2_duration_hours: ({ hours }: { hours: number }) => `${hours}h`,
+		tasks_v2_duration_hours_minutes: ({ hours, minutes }: { hours: number; minutes: number }) =>
+			`${hours}h ${minutes}m`,
+		tasks_v2_duration_minutes: ({ minutes }: { minutes: number }) => `${minutes}m`,
+		tasks_v2_duration_minutes_seconds: ({ minutes, seconds }: { minutes: number; seconds: number }) =>
+			`${minutes}m ${seconds}s`,
+		tasks_v2_duration_seconds: ({ seconds }: { seconds: number }) => `${seconds}s`,
 		tool_call_input: () => "Input",
 		tool_call_no_output: () => "No output",
 		tool_call_output: () => "Output",
@@ -171,6 +179,8 @@ describe("transcript density and timers", () => {
 		expect(formatLiveTimer(0)).toBe("0:00");
 		expect(formatLiveTimer(24)).toBe("0:24");
 		expect(formatLiveTimer(125)).toBe("2:05");
+		expect(formatDurationLabel(0)).toBeUndefined();
+		expect(formatDurationLabel(450)).toBeUndefined();
 		expect(formatDurationLabel(18_200)).toBe("18s");
 		expect(formatDurationLabel(562_000)).toBe("9m 22s");
 	});
