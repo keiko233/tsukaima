@@ -62,6 +62,7 @@ export function ApproveMergeProposalDialog({
 				reasonCode
 					? `${baseMsg} (${m.workspace_proposals_reason_code({ code: reasonCode })})`
 					: baseMsg,
+				{ cause: error },
 			);
 		} finally {
 			setBusy(false);
