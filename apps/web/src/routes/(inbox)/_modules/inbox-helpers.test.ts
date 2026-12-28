@@ -106,6 +106,16 @@ function makeRequest(id = "request:r-1"): InboxItem {
 	};
 }
 
+function makeShortcutTarget(tagName: string, role?: string, contentEditable = false) {
+	return {
+		closest: (selector: string) =>
+			selector === "[role]" && role ? { getAttribute: () => role } : null,
+		getAttribute: (name: string) => (name === "role" ? (role ?? null) : null),
+		isContentEditable: contentEditable,
+		tagName,
+	};
+}
+
 describe("inbox helpers", () => {
 	test("validates kind search param to approval, request, or all", () => {
 		expect(parseInboxKindSearch("approval")).toBe("approval");
@@ -185,25 +195,28 @@ describe("inbox helpers", () => {
 	});
 
 	test("blocks shortcuts inside form control roles as well as inputs (B2)", () => {
-		const makeTarget = (tagName: string, role?: string, contentEditable = false) => ({
-			closest: (selector: string) =>
-				selector === "[role]" && role ? { getAttribute: () => role } : null,
-			getAttribute: (name: string) => (name === "role" ? (role ?? null) : null),
-			isContentEditable: contentEditable,
-			tagName,
-		});
-		expect(isEditableTarget(makeTarget("INPUT") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("TEXTAREA") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("SELECT") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("BUTTON", "radio") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("BUTTON", "checkbox") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("BUTTON", "combobox") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("BUTTON", "switch") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("DIV", "listbox") as unknown as EventTarget)).toBe(true);
-		expect(isEditableTarget(makeTarget("DIV", undefined, true) as unknown as EventTarget)).toBe(
+		expect(isEditableTarget(makeShortcutTarget("INPUT") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeShortcutTarget("TEXTAREA") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeShortcutTarget("SELECT") as unknown as EventTarget)).toBe(true);
+		expect(isEditableTarget(makeShortcutTarget("BUTTON", "radio") as unknown as EventTarget)).toBe(
 			true,
 		);
-		expect(isEditableTarget(makeTarget("BUTTON") as unknown as EventTarget)).toBe(false);
+		expect(
+			isEditableTarget(makeShortcutTarget("BUTTON", "checkbox") as unknown as EventTarget),
+		).toBe(true);
+		expect(
+			isEditableTarget(makeShortcutTarget("BUTTON", "combobox") as unknown as EventTarget),
+		).toBe(true);
+		expect(isEditableTarget(makeShortcutTarget("BUTTON", "switch") as unknown as EventTarget)).toBe(
+			true,
+		);
+		expect(isEditableTarget(makeShortcutTarget("DIV", "listbox") as unknown as EventTarget)).toBe(
+			true,
+		);
+		expect(
+			isEditableTarget(makeShortcutTarget("DIV", undefined, true) as unknown as EventTarget),
+		).toBe(true);
+		expect(isEditableTarget(makeShortcutTarget("BUTTON") as unknown as EventTarget)).toBe(false);
 	});
 
 	test("skips blank goal reasons (B3) and localizes goal events and memory kinds (B4)", () => {
