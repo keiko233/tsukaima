@@ -180,8 +180,8 @@ test.describe("settings sections", () => {
 		await quietSwitch.click();
 		await expect(quietSwitch).toHaveAttribute("aria-checked", "true");
 
-		const startBox = page.getByRole("combobox", { name: "Quiet hours start" });
-		const endBox = page.getByRole("combobox", { name: "Quiet hours end" });
+		const startBox = page.getByRole("combobox", { name: "Quiet start hour" });
+		const endBox = page.getByRole("combobox", { name: "Quiet end hour" });
 		await expect(startBox).toContainText("22:00");
 		await expect(endBox).toContainText("07:00");
 		await expect(startBox).not.toContainText("undefined");
@@ -193,8 +193,8 @@ test.describe("settings sections", () => {
 			"aria-checked",
 			"true",
 		);
-		await expect(page.getByRole("combobox", { name: "Quiet hours start" })).toContainText("22:00");
-		await expect(page.getByRole("combobox", { name: "Quiet hours end" })).toContainText("07:00");
+		await expect(page.getByRole("combobox", { name: "Quiet start hour" })).toContainText("22:00");
+		await expect(page.getByRole("combobox", { name: "Quiet end hour" })).toContainText("07:00");
 
 		// Restore off state for subsequent tests.
 		await page.getByRole("switch", { name: "Quiet hours" }).click();
