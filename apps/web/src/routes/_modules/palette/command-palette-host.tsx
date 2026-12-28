@@ -14,7 +14,13 @@ import {
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import {
+	DEFAULT_GOAL_CREATE_DRAFT,
+	GoalCreateForm,
+	type GoalCreateDraft,
+} from "../../(goals)/_modules/goal-create-form";
 import { useChatsPaletteProvider } from "./providers/chats";
 import { useCommandsPaletteProvider } from "./providers/commands";
 import { useContactsPaletteProvider } from "./providers/contacts";
@@ -38,11 +44,15 @@ export function CommandPaletteHost({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const toast = useToast();
+	const { disconnected } = useConnection();
 	const [query, setQuery] = useState("");
 	const [debouncedQuery, setDebouncedQuery] = useState("");
 	const [newChatOpen, setNewChatOpen] = useState(false);
 	const [chatTitle, setChatTitle] = useState("");
 	const [sessionTitle, setSessionTitle] = useState("");
+	const [newGoalOpen, setNewGoalOpen] = useState(false);
+	const [goalDraft, setGoalDraft] = useState<GoalCreateDraft>(DEFAULT_GOAL_CREATE_DRAFT);
+	const [goalError, setGoalError] = useState<string | null>(null);
 	const [runScheduleTarget, setRunScheduleTarget] = useState<{
 		readonly id: string;
 		readonly title: string;
@@ -75,6 +85,19 @@ export function CommandPaletteHost({
 		}),
 	);
 
+	const createGoal = useMutation(
+		orpc.admin.goals.create.mutationOptions({
+			onError: (error) => setGoalError(errorMessage(error)),
+			onSuccess: async (res) => {
+				setGoalError(null);
+				setGoalDraft(DEFAULT_GOAL_CREATE_DRAFT);
+				setNewGoalOpen(false);
+				await queryClient.invalidateQueries({ queryKey: orpc.admin.goals.key() });
+				void navigate({ params: { goalId: res.goalId }, to: "/tasks/goals/$goalId" });
+			},
+		}),
+	);
+
 	const runScheduleNow = useMutation(
 		orpc.admin.schedules.runNow.mutationOptions({
 			onError: (error) =>
@@ -94,6 +117,10 @@ export function CommandPaletteHost({
 		enabled: open,
 		logsOpen,
 		onOpenNewChat: () => setNewChatOpen(true),
+		onOpenNewGoal: () => {
+			setGoalError(null);
+			setNewGoalOpen(true);
+		},
 		onToggleLogs,
 	});
 
@@ -135,7 +162,7 @@ export function CommandPaletteHost({
 							<Button
 								variant="primary"
 								loading={createChat.isPending}
-								disabled={chatTitle.trim().length === 0 || createChat.isPending}
+								disabled={disconnected || chatTitle.trim().length === 0 || createChat.isPending}
 								onClick={() => {
 									const nextTitle = chatTitle.trim();
 									const nextSession = sessionTitle.trim() || nextTitle;
@@ -156,6 +183,25 @@ export function CommandPaletteHost({
 				</DialogContent>
 			</Dialog>
 
+			<Dialog open={newGoalOpen} onOpenChange={setNewGoalOpen}>
+				<DialogContent
+					title={m.shell_palette_new_goal()}
+					size="lg"
+					dismissible={!createGoal.isPending}
+				>
+					<GoalCreateForm
+						draft={goalDraft}
+						errorText={goalError}
+						isPending={disconnected || createGoal.isPending}
+						onChange={(patch) => setGoalDraft((current) => ({ ...current, ...patch }))}
+						onSubmit={(input) => {
+							if (disconnected) return;
+							createGoal.mutate(input);
+						}}
+					/>
+				</DialogContent>
+			</Dialog>
+
 			<ConfirmDialog
 				open={runScheduleTarget !== null}
 				onOpenChange={(next) => {
@@ -170,6 +216,7 @@ export function CommandPaletteHost({
 				description={m.shell_palette_action_run_now_body()}
 				confirmLabel={m.shell_palette_action_run_now_confirm()}
 				onConfirm={async () => {
+					if (disconnected) throw new Error(m.shell_connection_lost_title());
 					if (runScheduleTarget === null) return;
 					await runScheduleNow.mutateAsync({ scheduleId: runScheduleTarget.id });
 				}}

@@ -68,29 +68,32 @@ export function Chip({
 			removeLabel ??
 			(typeof children === "string" ? t("remove", { name: children }) : t("removeFallback"));
 
+		const removeAndMoveFocus = (current: HTMLElement) => {
+			const group = current.parentElement;
+			const chips = group
+				? Array.from(group.querySelectorAll<HTMLElement>("[data-chip-removable]"))
+				: [];
+			const index = chips.indexOf(current);
+			const nextTarget =
+				(index >= 0 ? chips[index + 1] : undefined) ??
+				(index > 0 ? chips[index - 1] : undefined) ??
+				group;
+			onRemove();
+			queueMicrotask(() => {
+				if (nextTarget && nextTarget.isConnected) {
+					if (!nextTarget.hasAttribute("tabindex") && nextTarget === group) {
+						nextTarget.tabIndex = -1;
+					}
+					nextTarget.focus();
+				}
+			});
+		};
+
 		const handleKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
 			if (disabled) return;
 			if (event.key === "Backspace" || event.key === "Delete") {
 				event.preventDefault();
-				const current = event.currentTarget;
-				const group = current.parentElement;
-				const chips = group
-					? Array.from(group.querySelectorAll<HTMLElement>("[data-chip-removable]"))
-					: [];
-				const index = chips.indexOf(current);
-				const nextTarget =
-					(index >= 0 ? chips[index + 1] : undefined) ??
-					(index > 0 ? chips[index - 1] : undefined) ??
-					group;
-				onRemove();
-				queueMicrotask(() => {
-					if (nextTarget && nextTarget.isConnected) {
-						if (!nextTarget.hasAttribute("tabindex") && nextTarget === group) {
-							nextTarget.tabIndex = -1;
-						}
-						nextTarget.focus();
-					}
-				});
+				removeAndMoveFocus(event.currentTarget);
 			}
 		};
 
@@ -112,7 +115,9 @@ export function Chip({
 					aria-label={resolvedRemoveLabel}
 					onClick={(event) => {
 						event.stopPropagation();
-						onRemove();
+						const chip = event.currentTarget.closest<HTMLElement>("[data-chip-removable]");
+						if (chip) removeAndMoveFocus(chip);
+						else onRemove();
 					}}
 					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11"
 				>

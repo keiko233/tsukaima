@@ -9,72 +9,133 @@ import type { PaletteGroupResult } from "./types";
 
 const MAX_SETTINGS = 5;
 
-export function useSettingsPaletteProvider(query: string): PaletteGroupResult {
-	const navigate = useNavigate();
+interface SettingsIndexEntry {
+	readonly item: PaletteItem;
+	readonly keywords: readonly string[];
+}
 
-	const items = useMemo<PaletteItem[]>(() => {
-		const entries: PaletteItem[] = [
-			{
+export function buildSettingsPaletteItems(
+	query: string,
+	onNavigate: (
+		to:
+			| "/settings/models"
+			| "/settings/sessions"
+			| "/settings/personas"
+			| "/settings/tools"
+			| "/settings/system"
+			| "/settings/appearance",
+	) => void,
+): PaletteItem[] {
+	const entries: SettingsIndexEntry[] = [
+		{
+			item: {
 				id: "settings:models",
 				group: "settings",
 				icon: <Cpu aria-hidden="true" />,
 				title: m.shell_settings_models(),
 				detail: m.shell_settings_group_tsukaima(),
-				run: () => void navigate({ to: "/settings/models" }),
+				matched: true,
+				run: () => onNavigate("/settings/models"),
 			},
-			{
+			keywords: [
+				m.settings_models_group_decision(),
+				m.settings_models_group_device(),
+				m.settings_models_group_vector(),
+				m.settings_models_group_providers(),
+				m.settings_models_group_usage(),
+				m.settings_models_plugins_title(),
+			],
+		},
+		{
+			item: {
 				id: "settings:sessions",
 				group: "settings",
 				icon: <SlidersHorizontal aria-hidden="true" />,
 				title: m.shell_settings_sessions(),
 				detail: m.shell_settings_group_tsukaima(),
-				run: () => void navigate({ to: "/settings/sessions" }),
+				matched: true,
+				run: () => onNavigate("/settings/sessions"),
 			},
-			{
+			keywords: [m.settings_group_session()],
+		},
+		{
+			item: {
 				id: "settings:personas",
 				group: "settings",
 				icon: <Sparkles aria-hidden="true" />,
 				title: m.shell_settings_personas(),
 				detail: m.shell_settings_group_tsukaima(),
-				run: () => void navigate({ to: "/settings/personas" }),
+				matched: true,
+				run: () => onNavigate("/settings/personas"),
 			},
-			{
+			keywords: [],
+		},
+		{
+			item: {
 				id: "settings:tools",
 				group: "settings",
 				icon: <Wrench aria-hidden="true" />,
 				title: m.shell_settings_tools(),
 				detail: m.shell_settings_group_tsukaima(),
-				run: () => void navigate({ to: "/settings/tools" }),
+				matched: true,
+				run: () => onNavigate("/settings/tools"),
 			},
-			{
+			keywords: [],
+		},
+		{
+			item: {
 				id: "settings:system",
 				group: "settings",
 				icon: <RefreshCw aria-hidden="true" />,
 				title: m.shell_settings_system(),
 				detail: m.shell_settings_group_system(),
-				run: () => void navigate({ to: "/settings/system" }),
+				matched: true,
+				run: () => onNavigate("/settings/system"),
 			},
-			{
+			keywords: [
+				m.shell_settings_logs(),
+				m.hygiene_title(),
+				m.hygiene_settings_title(),
+				m.hygiene_runs_title(),
+				m.github_title(),
+				m.github_runs(),
+				m.github_pulls(),
+			],
+		},
+		{
+			item: {
 				id: "settings:appearance",
 				group: "settings",
 				icon: <Palette aria-hidden="true" />,
 				title: m.shell_settings_browser(),
 				detail: m.shell_settings_group_browser(),
-				run: () => void navigate({ to: "/settings/appearance" }),
+				matched: true,
+				run: () => onNavigate("/settings/appearance"),
 			},
-		];
+			keywords: [m.settings_appearance_label(), m.settings_group_session()],
+		},
+	];
 
-		const needle = query.trim().toLowerCase();
-		const filtered =
-			needle.length === 0
-				? entries
-				: entries.filter(
-						(entry) =>
-							entry.title.toLowerCase().includes(needle) ||
-							(entry.detail?.toLowerCase().includes(needle) ?? false),
-					);
-		return filtered.slice(0, MAX_SETTINGS);
-	}, [query, navigate]);
+	const needle = query.trim().toLowerCase();
+	const filtered =
+		needle.length === 0
+			? entries
+			: entries.filter(
+					({ item, keywords }) =>
+						item.title.toLowerCase().includes(needle) ||
+						(item.detail?.toLowerCase().includes(needle) ?? false) ||
+						keywords.some((keyword) => keyword.toLowerCase().includes(needle)),
+				);
+	return filtered.slice(0, MAX_SETTINGS).map((entry) => entry.item);
+}
+
+export function useSettingsPaletteProvider(query: string): PaletteGroupResult {
+	const navigate = useNavigate();
+
+	const items = useMemo<PaletteItem[]>(
+		() => buildSettingsPaletteItems(query, (to) => void navigate({ to })),
+		[query, navigate],
+	);
 
 	return { items, loading: false };
 }

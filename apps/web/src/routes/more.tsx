@@ -13,7 +13,9 @@ import {
 	SunMoon,
 	Users,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { PluginI18n } from "@tsukaima/sdk/i18n";
+import { statusText, type PluginUiModuleDefinition } from "@tsukaima/sdk/ui";
 import {
 	Button,
 	ListRow,
@@ -22,7 +24,7 @@ import {
 	SegmentedControl,
 	useUnsavedGuard,
 } from "@tsukaima/ui";
-import { orpc } from "@/lib/api";
+import { orpc, type PluginRow } from "@/lib/api";
 import { authClient, authSessionQueryKey } from "@/lib/auth";
 import { usePinnedPlugins } from "@/lib/pinned-plugins";
 import {
@@ -33,6 +35,8 @@ import {
 } from "@/lib/theme";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
+import { pluginUiLoader } from "@/plugins/registry";
 import { pluginRailIcon } from "./(system)/_modules/plugin-groups";
 import { useMediaQuery } from "./_modules/hooks/use-media-query";
 import { PluginPanelIconGlyph } from "./_modules/shell/plugin-icon";
@@ -86,6 +90,46 @@ function MorePage() {
 			.filter((plugin): plugin is NonNullable<typeof plugin> => plugin !== undefined);
 	}, [pinnedIds, pluginsQuery.data, pluginsQuery.isError, pluginsQuery.isPending]);
 
+	const locale = getLocale();
+	const [pluginI18n, setPluginI18n] = useState<Readonly<Record<string, PluginI18n | null>>>({});
+	const loadedPluginIdsRef = useRef<Set<string>>(new Set());
+
+	useEffect(() => {
+		const missing = pinnedPlugins.filter((plugin) => !loadedPluginIdsRef.current.has(plugin.id));
+		if (missing.length === 0) return;
+		for (const plugin of missing) loadedPluginIdsRef.current.add(plugin.id);
+		void Promise.all(
+			missing.map(async (plugin) => {
+				const loader = pluginUiLoader(plugin.id);
+				if (loader === undefined) return [plugin.id, null] as const;
+				try {
+					const mod = await loader();
+					const definition = (mod as { readonly default: PluginUiModuleDefinition }).default;
+					const i18n = definition.i18n === undefined ? null : definition.i18n.bind(locale);
+					return [plugin.id, i18n] as const;
+				} catch {
+					return [plugin.id, null] as const;
+				}
+			}),
+		).then((entries) => {
+			setPluginI18n((current) => {
+				const next = { ...current };
+				for (const [id, i18n] of entries) next[id] = i18n;
+				return next;
+			});
+		});
+	}, [locale, pinnedPlugins]);
+
+	const resolvePluginSubtitle = (plugin: PluginRow): string | undefined => {
+		const status = plugin.status;
+		if (status === null) return undefined;
+		if (status.code === undefined) return status.summary;
+		const i18n = pluginI18n[plugin.id];
+		if (!i18n) return undefined;
+		const value = i18n.t(status.code);
+		return value !== status.code ? statusText(i18n, status) : undefined;
+	};
+
 	const signOut = useMutation({
 		mutationFn: async () => {
 			const { error } = await authClient.signOut();
@@ -135,7 +179,7 @@ function MorePage() {
 						title={m.shell_nav_library()}
 						description={m.shell_more_library_subtitle()}
 						status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
-						render={<Link to="/library/memories" />}
+						render={<Link to="/library" />}
 					/>
 					<ListRow
 						variant="page"
@@ -150,7 +194,7 @@ function MorePage() {
 					{pinnedPlugins.map((plugin) => {
 						const label =
 							plugin.id === "device-control" ? m.shell_plugin_devices_label() : plugin.name;
-						const summary = plugin.status?.summary;
+						const summary = resolvePluginSubtitle(plugin);
 						return (
 							<ListRow
 								key={plugin.id}
@@ -185,7 +229,7 @@ function MorePage() {
 						title={m.shell_nav_settings()}
 						description={m.shell_more_settings_subtitle()}
 						status={<ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />}
-						render={<Link to="/settings/models" />}
+						render={<Link to="/settings" />}
 					/>
 				</ul>
 

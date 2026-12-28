@@ -9,6 +9,22 @@ test.describe("admin sign-in", () => {
 		await page.goto(new URL("/login", stack.webUrl).toString());
 		await expect(page.getByRole("heading", { name: "Sign in to Tsukaima" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+		const usernameBox = await page
+			.locator('input[autocomplete="username"]')
+			.locator("..")
+			.boundingBox();
+		const passwordBox = await page
+			.locator('input[autocomplete="current-password"]')
+			.locator("..")
+			.boundingBox();
+		const submitBox = await page.getByRole("button", { name: "Sign in" }).boundingBox();
+		expect(usernameBox?.width).toBeCloseTo(360, 0);
+		expect(usernameBox?.height).toBeCloseTo(44, 0);
+		expect(passwordBox?.width).toBeCloseTo(360, 0);
+		expect(passwordBox?.height).toBeCloseTo(44, 0);
+		expect(submitBox?.width).toBeCloseTo(360, 0);
+		expect(submitBox?.height).toBeCloseTo(44, 0);
+
 		await page.locator('input[autocomplete="username"]').fill(stack.username);
 		await page.locator('input[autocomplete="current-password"]').fill(stack.password);
 		await page.getByRole("button", { name: "Sign in" }).click();

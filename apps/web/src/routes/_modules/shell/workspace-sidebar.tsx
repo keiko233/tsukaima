@@ -4,7 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Box, Code2, Loader2, Plus, Search, Wrench } from "lucide-react";
 import { useState } from "react";
-import { Button, EmptyState, ErrorState, Input, ListRow, ListRowIconTile } from "@tsukaima/ui";
+import {
+	Button,
+	EmptyState,
+	ErrorState,
+	IconButton,
+	Input,
+	ListRow,
+	ListRowIconTile,
+} from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -14,9 +22,11 @@ import {
 } from "@/lib/workspace-status";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp, previewText } from "../lib/format";
+import { useShellActions } from "./shell-navigation";
 
 export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 	const toast = useToast();
+	const { openPalette } = useShellActions();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -53,10 +63,19 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<div className="flex items-center justify-between gap-2">
 					<h1 className="text-base font-semibold">{m.tab_workspace()}</h1>
-					<Button className="h-7 gap-1 rounded-lg px-2 text-xs" size="sm" variant="ghost" disabled={createWorkspace.isPending} onClick={() => createWorkspace.mutate({})}>
-						<Plus className="size-3.5" />
-						{m.workspace_new()}
-					</Button>
+					<div className="flex items-center gap-1">
+						<IconButton
+							className="md:hidden"
+							label={m.shell_search()}
+							onClick={openPalette}
+							size="sm"
+							icon={<Search />}
+						/>
+						<Button className="h-7 gap-1 rounded-lg px-2 text-xs" size="sm" variant="ghost" disabled={createWorkspace.isPending} onClick={() => createWorkspace.mutate({})}>
+							<Plus className="size-3.5" />
+							{m.workspace_new()}
+						</Button>
+					</div>
 				</div>
 				<Input aria-label={m.search_workspaces()} placeholder={m.search_workspaces()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
 			</div>

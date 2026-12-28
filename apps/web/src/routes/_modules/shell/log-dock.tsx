@@ -186,64 +186,134 @@ export function LogDock({ open, onClose }: { readonly open: boolean; readonly on
 					onKeyDown={resizeByKeyboard}
 					className="absolute inset-x-0 top-0 z-10 hidden h-1.5 cursor-row-resize touch-none outline-none hover:bg-line2 focus-visible:bg-line2 md:block"
 				/>
-				<header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-1.5">
-					<div className="flex min-w-0 items-center gap-2">
-						<h2 className="text-base font-semibold text-ink">{m.shell_logs_title()}</h2>
-						<Kbd keys="Ctrl `" />
-					</div>
-					{streamLabel !== null ? (
-						<span className="text-xs text-warning">{streamLabel}</span>
-					) : null}
-					<div className="ml-auto flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-						<Input
-							size="sm"
-							className="w-40 shrink-0 sm:w-52"
-							aria-label={m.shell_logs_search()}
-							leadingIcon={<Search />}
-							placeholder={m.shell_logs_search()}
-							value={search}
-							onValueChange={setSearch}
-						/>
-						<Select
-							value={filterLevel}
-							onValueChange={(value) => setFilterLevel(value as LogFilter)}
-						>
-							<SelectTrigger size="sm" aria-label={m.shell_logs_all_levels()} className="w-28 shrink-0">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value="all">{m.shell_logs_all_levels()}</SelectItem>
-								{LOG_LEVELS.map((level) => (
-									<SelectItem key={level} value={level}>
-										{level}
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-						<Button
-							size="sm"
-							variant={follow ? "accent" : "ghost"}
-							aria-pressed={follow}
-							leadingIcon={<ArrowDownToLine />}
-							onClick={() => setFollow((value) => !value)}
-						>
-							<span className="hidden sm:inline">{m.shell_logs_follow()}</span>
-						</Button>
-						<IconButton
-							size="sm"
-							label={m.shell_logs_clear()}
-							disabled={disconnected || clearLogs.isPending || entries.length === 0}
-							onClick={() => setClearConfirmOpen(true)}
-							icon={<Trash2 />}
-						/>
-						<IconButton
-							size="sm"
-							label={m.shell_logs_close()}
-							onClick={onClose}
-							icon={<X />}
-						/>
-					</div>
-				</header>
+				{compact ? (
+					<header className="flex shrink-0 flex-col gap-2 border-b border-border px-4 py-2">
+						<div className="flex min-h-11 items-center gap-2">
+							<h2 className="min-w-0 truncate text-base font-semibold text-ink">
+								{m.shell_logs_title()}
+							</h2>
+							{streamLabel !== null ? (
+								<span className="shrink-0 text-xs text-warning">{streamLabel}</span>
+							) : null}
+							<IconButton
+								size="lg"
+								className="ml-auto size-11"
+								label={m.shell_logs_close()}
+								onClick={onClose}
+								icon={<X />}
+							/>
+						</div>
+						<div className="flex items-center gap-1.5">
+							<Input
+								size="sm"
+								className="min-w-0 flex-1"
+								aria-label={m.shell_logs_search()}
+								leadingIcon={<Search />}
+								placeholder={m.shell_logs_search()}
+								value={search}
+								onValueChange={setSearch}
+							/>
+							<Select
+								value={filterLevel}
+								onValueChange={(value) => setFilterLevel(value as LogFilter)}
+							>
+								<SelectTrigger
+									size="sm"
+									aria-label={m.shell_logs_all_levels()}
+									className="w-28 shrink-0"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">{m.shell_logs_all_levels()}</SelectItem>
+									{LOG_LEVELS.map((level) => (
+										<SelectItem key={level} value={level}>
+											{level}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<Button
+								size="sm"
+								variant={follow ? "accent" : "ghost"}
+								aria-pressed={follow}
+								aria-label={m.shell_logs_follow()}
+								leadingIcon={<ArrowDownToLine />}
+								onClick={() => setFollow((value) => !value)}
+							/>
+							<IconButton
+								size="sm"
+								label={m.shell_logs_clear()}
+								disabled={disconnected || clearLogs.isPending || entries.length === 0}
+								onClick={() => setClearConfirmOpen(true)}
+								icon={<Trash2 />}
+							/>
+						</div>
+					</header>
+				) : (
+					<header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-4">
+						<div className="flex min-w-0 items-center gap-2">
+							<h2 className="text-base font-semibold text-ink">{m.shell_logs_title()}</h2>
+							<Kbd keys="Ctrl `" />
+						</div>
+						{streamLabel !== null ? (
+							<span className="shrink-0 text-xs text-warning">{streamLabel}</span>
+						) : null}
+						<div className="ml-auto flex shrink-0 items-center gap-1.5">
+							<Input
+								size="sm"
+								className="w-52 shrink-0"
+								aria-label={m.shell_logs_search()}
+								leadingIcon={<Search />}
+								placeholder={m.shell_logs_search()}
+								value={search}
+								onValueChange={setSearch}
+							/>
+							<Select
+								value={filterLevel}
+								onValueChange={(value) => setFilterLevel(value as LogFilter)}
+							>
+								<SelectTrigger
+									size="sm"
+									aria-label={m.shell_logs_all_levels()}
+									className="w-28 shrink-0"
+								>
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value="all">{m.shell_logs_all_levels()}</SelectItem>
+									{LOG_LEVELS.map((level) => (
+										<SelectItem key={level} value={level}>
+											{level}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<Button
+								size="sm"
+								variant={follow ? "accent" : "ghost"}
+								aria-pressed={follow}
+								leadingIcon={<ArrowDownToLine />}
+								onClick={() => setFollow((value) => !value)}
+							>
+								{m.shell_logs_follow()}
+							</Button>
+							<IconButton
+								size="sm"
+								label={m.shell_logs_clear()}
+								disabled={disconnected || clearLogs.isPending || entries.length === 0}
+								onClick={() => setClearConfirmOpen(true)}
+								icon={<Trash2 />}
+							/>
+							<IconButton
+								size="sm"
+								label={m.shell_logs_close()}
+								onClick={onClose}
+								icon={<X />}
+							/>
+						</div>
+					</header>
+				)}
 				<div className="flex min-h-0 flex-1 flex-col bg-sidebar">
 					<LogTerminal
 						className="max-h-none min-h-0 flex-1 rounded-none border-0"

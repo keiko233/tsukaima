@@ -6,6 +6,7 @@ import { AlertCircle, MessageSquare, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../lib/format";
 import type { PaletteItem } from "@tsukaima/ui";
@@ -20,6 +21,7 @@ export function useChatsPaletteProvider(
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const toast = useToast();
+	const { disconnected } = useConnection();
 	const trimmed = debouncedQuery.trim();
 	const limit = trimmed.length === 0 ? 6 : 8;
 
@@ -96,6 +98,7 @@ export function useChatsPaletteProvider(
 					{
 						id: `chat:${session.id}:archive`,
 						label: m.shell_palette_action_archive(),
+						disabled: disconnected,
 						run: () => {
 							void updateStatus
 								.mutateAsync({ sessionId: session.id, status: "archived" })
@@ -119,7 +122,7 @@ export function useChatsPaletteProvider(
 				run: openSession,
 			};
 		});
-	}, [matched, navigate, query, toast, updateStatus]);
+	}, [disconnected, matched, navigate, query, toast, updateStatus]);
 
 	return { items, loading: query.isFetching };
 }

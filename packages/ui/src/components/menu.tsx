@@ -237,6 +237,7 @@ export function MenuContent({
 			<>
 				<UiDrawerBackdrop className="fixed inset-0 z-60 bg-scrim transition-opacity duration-220 ease-drawer data-starting-style:opacity-0 data-ending-style:opacity-0" />
 				<UiDrawerContent
+					initialFocus='[role="menuitem"]:not([disabled]):not([aria-disabled="true"])'
 					onKeyDown={(event) => handleCompactMenuKeyDown(event, typeaheadRef)}
 					className={cn(
 						"flex max-h-[85dvh] w-full flex-col rounded-t-2xl border-t border-border bg-card pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-overlay outline-none",

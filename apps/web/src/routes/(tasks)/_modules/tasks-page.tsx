@@ -30,6 +30,7 @@ import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
 import { useShellNavigation } from "../../_modules/shell/shell-navigation";
+import { TargetPicker } from "./schedule-target-picker";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -266,44 +267,18 @@ export function TasksSidebar({
 	);
 }
 
-function TargetPicker({ onChange, value }: { onChange: (value: string) => void; value: string }) {
-	const [search, setSearch] = useState("");
-	const sessions = useQuery(
-		orpc.admin.sessions.search.queryOptions({ input: { limit: 20, query: search } }),
-	);
-	return (
-		<div className="space-y-1.5">
-			<Input aria-label={m.tasks_target_placeholder()} placeholder={m.tasks_target_placeholder()} value={search} onValueChange={setSearch} />
-			<div className="max-h-32 divide-y divide-border overflow-y-auto border-y border-border">
-				{(sessions.data ?? []).length === 0 ? (
-					<p className="px-2 py-2 text-xs text-muted-foreground">{m.tasks_no_targets()}</p>
-				) : (
-					(sessions.data ?? []).map((session) => (
-						<button
-							key={session.id}
-							type="button"
-							onClick={() => onChange(session.id)}
-							className={cn(
-								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs outline-none hover:bg-hover",
-								value === session.id && "bg-accent-soft",
-							)}
-						>
-							<span className="min-w-0 truncate">{session.title}</span>
-							<span className="shrink-0 text-xs text-muted-foreground">{session.kind}</span>
-						</button>
-					))
-				)}
-			</div>
-		</div>
-	);
-}
-
-function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) => void }) {
+function CreateTaskForm({
+	initialSessionId,
+	onCreated,
+}: {
+	initialSessionId?: string;
+	onCreated: (schedule: ScheduleDetail) => void;
+}) {
 	const toast = useToast();
 	const queryClient = useQueryClient();
 	const [title, setTitle] = useState("");
 	const [prompt, setPrompt] = useState("");
-	const [targetSessionId, setTargetSessionId] = useState("");
+	const [targetSessionId, setTargetSessionId] = useState(initialSessionId ?? "");
 	const [actionKind, setActionKind] = useState<"agent_turn" | "workspace_turn" | "notify">(
 		"agent_turn",
 	);
@@ -642,6 +617,8 @@ export function TasksIndexPage() {
 			<Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
 				<DialogContent title={m.tasks_new()} size="md">
 					<CreateTaskForm
+						key={search.sessionId ?? "none"}
+						{...(search.sessionId === undefined ? {} : { initialSessionId: search.sessionId })}
 						onCreated={(schedule) => {
 							handleCreateOpenChange(false);
 							void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/schedules/$scheduleId" });

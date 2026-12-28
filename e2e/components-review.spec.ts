@@ -331,6 +331,22 @@ test.describe("desktop design review 1 assertions", () => {
 		await page.keyboard.press("Backspace");
 		await expect(removable).toHaveCount(countBefore - 1);
 		await expect(removable.first()).toBeFocused();
+
+		// Enter on the remove button moves focus like Delete instead of dropping to body.
+		const firstRemoveBtn = removable.first().getByRole("button", { name: /Remove/u });
+		await firstRemoveBtn.focus();
+		await page.keyboard.press("Enter");
+		await expect(removable).toHaveCount(countBefore - 2);
+		await expect
+			.poll(() =>
+				page.evaluate(() => {
+					const doc = (
+						globalThis as unknown as { document: { activeElement: unknown; body: unknown } }
+					).document;
+					return doc.activeElement !== doc.body;
+				}),
+			)
+			.toBe(true);
 	});
 
 	test("Minor 10: Select and Menu work inside Dialog", async ({ page }) => {
@@ -382,16 +398,23 @@ test.describe("touch phone review 1 assertions", () => {
 		await drawerSheet.getByRole("button", { name: "Close" }).click();
 		await expect(drawerSheet).toBeHidden();
 
-		await page.locator('[data-gallery="Menu"]').getByRole("button", { name: "Open menu" }).click();
+		const menuTrigger = page
+			.locator('[data-gallery="Menu"]')
+			.getByRole("button", { name: "Open menu" });
+		await menuTrigger.focus();
+		await page.keyboard.press("Enter");
 		const menuSheet = page.getByRole("dialog", { name: "More actions" });
 		await expect(menuSheet).toBeVisible();
 		await assertSheetRect(menuSheet, { width: 390, height: 844 });
 		await expect(menuSheet.getByRole("menu")).toBeVisible();
+		await expect(menuSheet.getByText("More actions", { exact: true })).toHaveCount(1);
 		const menuItems = menuSheet.getByRole("menuitem");
 		await expect(menuItems).toHaveCount(4);
+		// Opening compact menu by keyboard focuses the first item instead of the drag handle.
+		await expect(menuItems.nth(0)).toBeFocused();
 		// Minor 9: compact menu supports ArrowDown, End, Home, and type-ahead.
 		await page.keyboard.press("ArrowDown");
-		await expect(menuItems.nth(0)).toBeFocused();
+		await expect(menuItems.nth(1)).toBeFocused();
 		await page.keyboard.press("End");
 		await expect(menuItems.nth(3)).toBeFocused();
 		await page.keyboard.press("Home");
@@ -452,6 +475,24 @@ test.describe("touch phone review 1 assertions", () => {
 		const cBox = (await chipRemove.boundingBox())!;
 		expect(cBox.height).toBeGreaterThanOrEqual(43);
 		expect(cBox.width).toBeGreaterThanOrEqual(43);
+		const removableCountBefore = await page
+			.locator('[data-gallery="Chip"] [data-chip-removable]')
+			.count();
+		await chipRemove.click();
+		await expect(page.locator('[data-gallery="Chip"] [data-chip-removable]')).toHaveCount(
+			removableCountBefore - 1,
+		);
+		await expect
+			.poll(() =>
+				page.evaluate(
+					() =>
+						(globalThis as unknown as { document: { activeElement: unknown; body: unknown } })
+							.document.activeElement !==
+						(globalThis as unknown as { document: { activeElement: unknown; body: unknown } })
+							.document.body,
+				),
+			)
+			.toBe(true);
 
 		await page.locator("#tabs").evaluate((el) =>
 			(el as unknown as { scrollIntoView: (o: { block: string }) => void }).scrollIntoView({

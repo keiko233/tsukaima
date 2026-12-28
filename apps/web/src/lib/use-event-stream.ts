@@ -11,7 +11,6 @@ import { updatePluginRowsWithStatus } from "./plugin-status-cache";
 import { runtimeUrl } from "./runtime-url";
 import { publishSessionStreamEvent } from "./tanstack-ai/session-stream-bus";
 
-const EVENT_STREAM_URL = runtimeUrl("/events/stream");
 const DISCONNECT_DELAY_MS = 3_000;
 
 export interface ConnectionState {
@@ -334,7 +333,7 @@ export function useEventStream(enabled: boolean): void {
 			cleanupSource();
 			clearDisconnectTimer();
 			clearReconnectTimer();
-			const nextSource = new EventSource(EVENT_STREAM_URL, { withCredentials: true });
+			const nextSource = new EventSource(runtimeUrl("/events/stream"), { withCredentials: true });
 			const nextHandlers = EVENT_TYPES.map((type) => {
 				const handler = createEventHandler(queryClient, handleEvent);
 				nextSource.addEventListener(type, handler);

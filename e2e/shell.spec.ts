@@ -169,10 +169,10 @@ test.describe("v2 mobile navigation (P-SH-22)", () => {
 
 		// Navigating to Library, Contacts, Plugins, Settings works and does not overflow.
 		for (const target of [
-			{ name: "Library", url: /\/library\/memories$/u },
+			{ name: "Library", url: /\/library$/u },
 			{ name: "Contacts", url: /\/contacts$/u },
 			{ name: "Plugins", url: /\/plugins$/u },
-			{ name: "Settings", url: /\/settings\/models$/u },
+			{ name: "Settings", url: /\/settings$/u },
 		]) {
 			await tabBar.getByRole("link", { name: "More" }).click();
 			await page
