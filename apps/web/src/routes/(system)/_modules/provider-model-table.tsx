@@ -1,19 +1,13 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Search } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useMemo, useState } from "react";
 import type { AiProviderModel } from "@tsukaima/contracts";
-import {
-	filterModels,
-	groupModels,
-	modelListFilters,
-	useModelListState,
-} from "@tsukaima/sdk/ui";
+import { groupModels, type ModelGroupBy } from "@tsukaima/sdk/ui";
 import {
 	Button,
 	Chip,
 	IconButton,
-	Input,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -26,8 +20,33 @@ import { m } from "@/paraglide/messages";
 import { toCompactSummary } from "./provider-draft";
 import { ModelDetailEditor, modelCapTags, modelTypeLabel } from "./provider-model-detail";
 
+export type ProviderFilterId = "enabled" | "all" | "tools" | "vision" | "image-gen" | "embedding";
+
+/** Default filter is "enabled", falling back to "all" when no model is enabled yet. */
+export function resolveDefaultProviderFilter(models: readonly AiProviderModel[]): ProviderFilterId {
+	return models.some((model) => model.enabled) ? "enabled" : "all";
+}
+
+export function matchesProviderFilter(model: AiProviderModel, filterId: ProviderFilterId): boolean {
+	switch (filterId) {
+		case "enabled":
+			return model.enabled;
+		case "all":
+			return true;
+		case "tools":
+			return model.supportsTools;
+		case "vision":
+			return model.supportsImage;
+		case "image-gen":
+			return model.supportsImageGeneration || model.modelType === "image";
+		case "embedding":
+			return model.modelType === "embedding" || model.capabilities.includes("embedding");
+	}
+}
+
 export interface ProviderModelTableProps {
 	readonly models: readonly AiProviderModel[];
+	readonly query: string;
 	readonly supportsApiMode: boolean;
 	readonly disabled: boolean;
 	readonly compact: boolean;
@@ -38,51 +57,62 @@ export interface ProviderModelTableProps {
 
 export function ProviderModelTable({
 	models,
+	query,
 	supportsApiMode,
 	disabled,
 	compact,
 	onModelsChange,
 }: ProviderModelTableProps) {
 	const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
-	const filterDefinitions = useMemo(
-		() =>
-			modelListFilters({
-				all: m.settings_ai_providers_filter_all(),
-				audio: m.settings_ai_providers_filter_audio(),
-				chat: m.settings_ai_providers_filter_chat(),
-				decision: m.settings_ai_providers_filter_decision(),
-				embedding: m.settings_ai_providers_filter_embedding(),
-				enabled: m.settings_ai_providers_filter_enabled(),
-				image: m.settings_ai_providers_filter_image(),
-				multimodal: m.settings_ai_providers_filter_multimodal(),
-				reasoning: m.settings_ai_providers_filter_reasoning(),
-				video: m.settings_ai_providers_filter_video(),
-			}),
-		[],
-	);
-	const summaries = useMemo(() => models.map(toCompactSummary), [models]);
-	const listState = useModelListState(summaries);
+	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+	const [groupBy, setGroupBy] = useState<ModelGroupBy>("none");
+	const [filterOverride, setFilterOverride] = useState<ProviderFilterId | null>(null);
+
+	const filterId = filterOverride ?? resolveDefaultProviderFilter(models);
 	const modelsById = useMemo(() => new Map(models.map((model) => [model.id, model])), [models]);
-	const filteredSummaries = useMemo(
-		() => filterModels(summaries, listState.filterId, filterDefinitions, listState.query),
-		[filterDefinitions, listState.filterId, listState.query, summaries],
-	);
-	const groups = useMemo(
-		() => groupModels(filteredSummaries, listState.groupBy, m.settings_ai_providers_other_group()),
-		[filteredSummaries, listState.groupBy],
-	);
+	const normalizedQuery = query.trim().toLowerCase();
+
+	const filteredModels = useMemo(() => {
+		return models.filter((model) => {
+			if (!matchesProviderFilter(model, filterId)) return false;
+			if (normalizedQuery.length === 0) return true;
+			return (
+				model.id.toLowerCase().includes(normalizedQuery) ||
+				model.name?.toLowerCase().includes(normalizedQuery) === true ||
+				model.vendor?.toLowerCase().includes(normalizedQuery) === true
+			);
+		});
+	}, [filterId, models, normalizedQuery]);
+
+	const groups = useMemo(() => {
+		const summaries = filteredModels.map(toCompactSummary);
+		return groupModels(summaries, groupBy, m.settings_ai_providers_other_group());
+	}, [filteredModels, groupBy]);
 
 	const updateModel = (modelId: string, next: AiProviderModel) =>
 		onModelsChange((current) => current.map((item) => (item.id === modelId ? next : item)));
 	const removeModel = (modelId: string) =>
 		onModelsChange((current) => current.filter((item) => item.id !== modelId));
 	const setFilteredEnabled = (enabled: boolean) => {
-		const targets = new Set(filteredSummaries.map((item) => item.id));
+		const targets = new Set(filteredModels.map((item) => item.id));
 		onModelsChange((current) =>
 			current.map((item) => (targets.has(item.id) ? { ...item, enabled } : item)),
 		);
 	};
 
+	const toggleExpanded = (id: string) => {
+		setExpanded((current) => {
+			const next = new Set(current);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	};
+	const allExpanded =
+		filteredModels.length > 0 && filteredModels.every((model) => expanded.has(model.id));
+	const toggleExpandAll = () => {
+		setExpanded(allExpanded ? new Set() : new Set(filteredModels.map((model) => model.id)));
+	};
 	const toggleGroup = (key: string) => {
 		setCollapsedGroups((current) => {
 			const next = new Set(current);
@@ -97,88 +127,78 @@ export function ProviderModelTable({
 	}
 
 	const enabledTotal = models.filter((item) => item.enabled).length;
+	const allFilteredEnabled =
+		filteredModels.length > 0 && filteredModels.every((item) => item.enabled);
+
+	const filterChips: readonly {
+		readonly id: ProviderFilterId;
+		readonly label: string;
+		readonly count?: number;
+	}[] = [
+		{ id: "enabled", label: m.settings_ai_providers_filter_enabled(), count: enabledTotal },
+		{ id: "all", label: m.settings_ai_providers_filter_all(), count: models.length },
+		{ id: "tools", label: m.settings_provider_filter_can_tools() },
+		{ id: "vision", label: m.settings_provider_filter_can_vision() },
+		{ id: "image-gen", label: m.settings_provider_filter_can_draw() },
+		{ id: "embedding", label: m.settings_ai_providers_filter_embedding() },
+	];
 
 	return (
 		<div className="flex flex-col gap-3">
-			<div className="flex flex-wrap items-center gap-2">
-				<Input
-					type="search"
-					size="sm"
-					value={listState.query}
-					onValueChange={listState.setQuery}
-					aria-label={m.settings_ai_providers_search_placeholder()}
-					placeholder={m.settings_ai_providers_search_placeholder()}
-					leadingIcon={<Search aria-hidden="true" />}
-					className="w-56 max-sm:w-full"
-				/>
-				<Select
-					value={listState.groupBy}
-					onValueChange={(value) =>
-						listState.setGroupBy(value as "none" | "vendor" | "modelType")
-					}
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<div
+					role="group"
+					aria-label={m.settings_provider_col_caps()}
+					className="flex flex-wrap items-center gap-1.5"
 				>
-					<SelectTrigger
-						size="sm"
-						aria-label={m.settings_ai_providers_group_none()}
-						className="w-32"
-					>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="none">{m.settings_ai_providers_group_none()}</SelectItem>
-						<SelectItem value="modelType">{m.settings_ai_providers_group_type()}</SelectItem>
-						<SelectItem value="vendor">{m.settings_ai_providers_group_vendor()}</SelectItem>
-					</SelectContent>
-				</Select>
-				<div className="ms-auto flex flex-wrap items-center gap-1">
-					<Button size="sm" variant="ghost" onClick={listState.toggleExpandAll}>
-						{listState.allExpanded
+					{filterChips.map((chip) => (
+						<Chip
+							key={chip.id}
+							selected={filterId === chip.id}
+							{...(chip.count === undefined ? {} : { count: chip.count })}
+							onSelectedChange={() => setFilterOverride(chip.id)}
+						>
+							{chip.label}
+						</Chip>
+					))}
+				</div>
+
+				<div className="flex flex-wrap items-center gap-1">
+					{models.length > 8 ? (
+						<Select value={groupBy} onValueChange={(value) => setGroupBy(value as ModelGroupBy)}>
+							<SelectTrigger
+								size="sm"
+								aria-label={m.settings_ai_providers_group_none()}
+								className="w-28"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="none">{m.settings_ai_providers_group_none()}</SelectItem>
+								<SelectItem value="modelType">{m.settings_ai_providers_group_type()}</SelectItem>
+								<SelectItem value="vendor">{m.settings_ai_providers_group_vendor()}</SelectItem>
+							</SelectContent>
+						</Select>
+					) : null}
+					<Button size="sm" variant="ghost" onClick={toggleExpandAll}>
+						{allExpanded
 							? m.settings_ai_providers_collapse_all()
 							: m.settings_ai_providers_expand_all()}
 					</Button>
 					<Button
 						size="sm"
 						variant="ghost"
-						disabled={disabled || filteredSummaries.length === 0}
-						onClick={() => setFilteredEnabled(true)}
+						disabled={disabled || filteredModels.length === 0}
+						onClick={() => setFilteredEnabled(!allFilteredEnabled)}
 					>
-						{m.settings_ai_providers_select_all()}
-					</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						disabled={disabled || filteredSummaries.length === 0}
-						onClick={() => setFilteredEnabled(false)}
-					>
-						{m.settings_ai_providers_deselect_all()}
+						{allFilteredEnabled
+							? m.settings_ai_providers_deselect_all()
+							: m.settings_ai_providers_select_all()}
 					</Button>
 				</div>
 			</div>
 
-			<div
-				role="group"
-				aria-label={m.settings_provider_col_caps()}
-				className="flex flex-wrap items-center gap-1.5"
-			>
-				{filterDefinitions.map((filter) => (
-					<Chip
-						key={filter.id}
-						selected={listState.filterId === filter.id}
-						count={
-							filter.id === "all"
-								? models.length
-								: filter.id === "enabled"
-									? enabledTotal
-									: undefined
-						}
-						onSelectedChange={() => listState.setFilterId(filter.id)}
-					>
-						{filter.label}
-					</Chip>
-				))}
-			</div>
-
-			{filteredSummaries.length === 0 ? (
+			{filteredModels.length === 0 ? (
 				<p className="rounded-xl border border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
 					{m.settings_ai_providers_no_matches()}
 				</p>
@@ -186,7 +206,7 @@ export function ProviderModelTable({
 				<div className="flex flex-col gap-3">
 					{groups.map((group) => {
 						const groupCollapsed = collapsedGroups.has(group.key);
-						const showHeader = listState.groupBy !== "none" && groups.length > 1;
+						const showHeader = groupBy !== "none" && groups.length > 1;
 						return (
 							<div
 								key={group.key}
@@ -218,7 +238,7 @@ export function ProviderModelTable({
 										{group.models.map((summary) => {
 											const model = modelsById.get(summary.id);
 											if (model === undefined) return null;
-											const expanded = listState.expanded.has(model.id);
+											const isExpanded = expanded.has(model.id);
 											const caps = modelCapTags(model);
 											return (
 												<li key={model.id} className="border-b border-border last:border-b-0">
@@ -228,18 +248,18 @@ export function ProviderModelTable({
 																<IconButton
 																	size="sm"
 																	label={
-																		expanded
+																		isExpanded
 																			? m.settings_provider_hide_details()
 																			: m.settings_provider_show_details()
 																	}
 																	icon={
-																		expanded ? (
+																		isExpanded ? (
 																			<ChevronDown aria-hidden="true" />
 																		) : (
 																			<ChevronRight aria-hidden="true" />
 																		)
 																	}
-																	onClick={() => listState.toggleExpanded(model.id)}
+																	onClick={() => toggleExpanded(model.id)}
 																/>
 																<span className="min-w-0 font-mono text-sm font-medium break-all text-ink">
 																	{model.id}
@@ -263,7 +283,7 @@ export function ProviderModelTable({
 															}
 														/>
 													</div>
-													{expanded ? (
+													{isExpanded ? (
 														<ModelDetailEditor
 															model={model}
 															supportsApiMode={supportsApiMode}
@@ -314,7 +334,7 @@ export function ProviderModelTable({
 												{group.models.map((summary) => {
 													const model = modelsById.get(summary.id);
 													if (model === undefined) return null;
-													const expanded = listState.expanded.has(model.id);
+													const isExpanded = expanded.has(model.id);
 													const caps = modelCapTags(model);
 													return (
 														<Fragment key={model.id}>
@@ -324,18 +344,18 @@ export function ProviderModelTable({
 																		<IconButton
 																			size="sm"
 																			label={
-																				expanded
+																				isExpanded
 																					? m.settings_provider_hide_details()
 																					: m.settings_provider_show_details()
 																			}
 																			icon={
-																				expanded ? (
+																				isExpanded ? (
 																					<ChevronDown aria-hidden="true" />
 																				) : (
 																					<ChevronRight aria-hidden="true" />
 																				)
 																			}
-																			onClick={() => listState.toggleExpanded(model.id)}
+																			onClick={() => toggleExpanded(model.id)}
 																		/>
 																		<span className="font-mono text-sm font-medium break-all text-ink">
 																			{model.id}
@@ -365,7 +385,7 @@ export function ProviderModelTable({
 																	</div>
 																</td>
 															</tr>
-															{expanded ? (
+															{isExpanded ? (
 																<tr className="border-b border-border last:border-b-0">
 																	<td colSpan={4} className="p-0">
 																		<ModelDetailEditor

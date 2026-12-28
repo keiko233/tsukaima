@@ -85,10 +85,9 @@ export function PersonasListColumn({
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
-				<div className="flex items-center justify-between pe-2">
-					<SectionLabel>{m.settings_personas_group_personas()}</SectionLabel>
-					<span className="text-xs text-muted-foreground tabular-nums">{personas.length}</span>
-				</div>
+				<SectionLabel count={personas.length}>
+					{m.settings_personas_group_personas()}
+				</SectionLabel>
 				{personasError !== null ? (
 					<ErrorState variant="row" title={personasError} onRetry={onRetryPersonas} />
 				) : personasLoading ? (
@@ -145,10 +144,9 @@ export function PersonasListColumn({
 					</ul>
 				)}
 
-				<div className="flex items-center justify-between pe-2">
-					<SectionLabel>{m.settings_personas_group_prompts()}</SectionLabel>
-					<span className="text-xs text-muted-foreground tabular-nums">{promptKeys.length}</span>
-				</div>
+				<SectionLabel count={promptKeys.length}>
+					{m.settings_personas_group_prompts()}
+				</SectionLabel>
 				{promptsError !== null ? (
 					<ErrorState variant="row" title={promptsError} onRetry={onRetryPrompts} />
 				) : (

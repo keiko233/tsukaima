@@ -1,6 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AiProviderProfilePublic, ModelCatalogEntry, ModelRoleRouting } from "@tsukaima/contracts";
+import {
+	aiProviderModelSchema,
+	type AiProviderProfilePublic,
+	type ModelCatalogEntry,
+	type ModelRoleRouting,
+} from "@tsukaima/contracts";
 
 const mockMessages: Record<string, (...args: never[]) => string> = {
 		cancel: () => "Cancel",
@@ -100,6 +105,11 @@ const mockMessages: Record<string, (...args: never[]) => string> = {
 		settings_provider_key_note: () => "Stored on the server only; it is never shown again.",
 		settings_provider_key_replace: () => "Replace",
 		settings_provider_key_saved: () => "Saved",
+		settings_provider_checked_just_now: () => "Connected, checked just now",
+		settings_provider_checked_minutes_one: ({ count }: Record<string, string>) =>
+			`Connected, checked ${count} min ago`,
+		settings_provider_checked_minutes_other: ({ count }: Record<string, string>) =>
+			`Connected, checked ${count} min ago`,
 		settings_provider_test_connection: () => "Test connection",
 		settings_sidechat_model_label: () => "Sidechat model",
 		settings_theme_label: () => "Theme",
@@ -138,8 +148,14 @@ const {
 	isFastNotVision,
 	providerCardStatus,
 } = await import("./model-routing-types.ts");
-const { isStoredKeyEndpointChanged, draftFromProfile, normalizeEndpointUrl } = await import(
-	"./provider-draft.ts"
+const {
+	isStoredKeyEndpointChanged,
+	draftFromProfile,
+	formatCheckedAgo,
+	normalizeEndpointUrl,
+} = await import("./provider-draft.ts");
+const { matchesProviderFilter, resolveDefaultProviderFilter } = await import(
+	"./provider-model-table.tsx"
 );
 const { ProviderKeyField } = await import("./provider-key-field.tsx");
 const { ModelUseInspector } = await import("./model-use-inspector.tsx");
@@ -364,5 +380,23 @@ describe("settings search index", () => {
 		).toBe("主力模型 · 主力提供商");
 		expect(friendlyProviderName("openai-compatible:backup")).toBe("OpenAI (backup)");
 		expect(friendlyProviderName("openai-compatible:backup")).not.toContain("openai-compatible:");
+	});
+
+	test("defaults provider filter to enabled and falls back to all when none enabled", () => {
+		const baseModel = aiProviderModelSchema.parse({ enabled: false, id: "m-1" });
+		expect(resolveDefaultProviderFilter([baseModel])).toBe("all");
+		expect(resolveDefaultProviderFilter([baseModel, { ...baseModel, id: "m-2", enabled: true }])).toBe(
+			"enabled",
+		);
+		expect(matchesProviderFilter({ ...baseModel, supportsTools: true }, "tools")).toBe(true);
+		expect(matchesProviderFilter({ ...baseModel, supportsTools: false }, "tools")).toBe(false);
+		expect(matchesProviderFilter({ ...baseModel, supportsImage: true }, "vision")).toBe(true);
+		expect(matchesProviderFilter({ ...baseModel, supportsImageGeneration: true }, "image-gen")).toBe(
+			true,
+		);
+		expect(matchesProviderFilter({ ...baseModel, modelType: "embedding" }, "embedding")).toBe(true);
+		expect(formatCheckedAgo(100_000, 110_000)).toBe("Connected, checked just now");
+		expect(formatCheckedAgo(0, 60_000)).toBe("Connected, checked 1 min ago");
+		expect(formatCheckedAgo(0, 180_000)).toBe("Connected, checked 3 min ago");
 	});
 });

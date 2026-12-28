@@ -21,6 +21,7 @@ export interface PolicyCatalogField {
 	readonly group: PolicyGroupId;
 	readonly common?: boolean;
 	readonly kind: PolicyControlKind;
+	readonly control?: "segmented";
 	readonly label: () => string;
 	readonly hint?: () => string;
 	readonly options?: readonly PolicyFieldOption[];

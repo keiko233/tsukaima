@@ -10,8 +10,8 @@ import {
 	type VoiceProfile,
 } from "@tsukaima/contracts";
 import {
-	Button,
 	ErrorState,
+	IconButton,
 	NumberInput,
 	PreferenceRow,
 	SegmentedControl,
@@ -133,47 +133,42 @@ export function PersonaVoiceFields(props: {
 	};
 
 	return (
-		<SettingsGroup
-			title={m.persona_voice_heading()}
-			actions={
-				<Button
-					size="sm"
-					variant="secondary"
-					disabled={disconnected || previewing}
-					loading={previewing}
-					leadingIcon={<Play aria-hidden="true" />}
-					onClick={() => void handleAudition()}
-				>
-					{previewing ? m.persona_voice_previewing() : m.persona_voice_preview()}
-				</Button>
-			}
-		>
-			<PreferenceRow label={m.persona_voice_profile()}>
-				<Select
-					value={current.voiceProfileId ?? "__none__"}
-					onValueChange={(value) =>
-						props.onChange({
-							...current,
-							voiceProfileId: value === "__none__" ? null : value,
-						})
-					}
-				>
-					<SelectTrigger aria-label={m.persona_voice_profile()} size="sm" className="min-w-44">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value="__none__">{m.persona_voice_unassigned()}</SelectItem>
-						{profiles.map((profile) => (
-							<SelectItem
-								key={profile.id}
-								value={profile.id}
-								label={`${profile.name} (${profile.id})`}
-							>
-								{profile.name} ({profile.id})
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+		<SettingsGroup title={m.persona_voice_heading()}>
+			<PreferenceRow label={m.persona_voice_profile()} hint={m.settings_personas_voice_hint()}>
+				<div className="flex items-center gap-1.5">
+					<Select
+						value={current.voiceProfileId ?? "__none__"}
+						onValueChange={(value) =>
+							props.onChange({
+								...current,
+								voiceProfileId: value === "__none__" ? null : value,
+							})
+						}
+					>
+						<SelectTrigger aria-label={m.persona_voice_profile()} size="sm" className="min-w-44">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="__none__">{m.persona_voice_unassigned()}</SelectItem>
+							{profiles.map((profile) => (
+								<SelectItem
+									key={profile.id}
+									value={profile.id}
+									label={`${profile.name} (${profile.id})`}
+								>
+									{profile.name} ({profile.id})
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+					<IconButton
+						size="sm"
+						label={previewing ? m.persona_voice_previewing() : m.persona_voice_preview()}
+						disabled={disconnected || previewing}
+						icon={<Play aria-hidden="true" />}
+						onClick={() => void handleAudition()}
+					/>
+				</div>
 			</PreferenceRow>
 
 			<PreferenceRow label={m.persona_voice_auto_mode()}>

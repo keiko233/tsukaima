@@ -10,8 +10,8 @@ import {
 	RefreshCw,
 	Search,
 	Settings,
-	SquareTerminal,
 	SunMoon,
+	Terminal,
 	Wrench,
 } from "lucide-react";
 import { useState } from "react";
@@ -186,7 +186,7 @@ function SettingsDestinationSidebar({ onNavigate }: { onNavigate: () => void }) 
 							<ListRow
 								variant="nav"
 								selected={logsOpen}
-								leading={<SquareTerminal />}
+								leading={<Terminal />}
 								title={m.shell_settings_logs()}
 								render={
 									<Button

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
 	aiProviderModelSchema,
@@ -11,9 +11,7 @@ import {
 	type AiProviderProfilePublic,
 } from "@tsukaima/contracts";
 import {
-	Button,
 	ConfirmDialog,
-	Input,
 	PageHeader,
 	SaveBar,
 	StatusBadge,
@@ -30,12 +28,14 @@ import {
 	countDraftChanges,
 	type DraftState,
 	draftFromProfile,
+	formatCheckedAgo,
 	isStoredKeyEndpointChanged,
 	mergeDiscoveredModels,
 	profileToPersistedInput,
 	providerKindLabel,
 } from "./provider-draft";
 import { ProviderModelTable } from "./provider-model-table";
+import { ProviderModelsHeader } from "./provider-models-header";
 
 export { profileToPersistedInput };
 
@@ -65,13 +65,14 @@ export function ProviderDetailView({
 }: ProviderDetailViewProps) {
 	const toast = useToast();
 	const idPrefix = useId();
+	const enableId = `${idPrefix}-enabled`;
 	const compact = useMediaQuery("(max-width: 767px)");
 	const { disconnected } = useConnection();
 	const [draft, setDraft] = useState<DraftState>(() => draftFromProfile(profile));
 	const [replacingKey, setReplacingKey] = useState(false);
-	const [manualOpen, setManualOpen] = useState(false);
-	const [manualModelId, setManualModelId] = useState("");
+	const [modelQuery, setModelQuery] = useState("");
 	const [discovering, setDiscovering] = useState(false);
+	const [lastCheckedAtMs, setLastCheckedAtMs] = useState<number | null>(null);
 	const [testResult, setTestResult] = useState<{
 		readonly ok: boolean;
 		readonly text: string;
@@ -95,6 +96,7 @@ export function ProviderDetailView({
 			setDraft(serverBaseline);
 			setDraftBaseline(serverBaseline);
 			setReplacingKey(false);
+			setLastCheckedAtMs(null);
 			return;
 		}
 		if (!dirtyRef.current) {
@@ -210,6 +212,7 @@ export function ProviderDetailView({
 				...(trimmedBaseUrl.length > 0 ? { baseUrl: trimmedBaseUrl } : {}),
 				...(!isNew && profile !== undefined ? { profileId: profile.id } : {}),
 			});
+			setLastCheckedAtMs(Date.now());
 			if (mode === "merge") {
 				setDraft((current) => ({
 					...current,
@@ -238,9 +241,7 @@ export function ProviderDetailView({
 		}
 	};
 
-	const handleAddManualModel = () => {
-		const trimmed = manualModelId.trim();
-		if (trimmed.length === 0) return;
+	const handleAddManualModel = (trimmed: string) => {
 		const exists = draft.models.some((model) => model.id === trimmed);
 		setDraft((current) => ({
 			...current,
@@ -248,8 +249,6 @@ export function ProviderDetailView({
 				? current.models.map((model) => (model.id === trimmed ? { ...model, enabled: true } : model))
 				: [...current.models, aiProviderModelSchema.parse({ enabled: true, id: trimmed })],
 		}));
-		setManualModelId("");
-		setManualOpen(false);
 	};
 
 	const handleHeaderToggle = async (nextEnabled: boolean) => {
@@ -279,20 +278,28 @@ export function ProviderDetailView({
 				meta={
 					statusInfo === null
 						? undefined
-						: [
-								<StatusBadge key="status" state={statusInfo.state} label={statusInfo.badgeLabel} />,
-								statusInfo.line,
-							]
+						: lastCheckedAtMs !== null
+							? [<StatusBadge key="checked" state="on" label={formatCheckedAgo(lastCheckedAtMs)} />]
+							: [
+									<StatusBadge key="status" state={statusInfo.state} label={statusInfo.badgeLabel} />,
+									statusInfo.line,
+								]
 				}
 				back={{ label: m.settings_back_to_models(), onBack }}
 				extra={
-					<Switch
-						checked={isNew ? draft.enabled : (profile?.enabled ?? draft.enabled)}
-						disabled={disconnected || busy}
-						loading={togglingEnabled}
-						label={m.settings_ai_providers_enabled()}
-						onCheckedChange={(next) => void handleHeaderToggle(next)}
-					/>
+					<label
+						htmlFor={enableId}
+						className={`inline-flex items-center gap-2 text-sm text-ink ${disconnected || busy ? "opacity-45" : ""}`}
+					>
+						<span>{m.settings_ai_providers_enabled()}</span>
+						<Switch
+							id={enableId}
+							checked={isNew ? draft.enabled : (profile?.enabled ?? draft.enabled)}
+							disabled={disconnected || busy}
+							loading={togglingEnabled}
+							onCheckedChange={(next) => void handleHeaderToggle(next)}
+						/>
+					</label>
 				}
 				actions={
 					isNew
@@ -341,66 +348,22 @@ export function ProviderDetailView({
 					/>
 
 					<section className="flex flex-col gap-3">
-						<div className="flex flex-wrap items-center justify-between gap-3">
-							<div className="min-w-0">
-								<h2 className="text-base font-semibold text-ink">
-									{m.settings_ai_providers_models_heading()}
-								</h2>
-								<p className="text-xs text-muted-foreground tabular-nums">
-									{m.settings_provider_models_summary({
-										total: String(draft.models.length),
-										enabled: String(enabledCount),
-									})}
-								</p>
-							</div>
-							<div className="flex flex-wrap items-center gap-2">
-								<Button
-									size="sm"
-									variant="secondary"
-									disabled={disconnected || busy || discovering || requiresNewKey}
-									loading={discovering}
-									leadingIcon={<RefreshCw aria-hidden="true" />}
-									onClick={() => void handleDiscover("merge")}
-								>
-									{m.settings_provider_rediscover()}
-								</Button>
-								<Button
-									size="sm"
-									variant="secondary"
-									disabled={busy}
-									leadingIcon={<Plus aria-hidden="true" />}
-									onClick={() => setManualOpen((current) => !current)}
-								>
-									{m.settings_provider_add_manual()}
-								</Button>
-							</div>
-						</div>
-
-						{manualOpen ? (
-							<div className="flex items-center gap-2 rounded-xl border border-border bg-card p-3">
-								<Input
-									mono
-									disabled={busy}
-									autoFocus
-									placeholder={m.settings_ai_providers_manual_model_placeholder()}
-									value={manualModelId}
-									onValueChange={setManualModelId}
-									onKeyDown={(e) => {
-										if (e.key === "Enter") {
-											e.preventDefault();
-											handleAddManualModel();
-										}
-									}}
-									className="flex-1"
-								/>
-								<Button size="sm" variant="primary" disabled={busy || manualModelId.trim().length === 0} onClick={handleAddManualModel}>
-									{m.settings_ai_providers_add_model()}
-								</Button>
-							</div>
-						) : null}
+						<ProviderModelsHeader
+							total={draft.models.length}
+							enabledCount={enabledCount}
+							query={modelQuery}
+							busy={busy}
+							disconnected={disconnected}
+							discovering={discovering}
+							requiresNewKey={requiresNewKey}
+							onQueryChange={setModelQuery}
+							onRediscover={() => void handleDiscover("merge")}
+							onAddManualModel={handleAddManualModel}
+						/>
 
 						<ProviderModelTable
 							models={draft.models}
+							query={modelQuery}
 							supportsApiMode={supportsApiMode}
 							disabled={busy}
 							compact={compact}

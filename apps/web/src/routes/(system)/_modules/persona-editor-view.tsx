@@ -237,7 +237,7 @@ export function PersonaEditorView({
 			<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
 				<div className="mx-auto flex w-full max-w-persona flex-col gap-6 pb-8">
 					<div className="grid gap-4 sm:grid-cols-2">
-						<Field label={m.prompts_persona_name()} required>
+						<Field label={m.prompts_persona_name()} required={draft.name.trim().length === 0}>
 							<Input
 								value={draft.name}
 								maxLength={120}
@@ -245,7 +245,10 @@ export function PersonaEditorView({
 								onValueChange={(value) => setDraft((current) => ({ ...current, name: value }))}
 							/>
 						</Field>
-						<Field label={m.settings_personas_field_summary()} required>
+						<Field
+							label={m.settings_personas_field_summary()}
+							required={draft.summary.trim().length === 0}
+						>
 							<Input
 								value={draft.summary}
 								maxLength={1_000}
@@ -257,7 +260,7 @@ export function PersonaEditorView({
 
 					<Field
 						label={m.settings_personas_field_how()}
-						required
+						required={draft.prompt.trim().length === 0}
 						hint={m.settings_personas_char_count({ count: String(draft.prompt.length) })}
 					>
 						<Textarea

@@ -5,6 +5,7 @@ import {
 	Input,
 	NumberInput,
 	PreferenceRow,
+	SegmentedControl,
 	Select,
 	SelectContent,
 	SelectItem,
@@ -105,6 +106,23 @@ export function PolicyFieldRow({
 
 	if (field.kind === "select") {
 		const stringValue = typeof value === "string" ? value : "";
+		if (field.control === "segmented") {
+			return (
+				<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="center">
+					<SegmentedControl
+						size="sm"
+						aria-label={label}
+						disabled={disabled}
+						value={stringValue}
+						onValueChange={(next) => onChange(setPolicyPath(draft, field.key, next))}
+						options={(field.options ?? []).map((option) => ({
+							value: option.value,
+							label: option.label(),
+						}))}
+					/>
+				</PreferenceRow>
+			);
+		}
 		return (
 			<PreferenceRow label={label} hint={hint} modified={modifiedProps}>
 				<Select
@@ -135,7 +153,7 @@ export function PolicyFieldRow({
 				: undefined;
 		const error = numberError(displayValue, field);
 		return (
-			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="start">
+			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="center">
 				<div className="flex flex-col items-end gap-1">
 					{field.optional ? (
 						<Input
@@ -192,20 +210,8 @@ export function PolicyFieldRow({
 			onChange(setPolicyPath(draft, field.key, { ...quiet, ...patch }));
 		};
 		return (
-			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="start">
+			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="center">
 				<div className="flex flex-wrap items-center justify-end gap-2">
-					<Switch
-						aria-label={label}
-						checked={quiet.enabled}
-						disabled={disabled}
-						onCheckedChange={(checked) => {
-							if (onSwitchImmediate) {
-								onSwitchImmediate(`${field.key}.enabled`, checked);
-							} else {
-								onChange(setPolicyPath(draft, field.key, { ...quiet, enabled: checked }));
-							}
-						}}
-					/>
 					{quiet.enabled ? (
 						<div className="flex items-center gap-1.5">
 							<Select
@@ -224,7 +230,9 @@ export function PolicyFieldRow({
 									))}
 								</SelectContent>
 							</Select>
-							<span className="text-xs text-muted-foreground">–</span>
+							<span className="text-xs text-muted-foreground">
+								{m.settings_sessions_quiet_to()}
+							</span>
 							<Select
 								value={String(quiet.endHour)}
 								disabled={disabled}
@@ -243,6 +251,18 @@ export function PolicyFieldRow({
 							</Select>
 						</div>
 					) : null}
+					<Switch
+						aria-label={label}
+						checked={quiet.enabled}
+						disabled={disabled}
+						onCheckedChange={(checked) => {
+							if (onSwitchImmediate) {
+								onSwitchImmediate(`${field.key}.enabled`, checked);
+							} else {
+								onChange(setPolicyPath(draft, field.key, { ...quiet, enabled: checked }));
+							}
+						}}
+					/>
 				</div>
 			</PreferenceRow>
 		);

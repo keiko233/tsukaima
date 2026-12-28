@@ -27,8 +27,11 @@ test.describe("settings sections", () => {
 			await expect(page.getByRole("heading", { level: 1, name: section.heading })).toBeVisible();
 		}
 
-		await expect(page.getByText("Current version", { exact: true })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Health" })).toBeVisible();
+		await expect(page.getByText("Database", { exact: true })).toBeVisible();
+		await expect(page.getByText("Clean-up", { exact: true })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Check for updates" }).first()).toBeVisible();
+		await page.getByRole("button", { name: "Advanced" }).click();
 		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 		await expect(page.locator("body")).not.toContainText("500");
 		await expect(page.locator("body")).not.toContainText("Internal Server Error");
@@ -118,7 +121,12 @@ test.describe("settings sections", () => {
 			page.getByRole("heading", { level: 1, name: "Updates and maintenance" }),
 		).toBeVisible();
 		await expect(page.getByRole("heading", { name: "Health" })).toBeVisible();
-		await expect(page.getByText("Service", { exact: true })).toBeVisible();
+		await expect(page.getByText("Database", { exact: true })).toBeVisible();
+		await expect(page.getByText("Clean-up", { exact: true })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Review list" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Clean up" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Recent updates" })).toBeVisible();
+		await page.getByRole("button", { name: "Advanced" }).click();
 		await expect(page.getByRole("heading", { name: "Log level" })).toBeVisible();
 		await expect(page.getByRole("button", { name: "Open logs" })).toBeVisible();
 

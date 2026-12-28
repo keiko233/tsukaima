@@ -99,7 +99,7 @@ export function ProviderConnectionGroup({
 				{isNew ? (
 					<Field
 						label={m.settings_ai_providers_profile_id()}
-						required
+						required={draft.id.trim().length === 0}
 						{...(idError === undefined ? {} : { error: idError })}
 					>
 						<Input
@@ -115,7 +115,7 @@ export function ProviderConnectionGroup({
 
 				<Field
 					label={m.settings_ai_providers_base_url()}
-					required={draft.kind === "openai-compatible"}
+					required={draft.kind === "openai-compatible" && draft.baseUrl.trim().length === 0}
 					{...(baseUrlError === undefined
 						? draft.kind === "openai-compatible"
 							? { hint: m.settings_ai_providers_base_url_required() }

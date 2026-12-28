@@ -82,7 +82,7 @@ export function PolicyPreviewPanel({
 					</div>
 					<div className="mt-1 flex items-center justify-between border-t border-border pt-2 text-xs text-muted-foreground tabular-nums">
 						{axisTicks.map((tick) => (
-							<span key={tick}>{tick}s</span>
+							<span key={tick}>{m.settings_sessions_preview_sec_tick({ seconds: String(tick) })}</span>
 						))}
 					</div>
 				</div>
