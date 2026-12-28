@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { InboxUpgradeItem } from "@tsukaima/contracts";
 import { Button, ConfirmDialog, KeyValue, type PageHeaderAction } from "@tsukaima/ui";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -39,6 +39,14 @@ export function InboxDetailUpgrade({
 	const { disconnected } = useConnection();
 	const invalidateInbox = useInvalidateInbox();
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const itemId = item.id;
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		registerHandlers?.({});
@@ -53,9 +61,9 @@ export function InboxDetailUpgrade({
 			},
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_upgrade_started());
-				setConfirmOpen(false);
+				if (mountedRef.current) setConfirmOpen(false);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);

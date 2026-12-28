@@ -35,6 +35,14 @@ export function InboxDetailVoice({
 	const invalidateInbox = useInvalidateInbox();
 	const nowMs = useNowTick(1_000);
 	const refreshedAfterExpiry = useRef(false);
+	const mountedRef = useRef(true);
+	const itemId = item.id;
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 
 	const expiresMs = item.expiresAt !== null ? Date.parse(item.expiresAt) : Number.NaN;
 	const hasExpiry = Number.isFinite(expiresMs);
@@ -60,7 +68,7 @@ export function InboxDetailVoice({
 					vars.decision === "approve" ? m.inbox_toast_allowed() : m.inbox_toast_denied(),
 				);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);

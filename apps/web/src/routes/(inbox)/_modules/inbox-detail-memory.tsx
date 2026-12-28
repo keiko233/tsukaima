@@ -12,7 +12,7 @@ import {
 	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { Check } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { client, orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -122,6 +122,14 @@ export function InboxDetailMemory({
 	const [pendingId, setPendingId] = useState<string | null>(null);
 	const [batchRunning, setBatchRunning] = useState(false);
 	const [batchFailure, setBatchFailure] = useState<{ failed: number; total: number } | null>(null);
+	const itemId = item.id;
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		registerHandlers?.({});
@@ -160,18 +168,18 @@ export function InboxDetailMemory({
 	const approveOne = useMutation(
 		orpc.admin.memory.approve.mutationOptions({
 			onError: (error) => {
-				setPendingId(null);
+				if (mountedRef.current) setPendingId(null);
 				toast.error(m.inbox_toast_action_failed({ action: m.inbox_action_remember() }), {
 					description: errorMessage(error),
 				});
 			},
 			onSuccess: async (_row, vars) => {
-				setPendingId(null);
+				if (mountedRef.current) setPendingId(null);
 				toast.success(m.inbox_toast_remembered(), {
 					undo: () => restoreMemories([vars.id]),
 				});
 				await invalidateInbox();
-				if (item.total <= 1) onAnswered(item.id);
+				if (item.total <= 1 && mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);
@@ -179,18 +187,18 @@ export function InboxDetailMemory({
 	const rejectOne = useMutation(
 		orpc.admin.memory.reject.mutationOptions({
 			onError: (error) => {
-				setPendingId(null);
+				if (mountedRef.current) setPendingId(null);
 				toast.error(m.inbox_toast_action_failed({ action: m.inbox_action_dont_remember() }), {
 					description: errorMessage(error),
 				});
 			},
 			onSuccess: async (_row, vars) => {
-				setPendingId(null);
+				if (mountedRef.current) setPendingId(null);
 				toast.success(m.inbox_toast_not_remembered(), {
 					undo: () => restoreMemories([vars.id]),
 				});
 				await invalidateInbox();
-				if (item.total <= 1) onAnswered(item.id);
+				if (item.total <= 1 && mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);
@@ -211,18 +219,18 @@ export function InboxDetailMemory({
 			}
 		}
 
-		setBatchRunning(false);
+		if (mountedRef.current) setBatchRunning(false);
 		await invalidateInbox();
 
-		if (failedCount > 0) {
+		if (failedCount > 0 && mountedRef.current) {
 			setBatchFailure({ failed: failedCount, total: item.memories.length });
 		}
 		if (succeededIds.length > 0) {
 			toast.success(m.inbox_toast_remembered_all({ count: succeededIds.length }), {
 				undo: () => restoreMemories(succeededIds),
 			});
-			if (failedCount === 0 && item.total <= succeededIds.length) {
-				onAnswered(item.id);
+			if (failedCount === 0 && item.total <= succeededIds.length && mountedRef.current) {
+				onAnswered(itemId);
 			}
 		} else if (failedCount > 0) {
 			toast.error(m.inbox_toast_action_failed({ action: m.inbox_action_remember_all() }));

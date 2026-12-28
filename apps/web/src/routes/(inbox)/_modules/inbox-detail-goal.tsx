@@ -15,7 +15,7 @@ import {
 	type StatusKey,
 } from "@tsukaima/ui";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -87,6 +87,14 @@ export function InboxDetailGoal({
 	const invalidateInbox = useInvalidateInbox();
 	const locale = getLocale() === "zh-cn" ? "zh-CN" : "en";
 	const draftKey = `goal-guidance:${item.id}`;
+	const itemId = item.id;
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 	const [guidance, setGuidance] = useState(() => getTextDraft(draftKey));
 	const [stopOpen, setStopOpen] = useState(false);
 
@@ -124,7 +132,7 @@ export function InboxDetailGoal({
 				});
 				clearTextDraft(draftKey);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);
@@ -146,10 +154,10 @@ export function InboxDetailGoal({
 			},
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_goal_stopped());
-				setStopOpen(false);
+				if (mountedRef.current) setStopOpen(false);
 				clearTextDraft(draftKey);
 				await invalidateInbox();
-				onAnswered(item.id);
+				if (mountedRef.current) onAnswered(itemId);
 			},
 		}),
 	);
@@ -163,9 +171,9 @@ export function InboxDetailGoal({
 			},
 			onSuccess: async () => {
 				toast.success(m.inbox_toast_guidance_sent());
-				setGuidance("");
+				if (mountedRef.current) setGuidance("");
 				clearTextDraft(draftKey);
-				await eventsQuery.refetch();
+				if (mountedRef.current) await eventsQuery.refetch();
 			},
 		}),
 	);

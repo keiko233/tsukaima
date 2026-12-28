@@ -14,7 +14,7 @@ import {
 	type PageHeaderAction,
 } from "@tsukaima/ui";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
@@ -51,6 +51,14 @@ export function InboxDetailRequest({
 	const { disconnected } = useConnection();
 	const invalidateInbox = useInvalidateInbox();
 	const draftKey = `request-reason:${item.id}`;
+	const itemId = item.id;
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 	const [reason, setReason] = useState(() => getTextDraft(draftKey));
 	const [pendingAction, setPendingAction] = useState<"approve" | "reject" | null>(null);
 
@@ -70,28 +78,28 @@ export function InboxDetailRequest({
 				);
 			},
 			onSuccess: async (updated) => {
-				setPendingAction(null);
+				if (mountedRef.current) setPendingAction(null);
 				if (updated.status === "approved") {
 					toast.success(m.inbox_toast_allowed());
-					setReason("");
+					if (mountedRef.current) setReason("");
 					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered(item.id);
+					if (mountedRef.current) onAnswered(itemId);
 					return;
 				}
 				if (updated.status === "rejected") {
 					toast.success(m.inbox_toast_denied());
-					setReason("");
+					if (mountedRef.current) setReason("");
 					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered(item.id);
+					if (mountedRef.current) onAnswered(itemId);
 					return;
 				}
 				if (updated.status === "uncertain") {
 					toast.info(m.inbox_request_uncertain());
 					clearTextDraft(draftKey);
 					await invalidateInbox();
-					onAnswered(item.id);
+					if (mountedRef.current) onAnswered(itemId);
 					return;
 				}
 				toast.error(
