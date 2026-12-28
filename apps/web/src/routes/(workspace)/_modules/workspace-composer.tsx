@@ -1,13 +1,7 @@
 "use client";
 
 import { AtSign, FileText, Image as ImageIcon } from "lucide-react";
-import {
-	useEffect,
-	useRef,
-	useState,
-	type ChangeEvent,
-	type KeyboardEvent,
-} from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import type {
 	MediaUploadOutput,
 	MessageDeliveryMode,
@@ -54,16 +48,36 @@ function writeDraft(key: string, value: string): void {
 
 function attachmentToPart(item: UploadedAttachment): MessagePart {
 	if (item.kind === "image") {
-		return { mediaId: item.mediaId, mimeType: item.mimeType, sizeBytes: item.sizeBytes, type: "image" };
+		return {
+			mediaId: item.mediaId,
+			mimeType: item.mimeType,
+			sizeBytes: item.sizeBytes,
+			type: "image",
+		};
 	}
 	if (item.kind === "sticker") {
-		return { mediaId: item.mediaId, mimeType: item.mimeType, sizeBytes: item.sizeBytes, type: "sticker" };
+		return {
+			mediaId: item.mediaId,
+			mimeType: item.mimeType,
+			sizeBytes: item.sizeBytes,
+			type: "sticker",
+		};
 	}
 	if (item.kind === "audio") {
-		return { mediaId: item.mediaId, mimeType: item.mimeType, sizeBytes: item.sizeBytes, type: "audio" };
+		return {
+			mediaId: item.mediaId,
+			mimeType: item.mimeType,
+			sizeBytes: item.sizeBytes,
+			type: "audio",
+		};
 	}
 	if (item.kind === "video") {
-		return { mediaId: item.mediaId, mimeType: item.mimeType, sizeBytes: item.sizeBytes, type: "video" };
+		return {
+			mediaId: item.mediaId,
+			mimeType: item.mimeType,
+			sizeBytes: item.sizeBytes,
+			type: "video",
+		};
 	}
 	return {
 		fileName: item.name,
@@ -86,7 +100,9 @@ export function WorkspaceComposer({
 	readonly isRunning: boolean;
 	readonly disabled?: boolean;
 	readonly sending: boolean;
-	readonly modeRequest?: { readonly mode: "steer" | "interrupt"; readonly nonce: number } | undefined;
+	readonly modeRequest?:
+		| { readonly mode: "steer" | "interrupt"; readonly nonce: number }
+		| undefined;
 	readonly onSend: (input: {
 		mode: MessageDeliveryMode;
 		parts?: MessagePart[];
@@ -107,6 +123,7 @@ export function WorkspaceComposer({
 	const [requestedMode, setRequestedMode] = useState<MessageDeliveryMode | null>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
+	const inFlightRef = useRef(false);
 
 	useEffect(() => {
 		if (!modeRequest) return;
@@ -116,12 +133,22 @@ export function WorkspaceComposer({
 	}, [modeRequest]);
 
 	useEffect(() => {
-		if (!isRunning) setRequestedMode(null);
+		if (!isRunning) {
+			setRequestedMode(null);
+			setCompactMode("follow-up");
+		}
 	}, [isRunning]);
+
+	const activeMode: MessageDeliveryMode = isRunning ? (requestedMode ?? compactMode) : "follow-up";
 
 	const updateText = (next: string) => {
 		setText(next);
 		writeDraft(draftKey, next);
+	};
+
+	const setPendingMode = (next: MessageDeliveryMode) => {
+		setCompactMode(next);
+		setRequestedMode(next);
 	};
 
 	const overLimit = text.length > MAX_CHARS;
@@ -138,11 +165,15 @@ export function WorkspaceComposer({
 	) => {
 		const content = (overrideText ?? text).trim();
 		const parts = overrideParts ?? attachments.map(attachmentToPart);
-		if (disconnected || disabled || sending || uploading) return;
+		if (disconnected || disabled || sending || uploading || inFlightRef.current) return;
 		if (overrideText === undefined && overLimit) return;
 		if (content.length === 0 && parts.length === 0) return;
 
+		const sentRawText = text;
+		const sentRefIds = new Set(references.map((ref) => ref.sessionId));
+		const sentAttachmentIds = new Set(attachments.map((item) => item.mediaId));
 		const finalText = content.length > 0 ? content : attachments.map((a) => a.name).join(", ");
+		inFlightRef.current = true;
 		try {
 			const message = await onSend({
 				mode,
@@ -152,19 +183,34 @@ export function WorkspaceComposer({
 					: { references: references.map((ref) => ({ sessionId: ref.sessionId })) }),
 				text: finalText,
 			});
-			if (
-				message === undefined ||
-				(message.deliveryStatus !== "failed" && message.deliveryStatus !== "uncertain")
-			) {
+			const confirmed =
+				message !== undefined &&
+				message.deliveryStatus !== "failed" &&
+				message.deliveryStatus !== "uncertain";
+			if (confirmed) {
 				if (overrideText === undefined) {
-					updateText("");
-					setReferences([]);
-					setAttachments([]);
-					setRequestedMode(null);
+					setText((current) => {
+						const next =
+							current === sentRawText
+								? ""
+								: current.startsWith(sentRawText)
+									? current.slice(sentRawText.length)
+									: current;
+						writeDraft(draftKey, next);
+						return next;
+					});
+					setReferences((current) => current.filter((ref) => !sentRefIds.has(ref.sessionId)));
+					setAttachments((current) =>
+						current.filter((item) => !sentAttachmentIds.has(item.mediaId)),
+					);
 				}
+				setRequestedMode(null);
+				setCompactMode("follow-up");
 			}
 		} catch {
-			// Error toast is emitted by caller; keep draft, references, and attachments intact.
+			// Error toast is emitted by caller; keep draft, references, attachments, and mode intact.
+		} finally {
+			inFlightRef.current = false;
 		}
 	};
 
@@ -179,7 +225,7 @@ export function WorkspaceComposer({
 		}
 		if (!event.shiftKey && !event.altKey) {
 			event.preventDefault();
-			void submit(isRunning ? (requestedMode ?? "follow-up") : "follow-up");
+			void submit(activeMode);
 		}
 	};
 
@@ -326,10 +372,9 @@ export function WorkspaceComposer({
 						canSubmit={canSubmit}
 						sending={sending}
 						uploading={uploading}
-						requestedMode={requestedMode}
-						compactMode={compactMode}
+						activeMode={activeMode}
 						fileInputRef={fileInputRef}
-						onCompactModeChange={setCompactMode}
+						onModeChange={setPendingMode}
 						onAddReference={addReference}
 						onAppendTranscript={(spoken) =>
 							updateText(text.trim().length === 0 ? spoken : `${text.trimEnd()} ${spoken}`)

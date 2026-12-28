@@ -106,5 +106,19 @@
 	"workspace_diff_files_back": "Changed files",
 	"workspace_diff_comment_sent": "Comments sent to Tsukaima",
 	"workspace_diff_comment_send_failed": "Could not send review comments",
-	"workspace_diff_select_file": "Select a file to inspect its changes."
+	"workspace_diff_select_file": "Select a file to inspect its changes.",
+	"workspace_review_tab_diff": "Diff",
+	"workspace_review_tab_code": "Code",
+	"workspace_submit_disabled_running": "Wait for the current run to finish before submitting for review.",
+	"workspace_merge_no_target_branch": "Cannot merge right now: the repository has no active target branch (detached HEAD). Check out a local branch before merging.",
+	"workspace_merge_files_label": "Files to merge",
+	"workspace_proposal_changed_reload": "This proposal changed since you opened it. The latest diff has been reloaded — review it again before approving or merging.",
+	"workspace_open_git_identity_setting": "Open Git identity setting",
+	"workspace_reason_git_identity_missing": "Git author identity is not configured. Set a name and email in System settings, then try again.",
+	"workspace_reason_proposal_checksum_mismatch": "The proposal diff changed since it was loaded. Review the reloaded diff again before approving or merging.",
+	"workspace_reason_proposal_stale": "The proposal is out of date with the latest revision. Review the reloaded diff again before approving or merging.",
+	"workspace_reason_proposal_commit_failed": "Could not commit pending worktree changes for this proposal. Check the worktree status and git identity, then try again.",
+	"workspace_reason_proposal_forbidden_file": "A changed file is not allowed in a proposal (for example, a restricted or unsafe file path). Remove or revert it and submit again.",
+	"workspace_reason_proposal_submodule_forbidden": "Git submodule changes cannot be submitted in a proposal. Revert the submodule change and try again.",
+	"workspace_reason_proposal_symlink_escape": "A symlink points outside the workspace directory and was blocked. Remove or fix the symlink and try again."
 }

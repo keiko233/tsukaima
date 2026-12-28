@@ -35,11 +35,16 @@ export function todoStatusKey(status: WorkspaceTodo["status"]): StatusKey {
 	}
 }
 
-export function gitStatusWord(status: string): { readonly label: string; readonly className: string } {
+export function gitStatusWord(status: string): {
+	readonly label: string;
+	readonly className: string;
+} {
 	const code = status.trim();
-	if (code.startsWith("D")) return { label: m.workspace_file_deleted(), className: "text-destructive" };
+	if (code.startsWith("D"))
+		return { label: m.workspace_file_deleted(), className: "text-destructive" };
 	if (code.startsWith("A")) return { label: m.workspace_file_added(), className: "text-success" };
-	if (code === "??") return { label: m.workspace_file_untracked(), className: "text-muted-foreground" };
+	if (code === "??")
+		return { label: m.workspace_file_untracked(), className: "text-muted-foreground" };
 	if (code.startsWith("R")) return { label: m.workspace_file_renamed(), className: "text-warning" };
 	return { label: m.workspace_file_modified(), className: "text-warning" };
 }
@@ -49,7 +54,9 @@ export function WorkspaceTodosList({ todos }: { readonly todos: readonly Workspa
 	return (
 		<section className="space-y-2">
 			<SectionLabel
-				count={todos.length > 0 ? m.workspace_todos_count({ done, total: todos.length }) : undefined}
+				count={
+					todos.length > 0 ? m.workspace_todos_count({ done, total: todos.length }) : undefined
+				}
 				className="px-0 pt-0"
 			>
 				{m.workspace_todos_title()}
@@ -60,7 +67,11 @@ export function WorkspaceTodosList({ todos }: { readonly todos: readonly Workspa
 				<ul className="space-y-2">
 					{todos.map((todo) => (
 						<li key={todo.id} className="flex items-start gap-2 text-sm text-ink">
-							<StatusIcon state={todoStatusKey(todo.status)} size={16} className="mt-0.5 shrink-0" />
+							<StatusIcon
+								state={todoStatusKey(todo.status)}
+								size={16}
+								className="mt-0.5 shrink-0"
+							/>
 							<span className={todo.status === "completed" ? "text-ink-soft" : "text-ink"}>
 								{todo.content}
 							</span>
@@ -91,9 +102,7 @@ export function WorkspaceProgressTab({
 	const policy = useQuery(
 		orpc.admin.policies.get.queryOptions({ input: { conversationId: sessionId } }),
 	);
-	const stats = useQuery(
-		orpc.admin.sessions.contextStats.queryOptions({ input: { sessionId } }),
-	);
+	const stats = useQuery(orpc.admin.sessions.contextStats.queryOptions({ input: { sessionId } }));
 	const git = useQuery({
 		...orpc.admin.workspace.git.queryOptions({ input: { sessionId } }),
 		enabled: workspaceDetail !== undefined && !nonCoding,
@@ -162,10 +171,7 @@ export function WorkspaceProgressTab({
 
 			{!nonCoding ? (
 				<section className="space-y-2 border-t border-border pt-3">
-					<SectionLabel
-						count={files.length > 0 ? files.length : undefined}
-						className="px-0 pt-0"
-					>
+					<SectionLabel count={files.length > 0 ? files.length : undefined} className="px-0 pt-0">
 						{m.workspace_panel_tab_changes()}
 					</SectionLabel>
 					{git.isPending ? (
@@ -203,6 +209,12 @@ export function WorkspaceProgressTab({
 												>
 													{file.path}
 												</span>
+												{file.additions !== undefined && file.deletions !== undefined ? (
+													<span className="flex shrink-0 items-center gap-1 font-mono tabular-nums">
+														<span className="text-success">+{file.additions}</span>
+														<span className="text-destructive">−{file.deletions}</span>
+													</span>
+												) : null}
 												<span className={`shrink-0 ${badge.className}`}>{badge.label}</span>
 											</a>
 										</li>

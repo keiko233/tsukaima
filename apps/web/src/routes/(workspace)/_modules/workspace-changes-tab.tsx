@@ -88,6 +88,12 @@ export function WorkspaceChangesTab({
 										{comments}
 									</span>
 								) : null}
+								{file.additions !== undefined && file.deletions !== undefined ? (
+									<span className="flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums">
+										<span className="text-success">+{file.additions}</span>
+										<span className="text-destructive">−{file.deletions}</span>
+									</span>
+								) : null}
 								<span className={cn("shrink-0 text-xs", badge.className)}>{badge.label}</span>
 							</a>
 						</li>

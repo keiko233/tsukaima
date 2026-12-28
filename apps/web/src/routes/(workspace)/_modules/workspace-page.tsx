@@ -46,9 +46,11 @@ import {
 import { WorkspaceInlineDiff } from "./workspace-inline-diff";
 import { WorkspacePanel } from "./workspace-panel";
 import { WorkspaceTodosList } from "./workspace-progress-tab";
+import { useWorkspaceProposalSubmit } from "./workspace-proposal-errors";
 import {
-	canSubmitWorkspaceProposal,
 	findActionableProposal,
+	getWorkspaceSubmitState,
+	type ProposalMergeRequest,
 } from "./workspace-review-store";
 
 export { WorkspaceEmptyState };
@@ -77,8 +79,9 @@ export function WorkspacePage({
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [mobileTab, setMobileTab] = useState<MobileWorkspaceTab>("process");
 	const [modeRequest, setModeRequest] = useState<{ mode: "steer" | "interrupt"; nonce: number }>();
-	const [mergeTarget, setMergeTarget] = useState<WorkspaceProposalSummary | null>(null);
+	const [mergeTarget, setMergeTarget] = useState<ProposalMergeRequest | null>(null);
 	const [rejectTarget, setRejectTarget] = useState<WorkspaceProposalSummary | null>(null);
+	const submitProposal = useWorkspaceProposalSubmit(sessionId);
 
 	const transcript = useSessionTranscript(sessionId);
 	const liveBaseline = useLiveBaseline(sessionId);
@@ -103,20 +106,8 @@ export function WorkspacePage({
 		}),
 	);
 
-	const submitProposal = useMutation(
-		orpc.admin.workspace.proposals.submit.mutationOptions({
-			onError: (error) =>
-				toast.error(m.workspace_submit_review_failed(), { description: errorMessage(error) }),
-			onSuccess: async () => {
-				toast.success(m.workspace_submit_review_done());
-				await queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() });
-			},
-		}),
-	);
-
 	const detail = transcript.session.data;
 	const inChangesView = view === "changes" && !nonCoding;
-
 	const openChangesView = (file?: string) => {
 		void navigate({
 			params: { sessionId },
@@ -124,22 +115,13 @@ export function WorkspacePage({
 			to: "/workspace/$sessionId",
 		});
 	};
-
 	const closeChangesView = () => {
-		void navigate({
-			params: { sessionId },
-			search: {},
-			to: "/workspace/$sessionId",
-		});
+		void navigate({ params: { sessionId }, search: {}, to: "/workspace/$sessionId" });
 	};
-
 	const backProp = compact
 		? {
 				label: inChangesView ? m.workspace_diff_back() : m.shell_nav_workspace(),
-				onBack: () => {
-					if (inChangesView) closeChangesView();
-					else void navigate({ to: "/workspace" });
-				},
+				onBack: () => (inChangesView ? closeChangesView() : void navigate({ to: "/workspace" })),
 			}
 		: undefined;
 
@@ -157,7 +139,6 @@ export function WorkspacePage({
 			</div>
 		);
 	}
-
 	if (transcript.session.isError) {
 		return (
 			<div className="flex h-full min-h-0 flex-col">
@@ -172,7 +153,6 @@ export function WorkspacePage({
 			</div>
 		);
 	}
-
 	if (!detail) {
 		return (
 			<div className="flex h-full min-h-0 flex-col">
@@ -191,10 +171,12 @@ export function WorkspacePage({
 				.flatMap((chat) => chat.sessions)
 				.find((item) => item.id === parentSessionId)?.title
 		: undefined;
-	const changedFileCount = nonCoding ? undefined : gitStatus.data?.files.length;
+	const changedFileCount = nonCoding
+		? undefined
+		: (gitStatus.data?.totals?.files ?? gitStatus.data?.files.length);
 	const todos = workspaceDetail?.todos ?? [];
 	const doneTodos = todos.filter((todo) => todo.status === "completed").length;
-	const canSubmitReview = canSubmitWorkspaceProposal({
+	const submitState = getWorkspaceSubmitState({
 		changedFileCount: changedFileCount ?? 0,
 		isRunning: transcript.active,
 		workspaceDetail,
@@ -219,10 +201,7 @@ export function WorkspacePage({
 							: m.chats_restored_toast({ title: detail.title }),
 						{
 							undo: async () => {
-								await updateSession.mutateAsync({
-									sessionId: detail.id,
-									status: previousStatus,
-								});
+								await updateSession.mutateAsync({ sessionId: detail.id, status: previousStatus });
 								await Promise.all([
 									invalidateChats(),
 									queryClient.invalidateQueries({ queryKey: orpc.admin.workspace.key() }),
@@ -235,7 +214,12 @@ export function WorkspacePage({
 		);
 	};
 
-	const extraPrimaryActions: PageHeaderAction[] = canSubmitReview
+	const submitDisabledReason =
+		submitState.show && submitState.disabled && submitState.reason === "running"
+			? m.workspace_submit_disabled_running()
+			: undefined;
+
+	const extraPrimaryActions: PageHeaderAction[] = submitState.show
 		? [
 				{
 					id: "submit-review",
@@ -243,8 +227,11 @@ export function WorkspacePage({
 					icon: <GitPullRequest aria-hidden="true" />,
 					primary: true,
 					loading: submitProposal.isPending,
-					disabled: disconnected || submitProposal.isPending,
-					onSelect: () => submitProposal.mutate({ sessionId: detail.id }),
+					disabled: disconnected || submitState.disabled || submitProposal.isPending,
+					...(submitDisabledReason ? { description: submitDisabledReason } : {}),
+					onSelect: () => {
+						if (!submitState.disabled) submitProposal.submit();
+					},
 				},
 			]
 		: [];
@@ -255,16 +242,16 @@ export function WorkspacePage({
 		changedFileCount,
 		archived,
 	});
-
 	const actions = buildWorkspaceHeaderActions({
 		active: transcript.active,
+		stopping: transcript.aborting,
 		archived,
 		voiceCallOpen,
 		disconnected,
 		inspectorToggle,
 		density,
 		extraPrimaryActions,
-		onAbort: () => transcript.stop(),
+		onAbort: () => void transcript.stop(),
 		onRename: () => setRenameOpen(true),
 		onEditTags: () => setTagsOpen(true),
 		onOpenVoiceCall: () => setVoiceCallOpen(true),
@@ -280,6 +267,13 @@ export function WorkspacePage({
 				<PageHeader
 					title={workspaceDetail?.workspace.title ?? detail.title}
 					meta={metaItems}
+					{...(submitDisabledReason
+						? {
+								extra: (
+									<span className="text-xs text-muted-foreground">{submitDisabledReason}</span>
+								),
+							}
+						: {})}
 					{...(backProp ? { back: backProp } : {})}
 					actions={actions}
 				/>
@@ -291,12 +285,8 @@ export function WorkspacePage({
 						onSelectFile={(file) => openChangesView(file)}
 						onBack={closeChangesView}
 						actionableProposal={actionableProposal}
-						onApproveMerge={() => {
-							if (actionableProposal) setMergeTarget(actionableProposal);
-						}}
-						onSendComments={async (text) => {
-							await transcript.send({ mode: "follow-up", text });
-						}}
+						onApproveMerge={(request) => setMergeTarget(request)}
+						onSendComments={async (text) => transcript.send({ mode: "follow-up", text })}
 					/>
 				) : (
 					<>
@@ -402,7 +392,12 @@ export function WorkspacePage({
 						changedFileCount={changedFileCount}
 						onOpenFile={openChangesView}
 						onRetryWorkspace={() => void workspace.refetch()}
-						onApproveMergeProposal={(proposal) => setMergeTarget(proposal)}
+						onApproveMergeProposal={(proposal) =>
+							setMergeTarget({
+								proposal,
+								targetBranch: workspaceDetail?.targetBranch ?? null,
+							})
+						}
 						onRejectProposal={(proposal) => setRejectTarget(proposal)}
 					/>
 				</Inspector>

@@ -1,15 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-	ArrowUp,
-	AtSign,
-	ChevronDown,
-	ListEnd,
-	Paperclip,
-	Search,
-	Zap,
-} from "lucide-react";
+import { ArrowUp, AtSign, ChevronDown, ListEnd, Paperclip, Search, Zap } from "lucide-react";
 import { useState, type RefObject } from "react";
 import type { MessageDeliveryMode, MessagePart } from "@tsukaima/contracts";
 import {
@@ -41,10 +33,9 @@ export function WorkspaceComposerToolbar({
 	canSubmit,
 	sending,
 	uploading,
-	requestedMode,
-	compactMode,
+	activeMode,
 	fileInputRef,
-	onCompactModeChange,
+	onModeChange,
 	onAddReference,
 	onAppendTranscript,
 	onSendVoice,
@@ -56,10 +47,9 @@ export function WorkspaceComposerToolbar({
 	readonly canSubmit: boolean;
 	readonly sending: boolean;
 	readonly uploading: boolean;
-	readonly requestedMode: MessageDeliveryMode | null;
-	readonly compactMode: MessageDeliveryMode;
+	readonly activeMode: MessageDeliveryMode;
 	readonly fileInputRef: RefObject<HTMLInputElement | null>;
-	readonly onCompactModeChange: (next: MessageDeliveryMode) => void;
+	readonly onModeChange: (next: MessageDeliveryMode) => void;
 	readonly onAddReference: (ref: { kind: string; sessionId: string; title: string }) => void;
 	readonly onAppendTranscript: (spoken: string) => void;
 	readonly onSendVoice: (payload: { parts: MessagePart[]; text: string }) => Promise<void>;
@@ -79,16 +69,16 @@ export function WorkspaceComposerToolbar({
 	});
 
 	const compactModeLabel =
-		compactMode === "steer"
+		activeMode === "steer"
 			? m.delivery_mode_steer()
-			: compactMode === "interrupt"
+			: activeMode === "interrupt"
 				? m.delivery_mode_interrupt()
 				: m.workspace_composer_compact_mode();
 
 	const primaryLabel = isRunning
-		? requestedMode === "interrupt"
+		? activeMode === "interrupt"
 			? m.workspace_composer_interrupt_send()
-			: requestedMode === "steer"
+			: activeMode === "steer"
 				? m.workspace_composer_steer()
 				: m.workspace_composer_queue()
 		: m.workspace_composer_send();
@@ -194,7 +184,7 @@ export function WorkspaceComposerToolbar({
 							<MenuContent side="top" align="start" title={m.workspace_composer_send_options()}>
 								<MenuItem
 									icon={<ListEnd aria-hidden="true" />}
-									onSelect={() => onCompactModeChange("follow-up")}
+									onSelect={() => onModeChange("follow-up")}
 								>
 									<div className="flex flex-col">
 										<span>{m.delivery_mode_follow_up()}</span>
@@ -205,7 +195,7 @@ export function WorkspaceComposerToolbar({
 								</MenuItem>
 								<MenuItem
 									icon={<ArrowUp aria-hidden="true" />}
-									onSelect={() => onCompactModeChange("steer")}
+									onSelect={() => onModeChange("steer")}
 								>
 									<div className="flex flex-col">
 										<span>{m.delivery_mode_steer()}</span>
@@ -216,7 +206,7 @@ export function WorkspaceComposerToolbar({
 								</MenuItem>
 								<MenuItem
 									icon={<Zap aria-hidden="true" />}
-									onSelect={() => onCompactModeChange("interrupt")}
+									onSelect={() => onModeChange("interrupt")}
 								>
 									<div className="flex flex-col">
 										<span>{m.delivery_mode_interrupt()}</span>
@@ -245,10 +235,11 @@ export function WorkspaceComposerToolbar({
 					<Button
 						size="sm"
 						variant="primary"
+						aria-label={primaryLabel}
 						loading={sending}
 						disabled={!canSubmit}
 						leadingIcon={<ArrowUp aria-hidden="true" />}
-						onClick={() => onSubmit(isRunning ? (requestedMode ?? compactMode) : "follow-up")}
+						onClick={() => onSubmit(activeMode)}
 					>
 						<span className="max-md:hidden">{primaryLabel}</span>
 					</Button>
@@ -271,16 +262,10 @@ export function WorkspaceComposerToolbar({
 								>
 									{m.workspace_composer_queue()}
 								</MenuItem>
-								<MenuItem
-									icon={<ArrowUp aria-hidden="true" />}
-									onSelect={() => onSubmit("steer")}
-								>
+								<MenuItem icon={<ArrowUp aria-hidden="true" />} onSelect={() => onSubmit("steer")}>
 									{m.workspace_composer_steer()}
 								</MenuItem>
-								<MenuItem
-									icon={<Zap aria-hidden="true" />}
-									onSelect={() => onSubmit("interrupt")}
-								>
+								<MenuItem icon={<Zap aria-hidden="true" />} onSelect={() => onSubmit("interrupt")}>
 									{m.workspace_composer_interrupt_send()}
 								</MenuItem>
 							</MenuContent>
