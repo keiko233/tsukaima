@@ -56,7 +56,6 @@
 	"library_media_filtered_empty_body": "试试调整或清除当前筛选条件。",
 	"library_media_clear_filters": "清除筛选",
 	"library_media_error_title": "无法加载媒体",
-	"library_media_error_retry": "重试",
 	"library_media_load_more": "加载更多",
 	"library_media_loading": "正在加载媒体",
 	"library_media_today": "今天",

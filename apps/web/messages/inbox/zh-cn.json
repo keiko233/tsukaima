@@ -11,7 +11,6 @@
 	"inbox_waiting_run": "运行暂停了 {duration}",
 	"inbox_duration_seconds": "{seconds} 秒",
 	"inbox_duration_minutes": "{minutes} 分钟",
-	"inbox_duration_minutes_seconds": "{minutes} 分 {seconds} 秒",
 	"inbox_duration_hours_minutes": "{hours} 小时 {minutes} 分",
 	"inbox_time_yesterday": "昨天",
 	"inbox_task_title_approval": "要运行 {tool}",
