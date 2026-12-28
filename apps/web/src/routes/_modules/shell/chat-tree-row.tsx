@@ -183,7 +183,7 @@ export function SingleSessionChatRow({
 						</span>
 					</span>
 				</TreeItemLabel>
-				<span className="shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+				<span className="w-0 shrink-0 overflow-hidden group-hover/row:w-auto group-focus-within/row:w-auto max-md:w-auto">
 					<RowMenu
 						disabled={disconnected}
 						label={m.chats_session_menu({ item: session.title })}
@@ -266,7 +266,7 @@ export function MultiSessionChatRow({
 						</span>
 					</span>
 				</TreeItemLabel>
-				<span className="shrink-0 opacity-0 transition-opacity group-hover/chat:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+				<span className="w-0 shrink-0 overflow-hidden group-hover/chat:w-auto group-focus-within/chat:w-auto max-md:w-auto">
 					<RowMenu
 						disabled={disconnected}
 						label={m.chats_session_menu({ item: chat.title })}
@@ -332,7 +332,7 @@ export function MultiSessionChatRow({
 										running={runningSessions.has(session.id)}
 									/>
 								</TreeItemLabel>
-								<span className="shrink-0 opacity-0 transition-opacity group-hover/session:opacity-100 focus-within:opacity-100 max-md:opacity-100">
+								<span className="w-0 shrink-0 overflow-hidden group-hover/session:w-auto group-focus-within/session:w-auto max-md:w-auto">
 									<RowMenu
 										disabled={disconnected}
 										label={m.chats_session_menu({ item: session.title })}

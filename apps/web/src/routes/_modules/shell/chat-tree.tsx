@@ -210,7 +210,6 @@ export function ChatTree({
 
 	const buildSessionActions = (chat: ChatSummary, session: SessionSummary): RowAction[] => {
 		const isExternal = chat.kind === "private" || chat.kind === "group";
-		const hasSiblings = chat.sessions.length > 1;
 		const actions: RowAction[] = [
 			{
 				icon: <ExternalLink aria-hidden="true" />,
@@ -236,7 +235,7 @@ export function ChatTree({
 				label: m.restore(),
 				onSelect: () => archiveOrRestore(session, "active"),
 			});
-		} else if (!(session.isReceiving && hasSiblings)) {
+		} else if (!session.isReceiving) {
 			actions.push({
 				icon: <Archive aria-hidden="true" />,
 				label: m.archive(),

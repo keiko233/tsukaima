@@ -306,7 +306,7 @@ export function DeleteSessionDialog({
 	const canOfferArchive =
 		session !== null &&
 		session.status !== "archived" &&
-		!(session.isReceiving && !isLastSession) &&
+		!session.isReceiving &&
 		onArchiveInstead !== undefined;
 
 	const descriptionParts =

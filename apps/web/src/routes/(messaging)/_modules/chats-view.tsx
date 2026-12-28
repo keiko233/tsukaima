@@ -10,6 +10,7 @@ import { useLiveBaseline } from "@/lib/live-baseline-store";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
+import { useMediaQuery } from "../../_modules/hooks/use-media-query";
 import {
 	DeleteSessionDialog,
 	RenameSessionDialog,
@@ -34,6 +35,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 	const toast = useToast();
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
+	const compact = useMediaQuery("(max-width: 767px)");
 	const { disconnected } = useConnection();
 	const invalidateChats = useInvalidateChats();
 	const inspectorToggle = useInspectorToggle();
@@ -89,12 +91,16 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 	);
 	const cachedSession = cachedChat?.sessions.find((session) => session.id === sessionId);
 
+	const backProp = compact
+		? { label: m.shell_nav_chats(), onBack: () => void navigate({ to: "/" }) }
+		: undefined;
+
 	if (transcript.session.isPending) {
 		return (
 			<div className="flex h-full min-h-0 flex-col">
 				<PageHeader
 					title={cachedChat?.title ?? m.loading()}
-					back={{ label: m.shell_nav_chats(), onBack: () => void navigate({ to: "/" }) }}
+					{...(backProp ? { back: backProp } : {})}
 					actions={[inspectorToggle]}
 				/>
 				<div className="flex-1 p-6">
@@ -109,7 +115,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 			<div className="flex h-full min-h-0 flex-col">
 				<PageHeader
 					title={cachedChat?.title ?? m.tab_chats()}
-					back={{ label: m.shell_nav_chats(), onBack: () => void navigate({ to: "/" }) }}
+					{...(backProp ? { back: backProp } : {})}
 				/>
 				<div className="grid flex-1 place-items-center p-6">
 					<ErrorState
@@ -127,7 +133,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 			<div className="flex h-full min-h-0 flex-col">
 				<PageHeader
 					title={m.tab_chats()}
-					back={{ label: m.shell_nav_chats(), onBack: () => void navigate({ to: "/" }) }}
+					{...(backProp ? { back: backProp } : {})}
 				/>
 				<div className="grid flex-1 place-items-center p-6">
 					<EmptyState
@@ -230,7 +236,6 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 		archived,
 		isExternal,
 		isReceiving: detail.isReceiving,
-		hasMultipleSessions,
 		voiceCallOpen,
 		disconnected,
 		inspectorToggle,
@@ -250,10 +255,7 @@ export function ChatsView({ sessionId }: { readonly sessionId: string }) {
 				<PageHeader
 					title={detail.chat.title}
 					meta={metaItems}
-					back={{
-						label: m.shell_nav_chats(),
-						onBack: () => void navigate({ to: "/" }),
-					}}
+					{...(backProp ? { back: backProp } : {})}
 					actions={actions}
 				/>
 				<ChatsBaselineBanner baseline={liveBaseline ?? detail.baseline} />

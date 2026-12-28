@@ -64,7 +64,6 @@ export function buildChatsHeaderActions({
 	archived,
 	isExternal,
 	isReceiving,
-	hasMultipleSessions,
 	voiceCallOpen,
 	disconnected,
 	inspectorToggle,
@@ -80,7 +79,6 @@ export function buildChatsHeaderActions({
 	readonly archived: boolean;
 	readonly isExternal: boolean;
 	readonly isReceiving: boolean;
-	readonly hasMultipleSessions: boolean;
 	readonly voiceCallOpen: boolean;
 	readonly disconnected: boolean;
 	readonly inspectorToggle: PageHeaderAction;
@@ -144,7 +142,7 @@ export function buildChatsHeaderActions({
 						onSelect: onRestore,
 					},
 				]
-			: !(isReceiving && hasMultipleSessions)
+			: !isReceiving
 				? [
 						{
 							id: "archive",

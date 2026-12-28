@@ -29,20 +29,33 @@ test.describe("WebUI messaging", () => {
 		).toHaveCount(0);
 	});
 
-	test("archives and undoes a session from the tree menu (P-CH-23, P-CH-25)", async ({ page }) => {
+	test("archives and undoes a non-receiving session from the tree menu (P-CH-23, P-CH-25)", async ({
+		page,
+	}) => {
 		await openAuthenticatedPage(page);
 		const title = `Archive undo ${Date.now()}`;
 		await createLocalChat(page, title);
 
-		const sessionMenu = page.getByRole("button", { name: `Actions for ${title} session` });
-		await sessionMenu.focus();
-		await expect(sessionMenu).toBeVisible();
-		await sessionMenu.click();
+		// Add a second (non-receiving) session so the server permits archiving it.
+		const firstMenu = page.getByRole("button", { name: `Actions for ${title} session` });
+		await firstMenu.focus();
+		await expect(firstMenu).toBeVisible();
+		await firstMenu.click();
+		await page.getByRole("menuitem", { name: "New session" }).click();
+		const secondTitle = `${title} extra`;
+		await page.getByLabel("First session name").fill(secondTitle);
+		await page.getByRole("button", { name: "Create", exact: true }).click();
+		await expect(page.getByRole("tree", { name: "Chats" }).getByText(secondTitle)).toBeVisible();
+
+		const secondMenu = page.getByRole("button", { name: `Actions for ${secondTitle}` });
+		await secondMenu.focus();
+		await expect(secondMenu).toBeVisible();
+		await secondMenu.click();
 		await page.getByRole("menuitem", { name: "Archive" }).click();
 
-		await expect(page.getByText(`Archived “${title} session”`)).toBeVisible();
+		await expect(page.getByText(`Archived “${secondTitle}”`)).toBeVisible();
 		await page.getByRole("button", { name: "Undo" }).click();
-		await expect(page.getByRole("tree", { name: "Chats" }).getByText(title)).toBeVisible();
+		await expect(page.getByRole("tree", { name: "Chats" }).getByText(secondTitle)).toBeVisible();
 	});
 
 	test("fits mobile header and footer without horizontal overflow (P-CH-26)", async ({
