@@ -187,6 +187,7 @@
 	"settings_personas_duplicate_suffix": " (copy)",
 	"settings_personas_set_global_done": "Set “{name}” as global default",
 	"settings_personas_voice_off": "The speech plugin is off.",
+	"settings_personas_voice_hint": "Used only for voice replies and calls",
 	"settings_personas_prompt_reset_done": "Reset “{name}” to built-in",
 	"settings_personas_prompt_conflict": "This prompt was changed elsewhere.",
 	"settings_personas_prompt_show_latest": "Show latest",

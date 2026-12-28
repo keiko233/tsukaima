@@ -187,6 +187,7 @@
 	"settings_personas_duplicate_suffix": "（副本）",
 	"settings_personas_set_global_done": "已将「{name}」设为全局默认",
 	"settings_personas_voice_off": "语音插件未启用。",
+	"settings_personas_voice_hint": "只在发语音和通话时使用",
 	"settings_personas_prompt_reset_done": "已将「{name}」恢复内置",
 	"settings_personas_prompt_conflict": "这段提示词刚被别处改过。",
 	"settings_personas_prompt_show_latest": "查看最新",
