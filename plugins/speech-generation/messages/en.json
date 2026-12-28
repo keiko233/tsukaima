@@ -92,5 +92,9 @@
 	"sidebar_workspace": "Workspace",
 	"sidebar_profiles": "Profiles",
 	"sidebar_no_profiles": "No voice profiles yet",
-	"stat_conversation_overrides": "Conversation overrides"
+	"stat_conversation_overrides": "Conversation overrides",
+	"profiles_delete_title": "Delete voice profile “{name}”?",
+	"profiles_delete_description": "This removes the voice profile and its clip bindings. Existing generated audio is unaffected.",
+	"profiles_delete_confirm": "Delete profile",
+	"profiles_delete_cancel": "Cancel"
 }

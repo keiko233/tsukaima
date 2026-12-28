@@ -5,18 +5,6 @@ import {
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
-	EditorialDialog,
-	EditorialDialogClose,
-	EditorialDialogContent,
-	EditorialDialogDescription,
-	EditorialDialogTitle,
-	EditorialDialogTrigger,
-	EditorialPopover,
-	EditorialPopoverClose,
-	EditorialPopoverContent,
-	EditorialPopoverDescription,
-	EditorialPopoverTitle,
-	EditorialPopoverTrigger,
 	KeyValue,
 	PageHeader,
 	PreferenceRow,
@@ -135,37 +123,6 @@ describe("editorial overlays and migrated content rendering", () => {
 		expect(html).toContain("Closed summary");
 		expect(html).not.toContain("Closed details");
 		expect(html).toContain("Open details");
-	});
-
-	test("renders open dialogs and popovers with accessible names", () => {
-		const html = renderToString(
-			<>
-				<EditorialDialog defaultOpen>
-					<EditorialDialogTrigger>Edit entry</EditorialDialogTrigger>
-					<EditorialDialogContent>
-						<EditorialDialogTitle>Entry details</EditorialDialogTitle>
-						<EditorialDialogDescription>Change the entry</EditorialDialogDescription>
-						<EditorialDialogClose>Finish editing</EditorialDialogClose>
-					</EditorialDialogContent>
-				</EditorialDialog>
-				<EditorialPopover defaultOpen>
-					<EditorialPopoverTrigger>More</EditorialPopoverTrigger>
-					<EditorialPopoverContent>
-						<EditorialPopoverTitle>More actions</EditorialPopoverTitle>
-						<EditorialPopoverDescription>Choose an action</EditorialPopoverDescription>
-						<EditorialPopoverClose>Close actions</EditorialPopoverClose>
-					</EditorialPopoverContent>
-				</EditorialPopover>
-			</>,
-		);
-		expect(html).toContain('role="dialog"');
-		expect(html).toContain("Edit entry");
-		expect(html).toContain("Entry details");
-		expect(html).toContain("Change the entry");
-		expect(html).toContain("Finish editing");
-		expect(html).toContain("More actions");
-		expect(html).toContain("Choose an action");
-		expect(html).toContain("Close actions");
 	});
 });
 

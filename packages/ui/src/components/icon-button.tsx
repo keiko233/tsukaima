@@ -1,11 +1,11 @@
 "use client";
 
 import { Button as UiButton } from "@ui-sdk/react/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import { LoaderCircle } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { cn } from "../lib/utils.ts";
 import type { ButtonProps, ControlSize } from "./button.tsx";
+import { Tooltip } from "./tooltip.tsx";
 
 export interface IconButtonProps extends Omit<
 	ButtonProps,
@@ -71,15 +71,5 @@ export function IconButton({
 		</UiButton>
 	);
 
-	return (
-		<Tooltip delay={400}>
-			<TooltipTrigger render={button} />
-			<TooltipContent
-				sideOffset={6}
-				className="z-80 rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground shadow-floating"
-			>
-				{label}
-			</TooltipContent>
-		</Tooltip>
-	);
+	return <Tooltip content={label}>{button}</Tooltip>;
 }

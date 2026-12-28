@@ -4,12 +4,20 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownToLine, ArrowUpFromLine, Download, RefreshCw, Rocket } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/button";
-import { Disclosure, DisclosurePanel, DisclosureTrigger, ErrorState, Field, KeyValue, SettingsGroup } from "@tsukaima/ui";
+import {
+	ConfirmDialog,
+	Disclosure,
+	DisclosurePanel,
+	DisclosureTrigger,
+	ErrorState,
+	Field,
+	KeyValue,
+	SettingsGroup,
+} from "@tsukaima/ui";
 import { Input } from "@tsukaima/ui/components/input";
 import { orpc, type RepositoryStatus } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import { errorMessage, useToast } from "@/lib/toast";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 function RepositoryRows({ status }: { readonly status: RepositoryStatus }) {
 	const upstreamRemote = status.remotes.find((remote) => remote.name === status.upstream?.remote);
@@ -275,7 +283,7 @@ export function RepositoryStatusCard({ showFetch = true }: { showFetch?: boolean
 					onOpenChange={setPullRestartOpen}
 					title={m.repository_pull_and_restart()}
 					description={m.repository_pull_and_restart_confirm()}
-					actionLabel={m.repository_pull_and_restart()}
+					confirmLabel={m.repository_pull_and_restart()}
 					loading={pullAndRestart.isPending}
 					onConfirm={() => pullAndRestart.mutate()}
 				/>

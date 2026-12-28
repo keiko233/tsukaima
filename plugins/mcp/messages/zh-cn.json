@@ -104,5 +104,9 @@
 	"sidebar_workspace": "工作区",
 	"sidebar_servers": "已配置服务器",
 	"sidebar_no_servers": "暂无服务器",
-	"show_all_servers": "查看全部服务器"
+	"show_all_servers": "查看全部服务器",
+	"delete_server_title": "删除 MCP 服务器「{name}」？",
+	"delete_server_description": "会移除该服务器配置及其 {count} 个工具，无法恢复。已有对话记录不受影响。",
+	"delete_server_confirm": "删除服务器",
+	"delete_cancel": "取消"
 }

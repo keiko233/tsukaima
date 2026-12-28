@@ -13,11 +13,10 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@tsukaima/ui/components/button";
-import { ErrorState, KeyValue, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
+import { ConfirmDialog, ErrorState, KeyValue, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
 import { orpc, type UpgradeCheck, type UpgradeRecord } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 function shortCommit(commit: string): string {
 	return commit.length > 12 ? commit.slice(0, 12) : commit;
@@ -285,7 +284,7 @@ export function UpgradeCenter({ fetchAction }: { fetchAction?: ReactNode } = {})
 								? m.upgrade_finalize_confirm()
 								: m.upgrade_start_confirm()
 						}
-						actionLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
+						confirmLabel={pendingAction === "finalize" ? m.upgrade_finalize() : m.upgrade_start()}
 						loading={pendingAction === "finalize" ? finalize.isPending : start.isPending}
 						onConfirm={() => {
 							if (pendingAction === "start") start.mutate({ autoFinalize: true });

@@ -8,13 +8,12 @@ import {
 	type ModelRoutingSource,
 	type ModelSelection,
 } from "@tsukaima/contracts";
-import { SettingsGroup, PreferenceRow } from "@tsukaima/ui";
+import { ConfirmDialog, PreferenceRow, SettingsGroup } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { Plus, Trash2 } from "lucide-react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 import { SelectionPicker } from "./model-controls";
 
 /** Roles rendered as `modelPolicies` capabilities, grouped the way an operator thinks about them. */
@@ -257,24 +256,15 @@ export function RoleRows({
 					</div>
 				</RoleModelRow>
 			))}
-			<Modal
+			<ConfirmDialog
 				open={confirmClear}
 				onOpenChange={setConfirmClear}
 				title={m.settings_models_clear()}
 				description={m.settings_models_clear_confirm({ role: label })}
-			>
-				<ModalActions>
-					<Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => setConfirmClear(false)}>
-						{m.cancel()}
-					</Button>
-					<Button type="button" variant="danger" size="sm" disabled={disabled} onClick={() => {
-							setConfirmClear(false);
-							onClear();
-						}}>
-						{m.settings_models_clear()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				confirmLabel={m.settings_models_clear()}
+				loading={disabled}
+				onConfirm={onClear}
+			/>
 		</>
 	);
 }

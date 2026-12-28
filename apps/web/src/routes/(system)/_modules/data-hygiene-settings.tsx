@@ -8,7 +8,7 @@ import type {
 	DataHygieneState,
 	ModelCatalogEntry,
 } from "@tsukaima/contracts";
-import { SettingsGroup, SelectItem } from "@tsukaima/ui";
+import { SaveBar, SelectItem, SettingsGroup } from "@tsukaima/ui";
 import { useId, useMemo, useState } from "react";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
@@ -18,7 +18,6 @@ import {
 	modelSelectionKey,
 	parseModelSelectionKey,
 } from "../../_modules/policy/conversation-policy-fields";
-import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { NumberSetting, SelectSetting, ToggleSetting } from "./data-hygiene-shared";
 
 const DEFAULT_HYGIENE_MODEL = "__default_hygiene_model__";
@@ -220,9 +219,9 @@ export function HygieneSettingsSection({
 					<p className="py-3 text-xs text-warning">{m.hygiene_model_empty()}</p>
 				) : null}
 			</SettingsGroup>
-			<FormActionBar
-				dirty={changed}
-				saveDisabled={!valid}
+			<SaveBar
+				dirtyCount={changed ? Object.keys(draft ?? {}).length || 1 : 0}
+				invalid={!valid}
 				saveLabel={m.hygiene_settings_save()}
 				saving={update.isPending}
 				onDiscard={() => setDraft(null)}

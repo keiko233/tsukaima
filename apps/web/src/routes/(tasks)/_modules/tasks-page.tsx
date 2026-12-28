@@ -22,13 +22,12 @@ import type {
 import { Checkbox } from "@tsukaima/ui/components/checkbox";
 import { Button } from "@tsukaima/ui/components/button";
 import { Input } from "@tsukaima/ui/components/input";
-import { Switch, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
+import { ConfirmDialog, Dialog, DialogContent, Switch, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -524,7 +523,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					{(preview.data?.nextRuns ?? []).map((run) => formatDateTime(run)).join(" · ") || "—"}
 				</p>
 			</div>
-			<ModalActions>
+			<div className="flex justify-end gap-2">
 				<Button variant="primary" disabled={
 						create.isPending ||
 						title.trim().length === 0 ||
@@ -544,7 +543,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					}>
 					{m.tasks_create()}
 				</Button>
-			</ModalActions>
+			</div>
 		</div>
 	);
 }
@@ -622,19 +621,16 @@ export function TasksIndexPage() {
 					})}
 				</div>
 			)}
-			<Modal
-				open={createOpen}
-				onOpenChange={handleCreateOpenChange}
-				title={m.tasks_new()}
-				className="max-w-[520px]"
-			>
-				<CreateTaskForm
-					onCreated={(schedule) => {
-						handleCreateOpenChange(false);
-						void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
-					}}
-				/>
-			</Modal>
+			<Dialog open={createOpen} onOpenChange={handleCreateOpenChange}>
+				<DialogContent title={m.tasks_new()} size="md">
+					<CreateTaskForm
+						onCreated={(schedule) => {
+							handleCreateOpenChange(false);
+							void navigate({ params: { scheduleId: schedule.id }, to: "/tasks/$scheduleId" });
+						}}
+					/>
+				</DialogContent>
+			</Dialog>
 		</div>
 	);
 }
@@ -827,12 +823,35 @@ export function TaskDetailPage() {
 					</div>
 				)}
 			</section>
-			<Modal
-				open={editOpen}
-				onOpenChange={setEditOpen}
-				title={m.tasks_edit()}
-			>
-				<div className="space-y-3">
+			<Dialog open={editOpen} onOpenChange={setEditOpen}>
+				<DialogContent
+					title={m.tasks_edit()}
+					dismissible={!update.isPending}
+					footer={
+						<>
+							<Button variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
+								{m.cancel()}
+							</Button>
+							<Button
+								variant="primary"
+								size="sm"
+								loading={update.isPending}
+								disabled={
+									update.isPending || editTitle.trim().length === 0 || editPrompt.trim().length === 0
+								}
+								onClick={() =>
+									update.mutate({
+										prompt: editPrompt.trim(),
+										scheduleId,
+										title: editTitle.trim(),
+									})
+								}
+							>
+								{m.tasks_save()}
+							</Button>
+						</>
+					}
+				>
 					<label className="block text-xs text-muted-foreground">
 						<span className="mb-1 block">{m.tasks_title_label()}</span>
 						<input
@@ -849,39 +868,17 @@ export function TaskDetailPage() {
 							onChange={(event) => setEditPrompt(event.target.value)}
 						/>
 					</label>
-					<ModalActions>
-						<Button variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
-							{m.cancel()}
-						</Button>
-						<Button variant="primary" size="sm" disabled={
-								update.isPending || editTitle.trim().length === 0 || editPrompt.trim().length === 0
-							} onClick={() =>
-								update.mutate({
-									prompt: editPrompt.trim(),
-									scheduleId,
-									title: editTitle.trim(),
-								})
-							}>
-							{m.tasks_save()}
-						</Button>
-					</ModalActions>
-				</div>
-			</Modal>
-			<Modal
+				</DialogContent>
+			</Dialog>
+			<ConfirmDialog
 				open={cancelOpen}
 				onOpenChange={setCancelOpen}
 				title={m.tasks_cancel()}
 				description={m.tasks_cancel_confirm()}
-			>
-				<ModalActions>
-					<Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
-						{m.cancel()}
-					</Button>
-					<Button variant="danger" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate({ confirm: true, scheduleId })}>
-						{m.tasks_cancel()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				confirmLabel={m.tasks_cancel()}
+				loading={cancel.isPending}
+				onConfirm={() => cancel.mutate({ confirm: true, scheduleId })}
+			/>
 		</div>
 	);
 }

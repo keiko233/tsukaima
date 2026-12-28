@@ -15,11 +15,7 @@ import {
 	useState,
 } from "react";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
-import {
-	MorphPopover,
-	MorphPopoverContent,
-	MorphPopoverTrigger,
-} from "@tsukaima/ui/components/motion/popover-morph";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../menu.tsx";
 import {
 	Select,
 	SelectContent,
@@ -208,52 +204,47 @@ export function PromptInput({
 
 			<div className="mt-0.5 flex min-h-7 items-center gap-1">
 				{actions.length ? (
-					<MorphPopover open={actionsOpen} onOpenChange={setActionsOpen}>
-						<MorphPopoverTrigger>
-							<IconButton label={t("addToPrompt")} type="button" size="md" disabled={disabled || loading} className="size-7 rounded-md" icon={<motion.span
-									aria-hidden="true"
-									animate={{ rotate: actionsOpen ? 45 : 0 }}
-									transition={reduce ? { duration: 0 } : SPRING_SWAP}
-								>
-									<Plus className="size-4" />
-								</motion.span>} />
-						</MorphPopoverTrigger>
-
-						<MorphPopoverContent
-							side="top"
-							align="start"
-							sideOffset={8}
-							radius={12}
-							className="w-56 p-1.5"
-						>
-							{actions.map((action) => (
-								<button
-									key={action.value}
+					<Menu open={actionsOpen} onOpenChange={setActionsOpen}>
+						<MenuTrigger
+							render={
+								<IconButton
+									label={t("addToPrompt")}
 									type="button"
+									size="md"
+									disabled={disabled || loading}
+									className="size-7 rounded-md"
+									icon={
+										<motion.span
+											aria-hidden="true"
+											animate={{ rotate: actionsOpen ? 45 : 0 }}
+											transition={reduce ? { duration: 0 } : SPRING_SWAP}
+										>
+											<Plus className="size-4" />
+										</motion.span>
+									}
+								/>
+							}
+						/>
+						<MenuContent side="top" align="start" sideOffset={8} title={t("addToPrompt")}>
+							{actions.map((action) => (
+								<MenuItem
+									key={action.value}
 									disabled={action.disabled}
-									onClick={() => {
+									icon={action.icon}
+									onSelect={() => {
 										onAction?.(action.value);
-										setActionsOpen(false);
 									}}
-									className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors hover:bg-hover focus-visible:bg-hover disabled:pointer-events-none disabled:opacity-50"
 								>
-									{action.icon ? (
-										<span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">
-											{action.icon}
+									<span className="block text-sm text-ink">{action.label}</span>
+									{action.description ? (
+										<span className="block text-xs text-muted-foreground">
+											{action.description}
 										</span>
 									) : null}
-									<span className="min-w-0">
-										<span className="block text-base text-ink">{action.label}</span>
-										{action.description ? (
-											<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
-												{action.description}
-											</span>
-										) : null}
-									</span>
-								</button>
+								</MenuItem>
 							))}
-						</MorphPopoverContent>
-					</MorphPopover>
+						</MenuContent>
+					</Menu>
 				) : null}
 				{leadingAction}
 				{models.length ? (

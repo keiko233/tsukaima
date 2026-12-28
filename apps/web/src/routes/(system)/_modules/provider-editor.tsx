@@ -12,6 +12,8 @@ import {
 	type AiProviderProfilePublic,
 } from "@tsukaima/contracts";
 import {
+	ConfirmDialog,
+	SaveBar,
 	SettingsGroup,
 	Select,
 	SelectContent,
@@ -26,8 +28,6 @@ import { Input } from "@tsukaima/ui/components/input";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { FormActionBar } from "../../_modules/ui/form-action-bar";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 import {
 	DEFAULT_BASE_URL_HINT,
 	type DraftState,
@@ -306,41 +306,41 @@ export function ProviderEditor({
 				</div>
 			</SettingsGroup>
 
-			<FormActionBar
-				dirty={dirty}
-				saveDisabled={busy}
+			{onDelete !== undefined || onCancel !== undefined ? (
+				<div className="flex flex-wrap items-center justify-end gap-2">
+					{onDelete !== undefined ? (
+						<Button size="sm" variant="ghost" disabled={busy} leadingIcon={<Trash2 />} onClick={() => setConfirmDelete(true)}>
+							{m.settings_ai_providers_delete()}
+						</Button>
+					) : null}
+					{onCancel !== undefined ? (
+						<Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
+							{m.settings_ai_providers_cancel()}
+						</Button>
+					) : null}
+				</div>
+			) : null}
+			<SaveBar
+				dirtyCount={dirty ? 1 : 0}
+				saving={busy}
 				saveLabel={busy ? m.settings_ai_providers_saving() : m.settings_ai_providers_save()}
+				onDiscard={() => {
+					if (isNew && onCancel !== undefined) onCancel();
+					else setDraft(baseline);
+				}}
 				onSave={() => void handleSave()}
-			>
-				{onDelete !== undefined ? (
-					<Button size="sm" variant="ghost" disabled={busy} leadingIcon={<Trash2 />} onClick={() => setConfirmDelete(true)}>
-						{m.settings_ai_providers_delete()}
-					</Button>
-				) : null}
-				{onCancel !== undefined ? (
-					<Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-						{m.settings_ai_providers_cancel()}
-					</Button>
-				) : null}
-			</FormActionBar>
-			<Modal
+			/>
+			<ConfirmDialog
 				open={confirmDelete}
 				onOpenChange={setConfirmDelete}
 				title={m.settings_ai_providers_delete()}
 				description={m.settings_ai_providers_delete_confirm({ name: title })}
-			>
-				<ModalActions>
-					<Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
-						{m.cancel()}
-					</Button>
-					<Button type="button" size="sm" variant="danger" disabled={busy} onClick={() => {
-							setConfirmDelete(false);
-							onDelete?.();
-						}}>
-						{m.settings_ai_providers_delete()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				confirmLabel={m.settings_ai_providers_delete()}
+				loading={busy}
+				onConfirm={() => {
+					onDelete?.();
+				}}
+			/>
 		</div>
 	);
 }

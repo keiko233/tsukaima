@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Field } from "@tsukaima/ui";
+import { Dialog, DialogContent, Field } from "@tsukaima/ui";
 import { Inbox } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@tsukaima/ui/components/button";
@@ -13,7 +13,6 @@ import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../lib/format";
 import { Avatar, ErrorState } from "@tsukaima/ui";
 import { requestKindLabel, requestStatusLabel } from "../shell/request-meta";
-import { Modal, ModalActions } from "../ui/modal";
 import {
 	DetailField,
 	DetailSection,
@@ -159,49 +158,61 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
 				<p className="text-xs text-muted-foreground">{m.request_already_handled()}</p>
 			)}
 
-			<Modal
+			<Dialog
 				open={pendingAction !== null}
 				onOpenChange={(open) => {
 					if (!open) setPendingAction(null);
 				}}
-				title={m.request_confirm_title()}
-				description={m.request_confirm_description()}
 			>
-				<div className="mb-3 space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-xs">
-					<div className="flex justify-between gap-3">
-						<span className="text-muted-foreground">{m.request_requester()}</span>
-						<span>{displayName}</span>
-					</div>
-					{selected.groupExternalId ? (
+				<DialogContent
+					title={m.request_confirm_title()}
+					description={m.request_confirm_description()}
+					dismissible={!respond.isPending}
+					footer={
+						<>
+							<Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
+								{m.cancel()}
+							</Button>
+							<Button
+								size="sm"
+								variant={pendingAction === "reject" ? "secondary" : "primary"}
+								loading={respond.isPending}
+								disabled={respond.isPending || pendingAction === null}
+								onClick={() => {
+									if (pendingAction === null) return;
+									respond.mutate({
+										action: pendingAction,
+										requestId: selected.id,
+										...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
+									});
+								}}
+							>
+								{respond.isPending
+									? m.request_in_flight()
+									: pendingAction === "reject"
+										? m.request_reject()
+										: m.request_approve()}
+							</Button>
+						</>
+					}
+				>
+					<div className="space-y-1 rounded-md bg-sunk px-2.5 py-1.5 text-xs">
 						<div className="flex justify-between gap-3">
-							<span className="text-muted-foreground">{m.request_group()}</span>
-							<span className="font-mono">{selected.groupExternalId}</span>
+							<span className="text-muted-foreground">{m.request_requester()}</span>
+							<span>{displayName}</span>
 						</div>
-					) : null}
-				</div>
-				<Field label={m.request_reason()}>
-					<Input value={reason} onValueChange={setReason} maxLength={300} />
-				</Field>
-				<ModalActions>
-					<Button variant="ghost" size="sm" onClick={() => setPendingAction(null)}>
-						{m.cancel()}
-					</Button>
-					<Button size="sm" variant={pendingAction === "reject" ? "secondary" : "primary"} disabled={respond.isPending || pendingAction === null} onClick={() => {
-							if (pendingAction === null) return;
-							respond.mutate({
-								action: pendingAction,
-								requestId: selected.id,
-								...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
-							});
-						}}>
-						{respond.isPending
-							? m.request_in_flight()
-							: pendingAction === "reject"
-								? m.request_reject()
-								: m.request_approve()}
-					</Button>
-				</ModalActions>
-			</Modal>
+						{selected.groupExternalId ? (
+							<div className="flex justify-between gap-3">
+								<span className="text-muted-foreground">{m.request_group()}</span>
+								<span className="font-mono">{selected.groupExternalId}</span>
+							</div>
+						) : null}
+					</div>
+					<Field label={m.request_reason()}>
+						<Input value={reason} onValueChange={setReason} maxLength={300} />
+					</Field>
+				</DialogContent>
+			</Dialog>
 		</DirectoryDetailPage>
 	);
 }

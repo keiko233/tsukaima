@@ -7,7 +7,7 @@ import type {
 	McpServerSnapshot,
 } from "@tsukaima/contracts";
 import { clamp } from "es-toolkit";
-import { Alert, Button, Disclosure, DisclosurePanel, DisclosureTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
+import { Alert, Button, ConfirmDialog, Disclosure, DisclosurePanel, DisclosureTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, EmptyState, Input, KeyValueList, PluginPage, PluginSection, PreferenceRow, StatGrid, StatusIcon, definePluginUi, usePluginI18n, usePluginNavigation, usePluginPanel, usePluginToast, IconButton } from "@tsukaima/sdk/ui";
 import {
 	ExternalLink,
 	KeyRound,
@@ -371,6 +371,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 	const [search, setSearch] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [loading, setLoading] = useState(true);
+	const [deleteTarget, setDeleteTarget] = useState<McpServerSnapshot | null>(null);
 
 	const refresh = async (): Promise<void> => {
 		setLoading(true);
@@ -891,9 +892,7 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 										)
 									}
 									onCompleteOAuth={(value) => completeOAuthServer(server.id, value)}
-									onDelete={() =>
-										void run(() => panel.rpc.call(rpc("delete"), { id: server.id }), t.t("deleted"))
-									}
+									onDelete={() => setDeleteTarget(server)}
 									onEdit={() => setForm(formFromSnapshot(server))}
 									onReconnect={() =>
 										void run(
@@ -913,6 +912,30 @@ function McpPanel(props?: { readonly view?: "add" | "servers" }) {
 					)}
 				</PluginSection>
 			) : null}
+			<ConfirmDialog
+				open={deleteTarget !== null}
+				onOpenChange={(open) => {
+					if (!open) setDeleteTarget(null);
+				}}
+				title={t.t("delete_server_title", { name: deleteTarget?.name ?? "" })}
+				description={t.t("delete_server_description", {
+					count: deleteTarget?.tools.length ?? 0,
+				})}
+				confirmLabel={t.t("delete_server_confirm")}
+				confirmIcon={<Trash2 />}
+				labels={{ cancel: t.t("delete_cancel") }}
+				onConfirm={async () => {
+					if (deleteTarget === null) return;
+					setBusy(true);
+					try {
+						await panel.rpc.call(rpc("delete"), { id: deleteTarget.id });
+						toast.success(t.t("deleted"));
+						await refresh();
+					} finally {
+						setBusy(false);
+					}
+				}}
+			/>
 		</PluginPage>
 	);
 }

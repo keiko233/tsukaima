@@ -10,13 +10,13 @@ import {
 	SettingsGroup,
 	Switch,
 	PreferenceRow,
+	ConfirmDialog,
 } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { orpc } from "@/lib/api";
 import { m } from "@/paraglide/messages";
 import {
 	ActionBar,
-	ConfirmDialog,
 	EditorHeading,
 	ErrorText,
 	PromptText,
@@ -122,7 +122,7 @@ function TemplateEditor({
 			</ActionBar>
 			<ErrorText error={mutation.error} />
 			<ConfirmDialog
-				actionLabel={m.prompts_reset()}
+				confirmLabel={m.prompts_reset()}
 				description={m.prompts_reset_confirm({ name: labels[promptKey]() })}
 				loading={mutation.isPending}
 				open={confirmReset}
@@ -202,7 +202,7 @@ function PersonaEditor({
 			</ActionBar>
 			<ErrorText error={save.error ?? bind.error} />
 			<ConfirmDialog
-				actionLabel={m.prompts_bind_global()}
+				confirmLabel={m.prompts_bind_global()}
 				description={m.prompts_bind_global_confirm({ name: persona.name })}
 				loading={bind.isPending}
 				open={confirmBind}

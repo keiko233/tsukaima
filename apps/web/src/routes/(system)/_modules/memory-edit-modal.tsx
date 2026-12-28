@@ -1,10 +1,9 @@
 "use client";
 
 import type { MemoryRow } from "@tsukaima/contracts";
-import { NumberInput } from "@tsukaima/ui";
+import { Dialog, DialogContent, NumberInput } from "@tsukaima/ui";
 import { Button } from "@tsukaima/ui/components/button";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 const fieldClass =
 	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -43,16 +42,33 @@ export function MemoryEditModal({
 	readonly valid: boolean;
 }) {
 	return (
-		<Modal
+		<Dialog
 			open={editing !== undefined}
 			onOpenChange={(open) => {
 				if (!open) onClose();
 			}}
-			title={m.memories_edit_title()}
-			description={m.memories_edit_description()}
-			className="max-w-xl"
 		>
-			<div className="flex flex-col gap-3">
+			<DialogContent
+				title={m.memories_edit_title()}
+				description={m.memories_edit_description()}
+				size="lg"
+				dismissible={!saving}
+				footer={
+					<>
+						<Button variant="ghost" onClick={onClose}>
+							{m.cancel()}
+						</Button>
+						<Button
+							variant="primary"
+							loading={saving}
+							disabled={!dirty || !valid || saving}
+							onClick={onSave}
+						>
+							{m.save()}
+						</Button>
+					</>
+				}
+			>
 				<label className="flex flex-col gap-1.5 text-xs font-medium">
 					<span>{m.memories_field_summary()}</span>
 					<textarea
@@ -98,15 +114,7 @@ export function MemoryEditModal({
 						/>
 					</label>
 				</div>
-				<ModalActions>
-					<Button variant="ghost" onClick={onClose}>
-						{m.cancel()}
-					</Button>
-					<Button variant="primary" disabled={!dirty || !valid || saving} onClick={onSave}>
-						{m.save()}
-					</Button>
-				</ModalActions>
-			</div>
-		</Modal>
+			</DialogContent>
+		</Dialog>
 	);
 }

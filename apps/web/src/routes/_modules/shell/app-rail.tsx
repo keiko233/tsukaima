@@ -18,7 +18,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { EditorialPopover, EditorialPopoverContent, EditorialPopoverTrigger } from "@tsukaima/ui";
+import { Menu, MenuContent, MenuTrigger } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
@@ -226,7 +226,7 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 			pathname === `/plugins/${plugin.id}` || pathname.startsWith(`/plugins/${plugin.id}/`),
 	)?.id;
 	const moreContent = (
-		<EditorialPopoverContent side={tabs ? "top" : "right"} align="end" className="w-56 p-2">
+		<MenuContent side={tabs ? "top" : "right"} align="end" title={m.nav_more()}>
 			<MoreMenu
 				compact={tabs}
 				onSignOut={() => signOut.mutate()}
@@ -236,7 +236,7 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 				theme={theme}
 				username={session.data?.user.username ?? session.data?.user.name}
 			/>
-		</EditorialPopoverContent>
+		</MenuContent>
 	);
 
 	return (
@@ -270,16 +270,16 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 						label={m.nav_plugins()}
 						to="/plugins"
 					/>
-					<EditorialPopover open={moreOpen} onOpenChange={setMoreOpen}>
-						<EditorialPopoverTrigger
+					<Menu open={moreOpen} onOpenChange={setMoreOpen}>
+						<MenuTrigger
 							aria-label={m.nav_more_short()}
 							className={cn(TAB_ITEM_CLASS, moreOpen && "text-ink")}
 						>
 							<MoreHorizontal className="size-5" aria-hidden="true" />
 							{m.nav_more_short()}
-						</EditorialPopoverTrigger>
+						</MenuTrigger>
 						{moreContent}
-					</EditorialPopover>
+					</Menu>
 				</nav>
 			) : (
 				<nav
@@ -403,16 +403,16 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 							onClick={() => setLogsOpen((value) => !value)}
 							pressed={logsOpen}
 						/>
-						<EditorialPopover open={moreOpen} onOpenChange={setMoreOpen}>
-							<EditorialPopoverTrigger
+						<Menu open={moreOpen} onOpenChange={setMoreOpen}>
+							<MenuTrigger
 								aria-label={m.nav_more()}
 								title={m.nav_more()}
 								className={cn(RAIL_ITEM_CLASS, moreOpen && RAIL_ACTIVE_CLASS)}
 							>
 								<MoreHorizontal className="size-[18px]" aria-hidden="true" />
-							</EditorialPopoverTrigger>
+							</MenuTrigger>
 							{moreContent}
-						</EditorialPopover>
+						</Menu>
 					</div>
 				</nav>
 			)}

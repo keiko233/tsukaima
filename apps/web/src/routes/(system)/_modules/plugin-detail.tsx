@@ -14,7 +14,7 @@ import {
 	Skeleton,
 	UiComponentRenderer,
 } from "@tsukaima/sdk/ui";
-import { SettingsGroup, Switch, PreferenceRow } from "@tsukaima/ui";
+import { Dialog, DialogContent, PreferenceRow, SettingsGroup, Switch } from "@tsukaima/ui";
 import { cn } from "@tsukaima/ui/lib/utils";
 import type { PluginUiDefinition } from "@tsukaima/sdk";
 import type { PluginI18n } from "@tsukaima/sdk/i18n";
@@ -27,7 +27,6 @@ import { getLocale } from "@/paraglide/runtime";
 import { pluginUiLoader } from "@/plugins/registry";
 import { useShellNavigation } from "@/routes/_modules/shell/admin-shell";
 import { PluginPanelIconGlyph } from "@/routes/_modules/shell/plugin-icon";
-import { Modal, ModalActions } from "@/routes/_modules/ui/modal";
 import { isPluginPinnable, pluginKindLabel, pluginRailIcon } from "./plugin-groups";
 import {
 	PanelHost,
@@ -306,25 +305,30 @@ export function PluginDetail({
 
 				<PluginCapabilitiesSection plugin={plugin} />
 
-				<Modal
-					description={m.plugins_custom_ui_notice()}
-					onOpenChange={setWarningOpen}
-					open={warningOpen}
-					title={m.plugins_custom_ui_warning_title()}
-				>
-					<Alert tone="warning">{m.plugins_custom_ui_notice()}</Alert>
-					<ModalActions>
-						<Button variant="ghost" onClick={() => setWarningOpen(false)}>
-							{m.plugins_custom_ui_cancel()}
-						</Button>
-						<Button variant="primary" onClick={() => {
-								setConfirmed(true);
-								setWarningOpen(false);
-							}}>
-							{m.plugins_custom_ui_confirm()}
-						</Button>
-					</ModalActions>
-				</Modal>
+				<Dialog open={warningOpen} onOpenChange={setWarningOpen}>
+					<DialogContent
+						title={m.plugins_custom_ui_warning_title()}
+						description={m.plugins_custom_ui_notice()}
+						footer={
+							<>
+								<Button variant="ghost" onClick={() => setWarningOpen(false)}>
+									{m.plugins_custom_ui_cancel()}
+								</Button>
+								<Button
+									variant="primary"
+									onClick={() => {
+										setConfirmed(true);
+										setWarningOpen(false);
+									}}
+								>
+									{m.plugins_custom_ui_confirm()}
+								</Button>
+							</>
+						}
+					>
+						<Alert tone="warning">{m.plugins_custom_ui_notice()}</Alert>
+					</DialogContent>
+				</Dialog>
 			</div>
 		</div>
 	);

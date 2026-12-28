@@ -4,11 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Power, RefreshCw, Rocket, Square } from "lucide-react";
 import { Button } from "@tsukaima/ui/components/button";
-import { SettingsGroup } from "@tsukaima/ui";
+import { ConfirmDialog, SettingsGroup } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 export function RuntimeMaintenanceCard() {
 	const toast = useToast();
@@ -71,7 +70,7 @@ export function RuntimeMaintenanceCard() {
 					</Button>
 				) : null}
 			</div>
-			<Modal
+			<ConfirmDialog
 				open={pendingMode !== null}
 				onOpenChange={(open) => {
 					if (!open) setPendingMode(null);
@@ -84,27 +83,23 @@ export function RuntimeMaintenanceCard() {
 						? m.runtime_update_confirm_description()
 						: m.runtime_restart_confirm_description()
 				}
-			>
-				<ModalActions>
-					<Button type="button" variant="ghost" size="sm" disabled={schedule.isPending} onClick={() => setPendingMode(null)}>
-						{m.cancel()}
-					</Button>
-					<Button type="button" variant="danger" size="sm" loading={schedule.isPending} onClick={() => {
-							const mode = pendingMode;
-							if (mode === null) return;
-							schedule.mutate(
-								{
-									delaySeconds: 60,
-									mode,
-									reason: `${mode} requested from WebUI`,
-								},
-								{ onSuccess: () => setPendingMode(null) },
-							);
-						}}>
-						{pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()}
-					</Button>
-				</ModalActions>
-			</Modal>
+				confirmLabel={
+					pendingMode === "update" ? m.runtime_update_in_minute() : m.runtime_restart_in_minute()
+				}
+				loading={schedule.isPending}
+				onConfirm={() => {
+					const mode = pendingMode;
+					if (mode === null) return;
+					schedule.mutate(
+						{
+							delaySeconds: 60,
+							mode,
+							reason: `${mode} requested from WebUI`,
+						},
+						{ onSuccess: () => setPendingMode(null) },
+					);
+				}}
+			/>
 		</SettingsGroup>
 	);
 }

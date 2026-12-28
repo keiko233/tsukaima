@@ -12,6 +12,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 	PreferenceRow,
+	SaveBar,
 	cn,
 } from "@tsukaima/ui";
 import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
@@ -20,7 +21,6 @@ import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { FormActionBar } from "../../_modules/ui/form-action-bar";
 import { ToolCatalog } from "./tool-catalog";
 import {
 	NumberRow,
@@ -271,9 +271,9 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 					</div>
 				</div>
 			</SettingsGroup>
-			<FormActionBar
-				dirty={draft !== null}
-				saveDisabled={!minCharsValid || !intervalValid}
+			<SaveBar
+				dirtyCount={draft !== null ? Object.keys(draft).length || 1 : 0}
+				invalid={!minCharsValid || !intervalValid}
 				saveLabel={m.tools_compression_save_settings()}
 				saving={update.isPending}
 				onDiscard={() => setDraft(null)}

@@ -16,8 +16,7 @@ import { Input } from "@tsukaima/ui/components/input";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-import { PageHeader } from "@tsukaima/ui";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
+import { ConfirmDialog, PageHeader } from "@tsukaima/ui";
 import { MemoryEditModal } from "./memory-edit-modal";
 import { ProjectFilterChip } from "./memories-project-filter";
 import { MemoryRows } from "./memory-rows";
@@ -335,7 +334,7 @@ export function MemoriesPage({
 				}}
 				title={m.memories_revoke()}
 				description={m.memories_revoke_confirm()}
-				actionLabel={m.memories_revoke()}
+				confirmLabel={m.memories_revoke()}
 				loading={revoke.isPending}
 				onConfirm={() => {
 					if (revokeTarget !== undefined) revoke.mutate({ id: revokeTarget });
@@ -346,7 +345,7 @@ export function MemoriesPage({
 				onOpenChange={setExpireOpen}
 				title={m.memories_run_expiry()}
 				description={m.memories_expire_confirm()}
-				actionLabel={m.memories_run_expiry()}
+				confirmLabel={m.memories_run_expiry()}
 				loading={expire.isPending}
 				onConfirm={() => expire.mutate(undefined)}
 			/>

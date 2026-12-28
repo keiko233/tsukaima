@@ -19,8 +19,8 @@ import {
 } from "@/lib/agent-task-display";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
+import { ConfirmDialog } from "@tsukaima/ui";
 import { formatDateTime } from "../../_modules/lib/format";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 import { TaskInputCard } from "../../_modules/ui/task-input-card";
 
 const OUTPUT_PAGE_LIMIT = 8_192;
@@ -304,7 +304,7 @@ export function AgentTaskDetail({
 				onOpenChange={setCancelOpen}
 				title={m.agent_tasks_action_cancel()}
 				description={m.agent_tasks_cancel_confirm()}
-				actionLabel={m.agent_tasks_action_cancel()}
+				confirmLabel={m.agent_tasks_action_cancel()}
 				loading={cancel.isPending}
 				onConfirm={() => cancel.mutate({ taskId: task.id })}
 			/>

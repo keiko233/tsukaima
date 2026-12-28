@@ -13,14 +13,9 @@ import {
 	UsersRound,
 	type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { EditorialPopoverClose, EditorialPopoverTitle } from "@tsukaima/ui";
-import { cn } from "@tsukaima/ui/lib/utils";
+import { MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "@tsukaima/ui";
 import { m } from "@/paraglide/messages";
 import type { Theme } from "@/lib/theme";
-
-const ITEM_CLASS =
-	"flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-ink outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 function MenuLink({
 	icon: Icon,
@@ -31,34 +26,10 @@ function MenuLink({
 	label: string;
 	to: "/groups" | "/memories" | "/requests" | "/settings" | "/users";
 }) {
-	return (
-		<EditorialPopoverClose render={<Link to={to} />} className={ITEM_CLASS}>
-			<Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-			{label}
-		</EditorialPopoverClose>
-	);
+	return <MenuItem icon={<Icon />} render={<Link to={to} />}>{label}</MenuItem>;
 }
 
-function MenuButton({
-	children,
-	disabled,
-	icon: Icon,
-	onClick,
-}: {
-	children: ReactNode;
-	disabled?: boolean;
-	icon: LucideIcon;
-	onClick: () => void;
-}) {
-	return (
-		<EditorialPopoverClose disabled={disabled} onClick={onClick} className={ITEM_CLASS}>
-			<Icon className="size-4 text-muted-foreground" aria-hidden="true" />
-			{children}
-		</EditorialPopoverClose>
-	);
-}
-
-/** Contents of the "More" popover, shared by the desktop rail and the mobile tab bar. */
+/** Contents of the "More" menu, shared by the desktop rail and the mobile tab bar. */
 export function MoreMenu({
 	compact,
 	onSignOut,
@@ -79,18 +50,10 @@ export function MoreMenu({
 }) {
 	return (
 		<>
-			<EditorialPopoverTitle className="sr-only">{m.nav_more()}</EditorialPopoverTitle>
-			{username === undefined ? null : (
-				<div className="truncate px-2 pb-2 text-xs text-muted-foreground">
-					{m.auth_signed_in_as({ username })}
-				</div>
-			)}
-			<div
-				className={cn(
-					"flex flex-col gap-0.5",
-					username !== undefined && "border-t border-border pt-1.5",
-				)}
-			>
+			<MenuGroup>
+				<MenuGroupLabel className={username === undefined ? "sr-only" : undefined}>
+					{username === undefined ? m.nav_more() : m.auth_signed_in_as({ username })}
+				</MenuGroupLabel>
 				{compact ? (
 					<>
 						<MenuLink icon={Inbox} label={m.tab_requests()} to="/requests" />
@@ -100,18 +63,17 @@ export function MoreMenu({
 						<MenuLink icon={Settings} label={m.nav_settings()} to="/settings" />
 					</>
 				) : null}
-				<MenuButton icon={Terminal} onClick={onToggleLogs}>
+				<MenuItem icon={<Terminal />} onSelect={onToggleLogs}>
 					{m.logs_title()}
-				</MenuButton>
-				<MenuButton icon={theme === "dark" ? Sun : Moon} onClick={onToggleTheme}>
+				</MenuItem>
+				<MenuItem icon={theme === "dark" ? <Sun /> : <Moon />} onSelect={onToggleTheme}>
 					{m.theme_toggle()}
-				</MenuButton>
-			</div>
-			<div className="mt-1 border-t border-border pt-1.5">
-				<MenuButton disabled={signingOut} icon={LogOut} onClick={onSignOut}>
-					{m.auth_sign_out()}
-				</MenuButton>
-			</div>
+				</MenuItem>
+			</MenuGroup>
+			<MenuSeparator />
+			<MenuItem disabled={signingOut} icon={<LogOut />} onSelect={onSignOut}>
+				{m.auth_sign_out()}
+			</MenuItem>
 		</>
 	);
 }

@@ -5,12 +5,12 @@ import { Link } from "@tanstack/react-router";
 import { CalendarClock, Pause, Play, X } from "lucide-react";
 import { useState } from "react";
 import type { ScheduleSummary } from "@tsukaima/contracts";
+import { ConfirmDialog } from "@tsukaima/ui";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
 import { orpc } from "@/lib/api";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { formatDateTime } from "../../_modules/lib/format";
-import { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 
 function statusLabel(status: ScheduleSummary["status"]): string {
 	switch (status) {
@@ -132,7 +132,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 				}}
 				title={m.tasks_cancel()}
 				description={m.tasks_cancel_confirm()}
-				actionLabel={m.tasks_cancel()}
+				confirmLabel={m.tasks_cancel()}
 				loading={cancel.isPending}
 				onConfirm={() => {
 					if (cancelTarget !== undefined) cancel.mutate({ confirm: true, scheduleId: cancelTarget });

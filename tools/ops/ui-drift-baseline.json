@@ -1,226 +1,71 @@
 {
-	"apps/web/src/routes/(goals)/_modules/goal-create-form.tsx": {
-		"F-DR-05": 6
-	},
-	"apps/web/src/routes/(goals)/_modules/goal-detail-page.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(goals)/_modules/goal-inspector.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(goals)/_modules/goal-steer-bar.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(goals)/_modules/goals-sidebar.tsx": {
-		"F-DR-05": 4
-	},
-	"apps/web/src/routes/(messaging)/_modules/active-tasks-banner.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(messaging)/_modules/chat-page.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/context-panel-view.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(messaging)/_modules/expandable-text.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/message-composer.tsx": {
-		"F-DR-05": 3
-	},
-	"apps/web/src/routes/(messaging)/_modules/message-list.tsx": {
-		"F-DR-09": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/process-disclosure.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(messaging)/_modules/realtime-copilot-panel.tsx": {
-		"F-DR-01": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/realtime-target-selector.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(messaging)/_modules/realtime-video-compositor.ts": {
-		"F-DR-02": 4
-	},
-	"apps/web/src/routes/(messaging)/_modules/run-step-items.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/run-steps.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/session-baseline-banner.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/session-commands-view.tsx": {
-		"F-DR-05": 3
-	},
-	"apps/web/src/routes/(messaging)/_modules/session-policy-tabs-view.tsx": {
-		"F-DR-05": 7
-	},
-	"apps/web/src/routes/(messaging)/_modules/subagent-card.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/tool-call-row.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/ui-message-view.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(messaging)/_modules/voice-call-modal.tsx": {
-		"F-DR-05": 2,
-		"F-DR-06": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/workspace-git-panel.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(messaging)/_modules/workspace-inspector.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(system)/_modules/data-hygiene-runs.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(system)/_modules/memories-project-filter.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(system)/_modules/memory-edit-modal.tsx": {
-		"F-DR-05": 3
-	},
-	"apps/web/src/routes/(system)/_modules/persona-voice-fields.tsx": {
-		"F-DR-05": 3
-	},
-	"apps/web/src/routes/(system)/_modules/prompt-selector.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(system)/_modules/tool-catalog.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/(system)/_modules/tool-compression-settings.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(tasks)/_modules/agent-task-detail.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/(tasks)/_modules/agent-tasks-panel.tsx": {
-		"F-DR-05": 4,
-		"F-DR-06": 1
-	},
-	"apps/web/src/routes/(tasks)/_modules/agent-tasks-sidebar.tsx": {
-		"F-DR-05": 4
-	},
-	"apps/web/src/routes/(tasks)/_modules/tasks-page.tsx": {
-		"F-DR-05": 11
-	},
-	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/policy/policy-field-controls.tsx": {
-		"F-DR-05": 3
-	},
-	"apps/web/src/routes/_modules/shell/app-rail.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/shell/chat-sidebar.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/shell/chat-tree.tsx": {
-		"F-DR-05": 5
-	},
-	"apps/web/src/routes/_modules/shell/plugins-sidebar.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/shell/requests-sidebar.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/shell/workspace-sidebar.tsx": {
-		"F-DR-05": 1
-	},
-	"apps/web/src/routes/_modules/ui/modal.tsx": {
-		"F-DR-05": 2
-	},
-	"apps/web/src/routes/_modules/ui/task-input-card.tsx": {
-		"F-DR-05": 1
-	},
-	"packages/sdk/src/ui/model-list.tsx": {
-		"F-DR-05": 1
-	},
-	"packages/ui/src/components/agents/message-bubble.tsx": {
-		"F-DR-03": 2,
-		"F-DR-07": 1
-	},
-	"packages/ui/src/components/agents/prompt-input.tsx": {
-		"F-DR-03": 2
-	},
-	"packages/ui/src/components/motion/animated-toast-stack.tsx": {
-		"F-DR-09": 1
-	},
-	"plugins/acp/src/ui-sidebar.tsx": {
-		"F-DR-05": 4
-	},
-	"plugins/acp/src/ui.tsx": {
-		"F-DR-05": 3
-	},
-	"plugins/device-control/src/ui-floating-viewer.tsx": {
-		"F-DR-01": 1,
-		"F-DR-05": 2,
-		"F-DR-06": 1
-	},
-	"plugins/device-control/src/ui-live-viewer.tsx": {
-		"F-DR-01": 18,
-		"F-DR-05": 3
-	},
-	"plugins/device-control/src/ui-popup-viewer.tsx": {
-		"F-DR-01": 5
-	},
-	"plugins/device-control/src/ui-sidebar.tsx": {
-		"F-DR-05": 5
-	},
-	"plugins/device-control/src/ui-som-overlay.tsx": {
-		"F-DR-01": 16,
-		"F-DR-02": 8,
-		"F-DR-05": 1,
-		"F-DR-09": 1
-	},
-	"plugins/device-control/src/ui-takeover-modal.tsx": {
-		"F-DR-01": 6,
-		"F-DR-09": 1
-	},
-	"plugins/device-control/src/ui-target-card.tsx": {
-		"F-DR-01": 9,
-		"F-DR-05": 1
-	},
-	"plugins/image-generation/src/ui.tsx": {
-		"F-DR-05": 2
-	},
-	"plugins/mcp/src/ui-sidebar.tsx": {
-		"F-DR-05": 3
-	},
-	"plugins/mcp/src/ui.tsx": {
-		"F-DR-05": 4
-	},
-	"plugins/speech-generation/src/ui-profiles-section.tsx": {
-		"F-DR-05": 2
-	},
-	"plugins/speech-generation/src/ui-sidebar.tsx": {
-		"F-DR-05": 5
-	},
-	"plugins/sticker-meme/src/ui-import-export.tsx": {
-		"F-DR-05": 1
-	},
-	"plugins/sticker-meme/src/ui-import-local.tsx": {
-		"F-DR-05": 2
-	},
-	"plugins/sticker-meme/src/ui-library.tsx": {
-		"F-DR-05": 2
-	},
-	"plugins/sticker-meme/src/ui-settings.tsx": {
-		"F-DR-05": 1
-	},
-	"plugins/sticker-meme/src/ui-sidebar.tsx": {
-		"F-DR-05": 6
-	},
-	"plugins/video-generation/src/ui.tsx": {
-		"F-DR-05": 3
-	}
+	"apps/web/src/routes/(goals)/_modules/goal-create-form.tsx": {"F-DR-05": 6},
+	"apps/web/src/routes/(goals)/_modules/goal-detail-page.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(goals)/_modules/goal-inspector.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(goals)/_modules/goal-steer-bar.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(goals)/_modules/goals-sidebar.tsx": {"F-DR-05": 4},
+	"apps/web/src/routes/(messaging)/_modules/active-tasks-banner.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(messaging)/_modules/chat-page.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/context-panel-view.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(messaging)/_modules/expandable-text.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/message-composer.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/(messaging)/_modules/message-list.tsx": {"F-DR-09": 1},
+	"apps/web/src/routes/(messaging)/_modules/process-disclosure.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(messaging)/_modules/realtime-copilot-panel.tsx": {"F-DR-01": 1},
+	"apps/web/src/routes/(messaging)/_modules/realtime-target-selector.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(messaging)/_modules/realtime-video-compositor.ts": {"F-DR-02": 4},
+	"apps/web/src/routes/(messaging)/_modules/run-step-items.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/run-steps.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/session-baseline-banner.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/session-commands-view.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/(messaging)/_modules/session-policy-tabs-view.tsx": {"F-DR-05": 7},
+	"apps/web/src/routes/(messaging)/_modules/subagent-card.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/tool-call-row.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/ui-message-view.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(messaging)/_modules/voice-call-modal.tsx": {"F-DR-05": 2, "F-DR-06": 1},
+	"apps/web/src/routes/(messaging)/_modules/workspace-git-panel.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(messaging)/_modules/workspace-inspector.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(system)/_modules/data-hygiene-runs.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(system)/_modules/memories-project-filter.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(system)/_modules/memory-edit-modal.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/(system)/_modules/persona-voice-fields.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/(system)/_modules/prompt-selector.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(system)/_modules/tool-catalog.tsx": {"F-DR-05": 2},
+	"apps/web/src/routes/(system)/_modules/tool-compression-settings.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(tasks)/_modules/agent-task-detail.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/(tasks)/_modules/agent-tasks-panel.tsx": {"F-DR-05": 4, "F-DR-06": 1},
+	"apps/web/src/routes/(tasks)/_modules/agent-tasks-sidebar.tsx": {"F-DR-05": 4},
+	"apps/web/src/routes/(tasks)/_modules/tasks-page.tsx": {"F-DR-05": 11},
+	"apps/web/src/routes/_modules/policy/conversation-policy-fields.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/policy/policy-field-controls.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/_modules/shell/app-rail.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/shell/chat-sidebar.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/shell/chat-tree.tsx": {"F-DR-05": 3},
+	"apps/web/src/routes/_modules/shell/plugins-sidebar.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/shell/requests-sidebar.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/shell/workspace-sidebar.tsx": {"F-DR-05": 1},
+	"apps/web/src/routes/_modules/ui/task-input-card.tsx": {"F-DR-05": 1},
+	"packages/sdk/src/ui/model-list.tsx": {"F-DR-05": 1},
+	"packages/ui/src/components/agents/message-bubble.tsx": {"F-DR-03": 2, "F-DR-07": 1},
+	"packages/ui/src/components/agents/prompt-input.tsx": {"F-DR-03": 2},
+	"plugins/acp/src/ui-sidebar.tsx": {"F-DR-05": 4},
+	"plugins/acp/src/ui.tsx": {"F-DR-05": 3},
+	"plugins/device-control/src/ui-floating-viewer.tsx": {"F-DR-01": 1, "F-DR-05": 2, "F-DR-06": 1},
+	"plugins/device-control/src/ui-live-viewer.tsx": {"F-DR-01": 18, "F-DR-05": 3},
+	"plugins/device-control/src/ui-popup-viewer.tsx": {"F-DR-01": 5},
+	"plugins/device-control/src/ui-sidebar.tsx": {"F-DR-05": 5},
+	"plugins/device-control/src/ui-som-overlay.tsx": {"F-DR-01": 16, "F-DR-02": 8, "F-DR-05": 1, "F-DR-09": 1},
+	"plugins/device-control/src/ui-takeover-modal.tsx": {"F-DR-01": 6, "F-DR-09": 1},
+	"plugins/device-control/src/ui-target-card.tsx": {"F-DR-01": 9, "F-DR-05": 1},
+	"plugins/image-generation/src/ui.tsx": {"F-DR-05": 2},
+	"plugins/mcp/src/ui-sidebar.tsx": {"F-DR-05": 3},
+	"plugins/mcp/src/ui.tsx": {"F-DR-05": 4},
+	"plugins/speech-generation/src/ui-profiles-section.tsx": {"F-DR-05": 2},
+	"plugins/speech-generation/src/ui-sidebar.tsx": {"F-DR-05": 5},
+	"plugins/sticker-meme/src/ui-import-export.tsx": {"F-DR-05": 1},
+	"plugins/sticker-meme/src/ui-import-local.tsx": {"F-DR-05": 2},
+	"plugins/sticker-meme/src/ui-library.tsx": {"F-DR-05": 2},
+	"plugins/sticker-meme/src/ui-settings.tsx": {"F-DR-05": 1},
+	"plugins/sticker-meme/src/ui-sidebar.tsx": {"F-DR-05": 6},
+	"plugins/video-generation/src/ui.tsx": {"F-DR-05": 3}
 }

@@ -11,6 +11,7 @@ import {
 } from "@tsukaima/contracts";
 import {
 	Button,
+	ConfirmDialog,
 	EmptyState,
 	Field,
 	Select,
@@ -74,6 +75,7 @@ export function SpeechProfilesSection(props: {
 	const [previewText, setPreviewText] = useState("");
 	const [previewing, setPreviewing] = useState(false);
 	const [previewResult, setPreviewResult] = useState<PreviewResult | null>(null);
+	const [deleteTarget, setDeleteTarget] = useState<VoiceProfile | null>(null);
 
 	const handleLoadProfileForEdit = (profile: VoiceProfile) => {
 		setName(profile.name);
@@ -144,15 +146,11 @@ export function SpeechProfilesSection(props: {
 	};
 
 	const handleDeleteProfile = async (id: string) => {
-		try {
-			const res = await rpc.call<{ readonly snapshot: SpeechGenerationSnapshot }>(
-				SPEECH_PROFILES_DELETE_RPC,
-				{ id },
-			);
-			props.onSnapshotChange(res.snapshot);
-		} catch (error) {
-			toast.error("Delete failed", errorMessage(error));
-		}
+		const res = await rpc.call<{ readonly snapshot: SpeechGenerationSnapshot }>(
+			SPEECH_PROFILES_DELETE_RPC,
+			{ id },
+		);
+		props.onSnapshotChange(res.snapshot);
 	};
 
 	const handleRunPreview = async () => {
@@ -215,7 +213,7 @@ export function SpeechProfilesSection(props: {
 											<Volume2 className="size-3.5" />
 											{profile.id}
 										</Button>
-										<Button size="sm" variant="ghost" onClick={() => void handleDeleteProfile(profile.id)}>
+										<Button size="sm" variant="ghost" onClick={() => setDeleteTarget(profile)}>
 											<Trash2 className="size-3.5" />
 											{t.t("profiles_delete")}
 										</Button>
@@ -380,6 +378,21 @@ export function SpeechProfilesSection(props: {
 					) : null}
 				</div>
 			</PluginSection>
+			<ConfirmDialog
+				open={deleteTarget !== null}
+				onOpenChange={(open) => {
+					if (!open) setDeleteTarget(null);
+				}}
+				title={t.t("profiles_delete_title", { name: deleteTarget?.name ?? "" })}
+				description={t.t("profiles_delete_description")}
+				confirmLabel={t.t("profiles_delete_confirm")}
+				confirmIcon={<Trash2 />}
+				labels={{ cancel: t.t("profiles_delete_cancel") }}
+				onConfirm={async () => {
+					if (deleteTarget === null) return;
+					await handleDeleteProfile(deleteTarget.id);
+				}}
+			/>
 		</div>
 	);
 }
