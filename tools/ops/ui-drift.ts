@@ -166,7 +166,8 @@ export function isDriftScopedFile(path: string): boolean {
 function isTwoXlExempt(path: string): boolean {
 	return (
 		path === "apps/web/src/routes/login.tsx" ||
-		path.startsWith("apps/web/src/routes/(tasks)/tasks/$scheduleId")
+		path.startsWith("apps/web/src/routes/(tasks)/tasks/$scheduleId") ||
+		path === "apps/web/src/routes/(tasks)/_modules/schedule-detail-page.tsx"
 	);
 }
 
