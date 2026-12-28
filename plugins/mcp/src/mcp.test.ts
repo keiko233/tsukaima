@@ -276,7 +276,7 @@ describe("mcp plugin", () => {
 		const context = makeContext();
 		await mcpPlugin.setup(context);
 		try {
-			await rpc(context, "mcp.create", createInput({ timeoutMs: 300 }));
+			await rpc(context, "mcp.create", createInput({ timeoutMs: 2_000 }));
 			await expect(
 				context.tools.invoke("mcp.synthetic-mcp.slow", {}, { chatKind: "webui" }),
 			).rejects.toThrow("timed out");
