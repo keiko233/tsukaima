@@ -41,28 +41,34 @@ export async function isCommitAncestor(
 	ancestor: string,
 	descendant: string,
 ): Promise<boolean> {
-	if (!SAFE_COMMIT.test(ancestor) || !SAFE_COMMIT.test(descendant)) return false;
-	const res = await gitCli.exec(
-		["-C", repositoryPath, ...hardenedArgs, "merge-base", "--is-ancestor", ancestor, descendant],
-		{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
+	if (SAFE_COMMIT.test(ancestor) && SAFE_COMMIT.test(descendant)) {
+		const res = await gitCli.exec(
+			["-C", repositoryPath, ...hardenedArgs, "merge-base", "--is-ancestor", ancestor, descendant],
+			{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
+		);
+		if (res.exitCode === 0) return true;
+		if (res.exitCode === 1) return false;
+	}
+	// Any other outcome is an error, not a "no": reading it as a moved base would start a merge.
+	throw new WorkspaceProposalError(
+		"CONFLICT",
+		"worktree_unavailable",
+		"Could not compare the workspace with the current base",
 	);
-	return res.exitCode === 0;
 }
 
 /**
- * Resolve the workspace's previous base commit for pre-merge validation:
- * - If `taskBaseRef` is a commit SHA, use it verbatim.
- * - Otherwise compute `merge-base(liveHead, worktreeHead)` so base-only commits are excluded.
+ * The newest commit the workspace shares with the live checkout. Changes are validated against it,
+ * so base commits that already reached the worktree (a merge whose submission never finished, or
+ * one made while resolving a conflict) do not count as the workspace's own.
  */
-export async function resolveOldBaseCommit(input: {
+export async function resolveSharedBaseCommit(input: {
 	readonly gitCli: GitCli;
 	readonly hardenedArgs: readonly string[];
 	readonly liveHead: string;
-	readonly taskBaseRef: string;
 	readonly worktreeHead: string;
 	readonly worktreePath: string;
 }): Promise<string> {
-	if (SAFE_COMMIT.test(input.taskBaseRef)) return input.taskBaseRef;
 	const mb = await input.gitCli.exec(
 		[
 			"-C",
@@ -75,7 +81,12 @@ export async function resolveOldBaseCommit(input: {
 		{ env: HARDENED_GIT_ENV, timeoutMs: PROPOSAL_GIT_QUICK_TIMEOUT_MS },
 	);
 	const resolved = mb.exitCode === 0 ? mb.stdout.trim() : "";
-	return SAFE_COMMIT.test(resolved) ? resolved : input.liveHead;
+	if (SAFE_COMMIT.test(resolved)) return resolved;
+	throw new WorkspaceProposalError(
+		"CONFLICT",
+		"worktree_unavailable",
+		"The workspace shares no commit with the current base",
+	);
 }
 
 async function readWorktreeStatusRaw(
@@ -169,7 +180,25 @@ export async function mergeLiveBaseIntoWorktree(input: {
 		input.worktreePath,
 		input.hardenedArgs,
 	);
+	const undoSubmitCommit = async (): Promise<void> => {
+		if (input.createdCommit === null) return;
+		const undone = await undoWorktreeCommit({
+			expectedHead: input.createdCommit,
+			gitCli: input.gitCli,
+			hardenedArgs: input.hardenedArgs,
+			resetTo: input.originalHead,
+			worktreePath: input.worktreePath,
+		}).catch(() => false);
+		if (!undone) {
+			input.logger.error("failed to undo submit commit after base merge failure", {
+				createdCommit: input.createdCommit,
+				originalHead: input.originalHead,
+				sessionId: input.sessionId,
+			});
+		}
+	};
 	if (preMergeStatus === null) {
+		await undoSubmitCommit();
 		throw new WorkspaceProposalError(
 			"CONFLICT",
 			"worktree_unavailable",
@@ -177,28 +206,33 @@ export async function mergeLiveBaseIntoWorktree(input: {
 		);
 	}
 
-	const mergeResult = await input.gitCli.exec(
-		[
-			"-C",
-			input.worktreePath,
-			...input.hardenedArgs,
-			...gitIdentityArgs(input.identity),
-			"merge",
-			"--no-ff",
-			"--no-edit",
-			"--no-verify",
-			"--no-gpg-sign",
-			"--no-autostash",
-			"-m",
-			`merge(workspace): update base to ${input.liveHead.slice(0, 12)}`,
-			input.liveHead,
-		],
-		{
-			env: { ...HARDENED_GIT_ENV, ...gitIdentityEnv(input.identity) },
-			maxOutputBytes: BASE_MERGE_MAX_OUTPUT_BYTES,
-			timeoutMs: PROPOSAL_GIT_TIMEOUT_MS,
-		},
-	);
+	const mergeResult = await input.gitCli
+		.exec(
+			[
+				"-C",
+				input.worktreePath,
+				...input.hardenedArgs,
+				...gitIdentityArgs(input.identity),
+				"merge",
+				"--no-ff",
+				"--no-edit",
+				"--no-verify",
+				"--no-gpg-sign",
+				"--no-autostash",
+				"-m",
+				`merge(workspace): update base to ${input.liveHead.slice(0, 12)}`,
+				input.liveHead,
+			],
+			{
+				env: { ...HARDENED_GIT_ENV, ...gitIdentityEnv(input.identity) },
+				maxOutputBytes: BASE_MERGE_MAX_OUTPUT_BYTES,
+				timeoutMs: PROPOSAL_GIT_TIMEOUT_MS,
+			},
+		)
+		.catch((error: unknown) => ({
+			exitCode: null,
+			stderr: error instanceof Error ? error.message : String(error),
+		}));
 
 	if (mergeResult.exitCode !== 0) {
 		const conflicts = await collectConflictingFiles(
@@ -261,22 +295,7 @@ export async function mergeLiveBaseIntoWorktree(input: {
 		}
 
 		// Abort is verified clean: undo any commit created earlier in this submit.
-		if (input.createdCommit !== null) {
-			const undone = await undoWorktreeCommit({
-				expectedHead: input.createdCommit,
-				gitCli: input.gitCli,
-				hardenedArgs: input.hardenedArgs,
-				resetTo: input.originalHead,
-				worktreePath: input.worktreePath,
-			}).catch(() => false);
-			if (!undone) {
-				input.logger.error("failed to undo submit commit after base merge conflict", {
-					createdCommit: input.createdCommit,
-					originalHead: input.originalHead,
-					sessionId: input.sessionId,
-				});
-			}
-		}
+		await undoSubmitCommit();
 
 		if (conflicts.totalFiles > 0) {
 			throw new WorkspaceProposalError(

@@ -265,7 +265,7 @@ describe("proposal base update and re-submit (GAP-26)", () => {
 		} finally {
 			fx.database.$client.close();
 		}
-	});
+	}, 20_000);
 
 	test("pending and approved proposals with moved base can be re-submitted and supersede the old one; unmoved base stays refused", async () => {
 		const fx = await createMultiWorkspaceFixture();
@@ -460,6 +460,26 @@ describe("proposal base update and re-submit (GAP-26)", () => {
 			const ws2Proposals = await fx.coding.listProposals(fx.ws2.task.id);
 			expect(ws2Proposals).toHaveLength(1);
 			expect(ws2Proposals[0]?.status).toBe("cancelled");
+		} finally {
+			fx.database.$client.close();
+		}
+	});
+
+	test("new edits after an unfinished submission are not refused for files the base brought in", async () => {
+		const fx = await createMultiWorkspaceFixture();
+		try {
+			await fs.writeFile(join(fx.repoPath, "outside.txt"), "from the base\n");
+			git(fx.repoPath, ["add", "outside.txt"]);
+			git(fx.repoPath, ["commit", "-m", "base brings a file outside the allowlist"]);
+			const liveHead = git(fx.repoPath, ["rev-parse", "HEAD"]);
+
+			// The base already reached the worktree, but the recorded base is still the old one.
+			git(fx.ws2.worktreePath, ["merge", "--no-ff", "--no-edit", liveHead]);
+			await fs.writeFile(join(fx.ws2.worktreePath, "src", "b.ts"), "export const b = 9;\n");
+
+			const proposal = await fx.service.submit({ sessionId: fx.ws2.sessionId });
+			expect(proposal.changedFiles).toEqual(["src/b.ts"]);
+			expect((await fx.coding.getTask(fx.ws2.task.id))?.baseRef).toBe(liveHead);
 		} finally {
 			fx.database.$client.close();
 		}

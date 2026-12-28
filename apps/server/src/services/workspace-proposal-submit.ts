@@ -18,7 +18,7 @@ import {
 	hasWorktreeMergeHead,
 	isCommitAncestor,
 	mergeLiveBaseIntoWorktree,
-	resolveOldBaseCommit,
+	resolveSharedBaseCommit,
 	rollbackPreApprovalSubmit,
 	updateRecordedBaseRef,
 } from "./workspace-proposal-base.ts";
@@ -148,14 +148,14 @@ export async function executeProposalSubmit(input: SubmitProposalExecutionInput)
 		originalHead,
 	);
 	const baseMoved = !isLiveAncestor;
-	const oldBaseCommit = await resolveOldBaseCommit({
+	const sharedBaseCommit = await resolveSharedBaseCommit({
 		gitCli,
 		hardenedArgs,
 		liveHead: live.head,
-		taskBaseRef: task.baseRef,
 		worktreeHead: originalHead,
 		worktreePath,
 	});
+	const oldBaseCommit = SAFE_COMMIT.test(task.baseRef) ? task.baseRef : sharedBaseCommit;
 	const baseRefStale = baseMoved || (SAFE_COMMIT.test(task.baseRef) && task.baseRef !== live.head);
 	const pendingEntries = await listWorktreeChanges({
 		gitCli,
@@ -167,7 +167,7 @@ export async function executeProposalSubmit(input: SubmitProposalExecutionInput)
 	let validatedPaths: readonly string[] = [];
 	if (pendingEntries.length > 0) {
 		const committedFiles = await listCommittedChangedFiles({
-			baseCommit: oldBaseCommit,
+			baseCommit: sharedBaseCommit,
 			gitCli,
 			hardenedArgs,
 			worktreeHead: originalHead,
@@ -175,7 +175,7 @@ export async function executeProposalSubmit(input: SubmitProposalExecutionInput)
 		});
 		validatedPaths = await validatePendingWorktreePaths({
 			allowlist: effectiveAllowlist,
-			baseCommit: oldBaseCommit,
+			baseCommit: sharedBaseCommit,
 			committedChangedFiles: committedFiles,
 			entries: pendingEntries,
 			gitCli,
