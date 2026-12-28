@@ -54,7 +54,7 @@ interface MenuInternalContextValue {
 	setOpen: (open: boolean) => void;
 }
 
-const MenuInternalContext = createContext<MenuInternalContextValue | null>(null);
+export const MenuInternalContext = createContext<MenuInternalContextValue | null>(null);
 
 export interface MenuProps {
 	open?: boolean;

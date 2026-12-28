@@ -21,6 +21,11 @@ import {
 	Tag,
 	Toolbar,
 	ToolbarDivider,
+	Tree,
+	TreeGroup,
+	TreeItem,
+	TreeItemIndicator,
+	TreeItemLabel,
 } from "@tsukaima/ui";
 import { Archive, CheckCheck, Copy, Download, Ellipsis, Inbox, MessageSquare, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -263,6 +268,29 @@ export function DisclosureSection({ locale }: GallerySectionProps) {
 					{t(m.gallery_demo_disclosure_body)}
 				</DisclosurePanel>
 			</Disclosure>
+		</div>
+	);
+}
+
+export function TreeSection({ locale }: GallerySectionProps) {
+	const { m, t } = useGalleryText(locale);
+	return (
+		<div className="rounded-xl border border-border bg-card p-4">
+			<Tree aria-label={t(m.gallery_demo_disclosure_title)} defaultExpanded={["group"]}>
+				<TreeItem value="group">
+					<TreeItemLabel className="px-2 py-1.5 text-sm font-medium text-ink hover:bg-hover">
+						<TreeItemIndicator />
+						<span>{t(m.gallery_demo_settings_group_title)}</span>
+					</TreeItemLabel>
+					<TreeGroup className="ps-6">
+						<TreeItem value="child">
+							<TreeItemLabel className="px-2 py-1.5 text-sm text-ink-soft hover:bg-hover">
+								<span>{t(m.gallery_demo_disclosure_title)}</span>
+							</TreeItemLabel>
+						</TreeItem>
+					</TreeGroup>
+				</TreeItem>
+			</Tree>
 		</div>
 	);
 }

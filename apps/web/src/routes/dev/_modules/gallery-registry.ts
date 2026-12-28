@@ -23,6 +23,7 @@ import {
 	SettingsGroupSection,
 	SidebarHeaderSection,
 	ToolbarSection,
+	TreeSection,
 } from "./gallery-content-structure";
 import {
 	FieldSection,
@@ -297,6 +298,8 @@ export const GALLERY_REGISTRY: readonly GalleryEntry[] = [
 			"MenuGroup",
 			"MenuGroupLabel",
 			"MenuItem",
+			"MenuRadioGroup",
+			"MenuRadioItem",
 			"MenuSeparator",
 		],
 		rules: ["C-MNU-01", "C-MNU-02"],
@@ -391,6 +394,14 @@ export const GALLERY_REGISTRY: readonly GalleryEntry[] = [
 		exports: ["Disclosure", "DisclosureTrigger", "DisclosurePanel"],
 		rules: ["C-DSC-01"],
 		render: DisclosureSection,
+	},
+	{
+		id: "tree",
+		name: "Tree",
+		category: "content",
+		exports: ["Tree", "TreeGroup", "TreeItem", "TreeItemIndicator", "TreeItemLabel"],
+		rules: ["C-ROW-05", "P-CH-02"],
+		render: TreeSection,
 	},
 	{
 		id: "table",

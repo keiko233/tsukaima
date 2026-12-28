@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { RealtimePendingApproval } from "@tsukaima/contracts";
 import { Button } from "@tsukaima/ui/components/button";
 import { cn } from "@tsukaima/ui/lib/utils";
@@ -38,6 +39,13 @@ export interface RealtimeApprovalPillProps {
 export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 	const { approval, control, resolving } = props;
 	const detail = approvalDetail(approval);
+	const denyRef = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		if (!control.denyDisabled) {
+			denyRef.current?.focus();
+		}
+	}, [approval.approvalId, control.denyDisabled]);
 	return (
 		<div
 			role="group"
@@ -58,7 +66,7 @@ export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 				<p className="break-words text-xs leading-4 text-ink">{detail}</p>
 			) : null}
 			<div className="flex items-center justify-end gap-1.5">
-				<Button type="button" size="sm" variant="secondary" disabled={control.denyDisabled} onClick={() => props.onResolve("deny")}>
+				<Button ref={denyRef} type="button" size="sm" variant="secondary" disabled={control.denyDisabled} onClick={() => props.onResolve("deny")}>
 					{m.realtime_copilot_deny()}
 				</Button>
 				<Button type="button" size="sm" variant="primary" disabled={control.approveDisabled} onClick={() => props.onResolve("approve")}>

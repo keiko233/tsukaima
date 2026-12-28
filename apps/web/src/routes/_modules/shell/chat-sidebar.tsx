@@ -1,61 +1,108 @@
 "use client";
 
-import { Search } from "lucide-react";
+import { ListFilter, Plus, Search } from "lucide-react";
 import { useState } from "react";
-import { IconButton, Input } from "@tsukaima/ui";
-import { cn } from "@tsukaima/ui/lib/utils";
+import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-import { ChatTree } from "./chat-tree";
+import {
+	IconButton,
+	Input,
+	Menu,
+	MenuContent,
+	MenuRadioGroup,
+	MenuRadioItem,
+	MenuTrigger,
+	SegmentedControl,
+	SidebarHeader,
+} from "@tsukaima/ui";
+import { ChatTree, type ChatKindFilter, type ChatStatusFilter } from "./chat-tree";
 import { useShellActions } from "./shell-navigation";
 
-type ChatFilter = "active" | "archived" | "all";
-
-const FILTERS: readonly ChatFilter[] = ["active", "archived", "all"];
-
-function filterLabel(filter: ChatFilter): string {
-	if (filter === "active") return m.active();
-	if (filter === "archived") return m.filter_archived();
-	return m.filter_all();
-}
-
-export function ChatSidebar({ onNavigate }: { onNavigate: () => void }) {
+export function ChatSidebar({ onNavigate }: { readonly onNavigate: () => void }) {
 	const { openPalette } = useShellActions();
+	const { disconnected } = useConnection();
 	const [search, setSearch] = useState("");
-	const [filter, setFilter] = useState<ChatFilter>("active");
+	const [statusFilter, setStatusFilter] = useState<ChatStatusFilter>("active");
+	const [kindFilter, setKindFilter] = useState<ChatKindFilter>("all");
+	const [newChatOpen, setNewChatOpen] = useState(false);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
-				<div className="flex items-center justify-between gap-2 md:hidden">
-					<h1 className="text-base font-semibold">{m.shell_nav_chats()}</h1>
-					<IconButton
-						label={m.shell_search()}
-						onClick={openPalette}
-						size="sm"
-						icon={<Search />}
-					/>
-				</div>
-				<Input aria-label={m.search_chats()} placeholder={m.search_chats()} value={search} onValueChange={setSearch} leadingIcon={<Search />} />
-				<div className="flex items-center gap-1">
-					{FILTERS.map((value) => (
-						<button
-							key={value}
-							type="button"
-							aria-pressed={filter === value}
-							onClick={() => setFilter(value)}
-							className={cn(
-								"h-7 rounded-lg px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-								filter === value
-									? "bg-line2 text-ink"
-									: "text-muted-foreground hover:bg-hover hover:text-ink",
-							)}
-						>
-							{filterLabel(value)}
-						</button>
-					))}
-				</div>
-			</div>
-			<ChatTree filter={filter} onNavigate={onNavigate} search={search} />
+			<SidebarHeader
+				title={m.tab_chats()}
+				actions={
+					<>
+						<IconButton
+							label={m.shell_search()}
+							onClick={openPalette}
+							size="sm"
+							className="md:hidden"
+							icon={<Search aria-hidden="true" />}
+						/>
+						<Menu>
+							<MenuTrigger
+								render={
+									<IconButton
+										label={m.chats_filter_label()}
+										size="sm"
+										icon={<ListFilter aria-hidden="true" />}
+									/>
+								}
+							/>
+							<MenuContent align="end" title={m.chats_filter_label()}>
+								<MenuRadioGroup
+									name="chat-kind-filter"
+									value={kindFilter}
+									onValueChange={(value) => {
+										if (value === "all" || value === "external" || value === "local") {
+											setKindFilter(value);
+										}
+									}}
+								>
+									<MenuRadioItem value="all">{m.chats_filter_all()}</MenuRadioItem>
+									<MenuRadioItem value="external">{m.chats_filter_external()}</MenuRadioItem>
+									<MenuRadioItem value="local">{m.chats_filter_local()}</MenuRadioItem>
+								</MenuRadioGroup>
+							</MenuContent>
+						</Menu>
+						<IconButton
+							label={m.new_chat()}
+							size="sm"
+							disabled={disconnected}
+							icon={<Plus aria-hidden="true" />}
+							onClick={() => setNewChatOpen(true)}
+						/>
+					</>
+				}
+			>
+				<Input
+					aria-label={m.search_chats()}
+					placeholder={m.search_chats()}
+					value={search}
+					onValueChange={setSearch}
+					leadingIcon={<Search aria-hidden="true" />}
+				/>
+				<SegmentedControl<ChatStatusFilter>
+					aria-label={m.tab_chats()}
+					fullWidth
+					size="sm"
+					value={statusFilter}
+					onValueChange={setStatusFilter}
+					options={[
+						{ value: "active", label: m.active() },
+						{ value: "archived", label: m.filter_archived() },
+					]}
+				/>
+			</SidebarHeader>
+			<ChatTree
+				statusFilter={statusFilter}
+				kindFilter={kindFilter}
+				search={search}
+				onClearSearch={() => setSearch("")}
+				newChatOpen={newChatOpen}
+				onNewChatOpenChange={setNewChatOpen}
+				onNavigate={onNavigate}
+			/>
 		</div>
 	);
 }
