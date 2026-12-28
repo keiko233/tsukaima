@@ -4,7 +4,7 @@ import { useMediaQuery } from "../_modules/hooks/use-media-query";
 function LibraryIndexRoute() {
 	const desktop = useMediaQuery("(min-width: 768px)");
 	if (desktop) {
-		return <Navigate replace to="/library/memories" />;
+		return <Navigate replace to="/library/media" />;
 	}
 	return null;
 }
@@ -16,7 +16,7 @@ export const Route = createFileRoute("/(library)/library/")({
 			typeof window.matchMedia === "function" &&
 			window.matchMedia("(min-width: 768px)").matches
 		) {
-			throw redirect({ replace: true, search, to: "/library/memories" });
+			throw redirect({ replace: true, search, to: "/library/media" });
 		}
 	},
 	component: LibraryIndexRoute,
