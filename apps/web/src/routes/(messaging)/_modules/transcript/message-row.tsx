@@ -85,7 +85,7 @@ function SystemNoticeRow({
 						</time>
 					) : null}
 				</DisclosureTrigger>
-				<DisclosurePanel className="mt-1 rounded-lg bg-sunk px-3 py-2 text-sm text-ink-soft">
+				<DisclosurePanel className="mt-1 w-full min-w-0 rounded-lg bg-sunk px-3 py-2 text-sm text-ink-soft [overflow-wrap:anywhere]">
 					<MessageText markdown text={text} />
 				</DisclosurePanel>
 			</Disclosure>
@@ -205,7 +205,7 @@ export function TranscriptMessageRow({
 						/>
 					) : null}
 					{hasAnswer ? (
-						<div className="min-w-0 space-y-2 text-base text-ink">
+						<div className="w-full max-w-full min-w-0 space-y-2 text-base text-ink [overflow-wrap:anywhere]">
 							{parsed.answerText.trim().length > 0 ? (
 								<MessageText markdown={markdown} streaming={working} text={parsed.answerText} />
 							) : null}
@@ -312,7 +312,7 @@ export function TranscriptMessageRow({
 					reply={replyTo === undefined ? undefined : activityContent<MessageReplyPreview>(replyTo)}
 				/>
 				{texts.length > 0 ? (
-					<div className="min-w-0 text-base text-ink">
+					<div className="w-full max-w-full min-w-0 text-base text-ink [overflow-wrap:anywhere]">
 						<MessageText
 							markdown={useMarkdown}
 							text={texts.map((part) => part.content).join("")}

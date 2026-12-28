@@ -326,6 +326,7 @@ export interface MenuItemProps {
 	icon?: ReactNode;
 	destructive?: boolean;
 	shortcut?: string;
+	description?: ReactNode;
 	disabled?: boolean;
 	onSelect?: () => void;
 	render?: ReactElement;
@@ -337,6 +338,7 @@ export function MenuItem({
 	icon,
 	destructive = false,
 	shortcut,
+	description,
 	disabled,
 	onSelect,
 	render,
@@ -364,7 +366,14 @@ export function MenuItem({
 					{icon}
 				</span>
 			) : null}
-			<span className="min-w-0 flex-1 truncate">{children}</span>
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate">{children}</span>
+				{description != null ? (
+					<span className="whitespace-normal text-xs leading-4 text-muted-foreground">
+						{description}
+					</span>
+				) : null}
+			</span>
 			{shortcut !== undefined ? <Kbd keys={shortcut} className="ms-auto" /> : null}
 		</>
 	);

@@ -4,11 +4,9 @@ import type { MessagePart } from "@tsukaima/contracts";
 import { IconButton, Spinner } from "@tsukaima/ui";
 import { FileText, Mic, Send, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { orpc } from "@/lib/api";
+import { callSpeechRpc, SPEECH_RPC } from "@/lib/speech-rpc";
 import { errorMessage, useOptionalToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
-
-const SPEECH_PLUGIN_ID = "speech-generation";
 
 const PREFERRED_MIMES = [
 	"audio/webm;codecs=opus",
@@ -95,18 +93,14 @@ export function VoiceComposerButton(props: {
 		try {
 			const base64 = await blobToDataUrl(blob);
 			const mimeType = (blob.type.split(";")[0] || "audio/webm").trim();
-			const res = (await orpc.admin.plugins.rpc.call({
-				input: {
-					allowUnconfigured: action === "send",
-					base64,
-					durationMs,
-					fileName: "webui-voice.webm",
-					mimeType,
-					storeMedia: action === "send",
-				},
-				method: "transcribe",
-				pluginId: SPEECH_PLUGIN_ID,
-			})) as TranscribeRpcResponse;
+			const res = await callSpeechRpc<TranscribeRpcResponse>(SPEECH_RPC.transcribe, {
+				allowUnconfigured: action === "send",
+				base64,
+				durationMs,
+				fileName: "webui-voice.webm",
+				mimeType,
+				storeMedia: action === "send",
+			});
 
 			const transcript = res.text.trim();
 			if (action === "transcribe") {

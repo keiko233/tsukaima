@@ -33,9 +33,25 @@ export const MessageText = memo(function MessageText({
 	streaming?: boolean | undefined;
 	className?: string | undefined;
 }) {
-	if (!markdown) return <p className={cn("whitespace-pre-wrap break-words", className)}>{text}</p>;
+	if (!markdown) {
+		return (
+			<p
+				className={cn(
+					"w-full max-w-full min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]",
+					className,
+				)}
+			>
+				{text}
+			</p>
+		);
+	}
 	return (
-		<div className={cn("message-markdown max-w-full min-w-0 break-words", className)}>
+		<div
+			className={cn(
+				"message-markdown w-full max-w-full min-w-0 break-words [overflow-wrap:anywhere]",
+				className,
+			)}
+		>
 			<Markdown
 				allowHtml={false}
 				components={markdownComponents}

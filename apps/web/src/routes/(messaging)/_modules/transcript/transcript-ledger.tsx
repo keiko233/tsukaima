@@ -32,6 +32,26 @@ import {
 	summarizeStepTitles,
 } from "./transcript-ledger-helpers";
 
+function formatDoneSummary(count: number, summary: string): string {
+	if (summary) {
+		return count === 1
+			? m.chats_ledger_done_one({ count, summary })
+			: m.chats_ledger_done({ count, summary });
+	}
+	return count === 1 ? m.chats_ledger_done_short_one({ count }) : m.chats_ledger_done_short({ count });
+}
+
+function resolveBarState(
+	working: boolean,
+	segmentStatus: RunSegmentStatus | undefined,
+	failureDetail: string | undefined,
+): StatusKey {
+	if (working) return "run";
+	if (failureDetail || segmentStatus === "failed") return "bad";
+	if (segmentStatus) return statusFromRunSegment(segmentStatus).state;
+	return "ok";
+}
+
 export function TranscriptLedger({
 	sessionId,
 	rounds,
@@ -95,7 +115,8 @@ export function TranscriptLedger({
 			{ extraCount: subagents.length },
 		);
 
-	if (allSteps.length === 0 && !working && !failureDetail) return null;
+	const isFailed = Boolean(failureDetail) || segmentStatus === "failed";
+	if (allSteps.length === 0 && !working && !isFailed) return null;
 
 	const hiddenCount = !showEarlier && allSteps.length > 8 ? allSteps.length - 8 : 0;
 	const visibleSteps: LedgerStep[] = [
@@ -116,25 +137,21 @@ export function TranscriptLedger({
 	];
 
 	const summaryTitles = summarizeStepTitles(allSteps);
-	const segmentTone = segmentStatus ? statusFromRunSegment(segmentStatus) : undefined;
+	const barState = resolveBarState(working, segmentStatus, failureDetail);
+	const doneCount = Math.max(computedCount, allSteps.length);
 	const summary = working
 		? m.chats_ledger_running({
 				phase: phaseLabel(phase),
 				step: Math.max(1, computedCount),
 			})
-		: failureDetail
-			? m.chats_ledger_failed({ reason: failureDetail })
+		: isFailed
+			? m.chats_ledger_failed({ reason: failureDetail ?? segmentStatusWord("failed") })
 			: segmentStatus &&
 				  (segmentStatus === "steered" ||
 						segmentStatus === "interrupted" ||
 						segmentStatus === "suppressed")
 				? `${segmentStatusWord(segmentStatus)}${summaryTitles ? `：${summaryTitles}` : ""}`
-				: summaryTitles
-					? m.chats_ledger_done({
-							count: Math.max(computedCount, allSteps.length),
-							summary: summaryTitles,
-						})
-					: m.chats_ledger_done_short({ count: Math.max(computedCount, allSteps.length) });
+				: formatDoneSummary(doneCount, summaryTitles);
 
 	const fallbackSteps: LedgerStep[] =
 		visibleSteps.length > 0
@@ -142,7 +159,7 @@ export function TranscriptLedger({
 			: [
 					{
 						id: "active-phase",
-						state: failureDetail ? "bad" : (segmentTone?.state ?? (working ? "run" : "ok")),
+						state: barState,
 						title: working ? phaseLabel(phase) : (failureDetail ?? m.run_steps_empty()),
 					},
 				];
@@ -211,6 +228,7 @@ export function TranscriptLedger({
 			collapsible={{
 				defaultOpen,
 				elapsed,
+				state: barState,
 				summary,
 				...(working && sessionId && !disconnected
 					? { onStop: () => abortMutation.mutate({ sessionId }) }
@@ -290,14 +308,18 @@ export function LazyTranscriptLedger({
 	}
 
 	const count = stepCount ?? roundCount;
-	const summary = failureDetail
-		? m.chats_ledger_failed({ reason: failureDetail })
+	const isFailed = Boolean(failureDetail) || segmentStatus === "failed";
+	if (count === 0 && !isFailed) return null;
+
+	const barState = resolveBarState(false, segmentStatus, failureDetail);
+	const summary = isFailed
+		? m.chats_ledger_failed({ reason: failureDetail ?? segmentStatusWord("failed") })
 		: segmentStatus &&
 			  (segmentStatus === "steered" ||
 					segmentStatus === "interrupted" ||
 					segmentStatus === "suppressed")
 			? segmentStatusWord(segmentStatus)
-			: m.chats_ledger_done_short({ count });
+			: formatDoneSummary(count, "");
 
 	const steps: LedgerStep[] = loading
 		? [{ id: "loading", state: "run", title: m.run_steps_loading() }]
@@ -326,6 +348,7 @@ export function LazyTranscriptLedger({
 			steps={steps}
 			collapsible={{
 				open,
+				state: barState,
 				onOpenChange: (next) => {
 					setOpen(next);
 					if (next && rounds === undefined && !loading) {

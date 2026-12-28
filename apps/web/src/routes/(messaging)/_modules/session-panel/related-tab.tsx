@@ -21,20 +21,13 @@ import {
 	TextLink,
 } from "@tsukaima/ui";
 import { orpc } from "@/lib/api";
-import { runtimeUrl } from "@/lib/runtime-url";
 import { statusFromAgentLink, statusFromSchedule } from "@/lib/status";
 import { errorMessage, useToast } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
 import { formatTimestamp } from "../../../_modules/lib/format";
 import { diffPolicies } from "../../../_modules/policy/field-catalog";
-
-function formatShortValue(value: unknown): string {
-	if (value === undefined || value === null) return "—";
-	if (typeof value === "boolean") return value ? "on" : "off";
-	if (Array.isArray(value)) return value.join(", ") || "—";
-	return String(value);
-}
+import { memoryScopeLabel, RelatedMediaTile } from "./related-media-tile";
 
 function revisionDiffSummary(
 	current: PolicyRevision,
@@ -249,20 +242,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 						</p>
 						<div className="grid grid-cols-3 gap-1.5">
 							{mediaItems.slice(0, 6).map((item) => (
-								<a
-									key={item.id}
-									href={runtimeUrl(`/media/${encodeURIComponent(item.id)}`)}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="aspect-square overflow-hidden rounded-lg border border-border bg-sunk"
-								>
-									<img
-										src={runtimeUrl(`/media/${encodeURIComponent(item.id)}`)}
-										alt={item.kind}
-										loading="lazy"
-										className="size-full object-cover"
-									/>
-								</a>
+								<RelatedMediaTile key={item.id} item={item} />
 							))}
 						</div>
 					</div>
@@ -296,7 +276,7 @@ export function RelatedTab({ sessionId }: { readonly sessionId: string }) {
 							<li key={memory.id} className="rounded-lg bg-sunk px-2.5 py-2 text-xs text-ink-soft">
 								<p className="line-clamp-2">{memory.summary}</p>
 								<span className="mt-1 inline-block text-muted-foreground">
-									{formatShortValue(memory.scope)}
+									{memoryScopeLabel(memory.scope)}
 								</span>
 							</li>
 						))}

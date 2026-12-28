@@ -139,8 +139,8 @@ test.describe("settings sections", () => {
 		page,
 	}) => {
 		await openAuthenticatedPage(page, "/settings/sessions");
-		const waitInput = page.getByLabel("Settle window (ms)");
-		const maxInput = page.getByLabel("Max wait (ms)");
+		const waitInput = page.getByLabel("Settle window (s)");
+		const maxInput = page.getByLabel("Max wait (s)");
 		await waitInput.waitFor();
 		const origWait = await waitInput.inputValue();
 		const origMax = await maxInput.inputValue();

@@ -241,6 +241,14 @@ export function ChatTree({
 				label: m.archive(),
 				onSelect: () => archiveOrRestore(session, "archived"),
 			});
+		} else if (chat.sessions.length > 1) {
+			actions.push({
+				description: m.command_archive_receiving_hint(),
+				disabled: true,
+				icon: <Archive aria-hidden="true" />,
+				label: m.archive(),
+				onSelect: () => {},
+			});
 		}
 		actions.push({
 			destructive: true,

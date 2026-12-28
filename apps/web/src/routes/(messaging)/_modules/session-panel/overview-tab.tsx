@@ -46,8 +46,10 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 		) ?? false;
 
 	const boundPersona = bindings.data?.find((b) => b.conversationId === sessionId);
+	const fallbackPersonaName = data?.personaName?.trim();
 	const personaName =
 		personas.data?.find((p) => p.id === boundPersona?.personaId)?.name ??
+		(fallbackPersonaName && fallbackPersonaName.length > 0 ? fallbackPersonaName : undefined) ??
 		m.chats_behaviour_persona_inherit();
 
 	const cachedChat = (chats.data ?? []).find((chat) =>
@@ -80,30 +82,39 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 					id: "messages",
 					label: m.chats_context_legend_messages(),
 					value: data.categories.messagesTokens,
+					formattedValue: formatTokens(data.categories.messagesTokens),
 					tone: 1,
 				},
 				{
 					id: "tools",
 					label: m.chats_context_legend_tools(),
 					value: data.categories.toolsTokens,
+					formattedValue: formatTokens(data.categories.toolsTokens),
 					tone: 2,
 				},
 				{
 					id: "persona",
 					label: m.chats_context_legend_persona(),
 					value: data.categories.personaTokens + data.categories.policyTokens,
+					formattedValue: formatTokens(
+						data.categories.personaTokens + data.categories.policyTokens,
+					),
 					tone: 3,
 				},
 				{
 					id: "memories",
 					label: m.chats_context_legend_memories(),
 					value: data.categories.memoriesTokens,
+					formattedValue: formatTokens(data.categories.memoriesTokens),
 					tone: 4,
 				},
 				{
 					id: "other",
 					label: m.chats_context_legend_other(),
 					value: data.categories.otherSystemTokens + data.categories.turnContextTokens,
+					formattedValue: formatTokens(
+						data.categories.otherSystemTokens + data.categories.turnContextTokens,
+					),
 					tone: 5,
 				},
 			]
@@ -159,6 +170,8 @@ export function OverviewTab({ sessionId }: { readonly sessionId: string }) {
 					</div>
 					{windowTokens !== null ? (
 						<Meter
+							hideLabel
+							legendLayout="rows"
 							label={m.chats_context_used({ percent: percent ?? 0 })}
 							segments={segments}
 							max={windowTokens}

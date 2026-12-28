@@ -103,8 +103,8 @@ export function SessionPanel({
 				<TabsContent
 					key={tab.id}
 					value={tab.id}
-					keepMounted={false}
-					className="mt-0 flex min-h-0 flex-1 flex-col overflow-y-auto"
+					keepMounted={tab.id === "behaviour"}
+					className="mt-0 flex min-h-0 flex-1 flex-col overflow-y-auto [&[hidden]]:hidden"
 				>
 					{tab.content}
 				</TabsContent>

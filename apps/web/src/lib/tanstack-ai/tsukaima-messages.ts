@@ -581,10 +581,22 @@ export function mapHarnessLiveTurn(
 	};
 }
 
+function segmentGroupKey(
+	runId: string | null,
+	segmentIndex: number | null,
+	singleSegmentRuns: ReadonlySet<string>,
+): string | null {
+	if (runId === null) return null;
+	if (segmentIndex !== null) return `${runId}::${segmentIndex}`;
+	if (singleSegmentRuns.has(runId)) return `${runId}::0`;
+	return null;
+}
+
 /**
  * Build the canonical ordered transcript. Ordering, segment attachment, and live overlay all
  * come from `buildConversationTimeline`, so a steer message stays strictly between the frozen
- * segment and its continuation.
+ * segment and its continuation. For a multi-message reply belonging to one run segment, the
+ * ledger is hoisted onto the first assistant message of that reply (P-CH-11).
  */
 export function mapTimeline(input: {
 	readonly messages: readonly MessageSummary[];
@@ -607,19 +619,75 @@ export function mapTimeline(input: {
 		list.push(trimmed);
 		deliveredByRun.set(message.runId, list);
 	}
-	return timeline.map((item) => {
-		switch (item.kind) {
-			case "message": {
-				const runDelivered =
-					item.segment !== undefined ? deliveredByRun.get(item.segment.runId) : undefined;
-				return mapMessageSummary(item.message, item.segment, runDelivered);
-			}
-			case "segment":
-				return item.liveTurn === undefined
-					? mapSegment(item.segment, deliveredByRun.get(item.segment.runId))
-					: mapHarnessLiveTurn(item.liveTurn, delivered);
-			case "live-run":
-				return mapHarnessLiveTurn(item.turn, delivered);
+
+	const segmentCountByRun = new Map<string, number>();
+	for (const segment of input.runSegments) {
+		segmentCountByRun.set(segment.runId, (segmentCountByRun.get(segment.runId) ?? 0) + 1);
+	}
+	const singleSegmentRuns = new Set<string>();
+	for (const [runId, count] of segmentCountByRun) {
+		if (count === 1) singleSegmentRuns.add(runId);
+	}
+
+	// Map each (runId, segmentIndex) to the first assistant message index in the timeline.
+	const firstAssistantIndexByGroup = new Map<string, number>();
+	timeline.forEach((item, index) => {
+		if (item.kind !== "message" || item.message.senderKind !== "assistant") return;
+		const key = segmentGroupKey(item.message.runId, item.message.segmentIndex, singleSegmentRuns);
+		if (key !== null && !firstAssistantIndexByGroup.has(key)) {
+			firstAssistantIndexByGroup.set(key, index);
 		}
 	});
+
+	// Hoist attached segments (and standalone completed segments) onto the first assistant bubble.
+	const hoistedByIndex = new Map<number, RunSegmentSummary>();
+	const suppressedIndices = new Set<number>();
+	timeline.forEach((item, index) => {
+		if (item.kind === "message" && item.segment !== undefined) {
+			const key = segmentGroupKey(item.segment.runId, item.segment.segmentIndex, singleSegmentRuns);
+			const targetIndex = key === null ? undefined : firstAssistantIndexByGroup.get(key);
+			if (targetIndex !== undefined && targetIndex < index && !hoistedByIndex.has(targetIndex)) {
+				hoistedByIndex.set(targetIndex, item.segment);
+				suppressedIndices.add(index);
+			}
+			return;
+		}
+		if (
+			item.kind === "segment" &&
+			item.liveTurn === undefined &&
+			item.segment.status === "completed"
+		) {
+			const key = segmentGroupKey(item.segment.runId, item.segment.segmentIndex, singleSegmentRuns);
+			const targetIndex = key === null ? undefined : firstAssistantIndexByGroup.get(key);
+			if (targetIndex !== undefined && !hoistedByIndex.has(targetIndex)) {
+				hoistedByIndex.set(targetIndex, item.segment);
+				suppressedIndices.add(index);
+			}
+		}
+	});
+
+	const mapped: UIMessage[] = [];
+	timeline.forEach((item, index) => {
+		switch (item.kind) {
+			case "message": {
+				const segment =
+					hoistedByIndex.get(index) ?? (suppressedIndices.has(index) ? undefined : item.segment);
+				const runDelivered = segment !== undefined ? deliveredByRun.get(segment.runId) : undefined;
+				mapped.push(mapMessageSummary(item.message, segment, runDelivered));
+				break;
+			}
+			case "segment":
+				if (suppressedIndices.has(index)) break;
+				mapped.push(
+					item.liveTurn === undefined
+						? mapSegment(item.segment, deliveredByRun.get(item.segment.runId))
+						: mapHarnessLiveTurn(item.liveTurn, delivered),
+				);
+				break;
+			case "live-run":
+				mapped.push(mapHarnessLiveTurn(item.turn, delivered));
+				break;
+		}
+	});
+	return mapped;
 }

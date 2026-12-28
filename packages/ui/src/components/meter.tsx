@@ -23,11 +23,16 @@ export interface MeterSegment {
 	id: string;
 	label: string;
 	value: number;
+	formattedValue?: ReactNode;
 	tone: MeterSegmentTone;
 }
 
 export interface MeterProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
 	label: string;
+	/** Hide the meter's own visible label row when a heading above already states it. */
+	hideLabel?: boolean;
+	/** Legend layout for segmented meters. */
+	legendLayout?: "inline" | "rows";
 	/** Omit for unknown/indeterminate progress (no bar fill). */
 	value?: number;
 	max?: number;
@@ -56,6 +61,8 @@ const SEGMENT_TONE_CLASS: Record<MeterSegmentTone, string> = {
 
 export function Meter({
 	label,
+	hideLabel = false,
+	legendLayout = "inline",
 	value,
 	max = 100,
 	tone = "accent",
@@ -79,7 +86,12 @@ export function Meter({
 		return (
 			<div {...rest} className={cn("flex flex-col gap-2", className)}>
 				<UiMeter value={levelValue} min={0} max={safeMax} className="flex flex-col gap-1.5">
-					<div className="flex items-baseline justify-between gap-2 text-xs">
+					<div
+						className={cn(
+							"flex items-baseline justify-between gap-2 text-xs",
+							hideLabel && "sr-only",
+						)}
+					>
 						<MeterLabel className="text-muted-foreground">{label}</MeterLabel>
 						<MeterValue className="text-muted-foreground tabular-nums">
 							{valueText !== undefined ? valueText : undefined}
@@ -99,15 +111,32 @@ export function Meter({
 						})}
 					</MeterTrack>
 				</UiMeter>
-				<ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+				<ul
+					className={cn(
+						"text-xs text-muted-foreground",
+						legendLayout === "rows"
+							? "flex flex-col gap-1.5"
+							: "flex flex-wrap items-center gap-x-4 gap-y-1",
+					)}
+				>
 					{segments.map((segment) => (
-						<li key={segment.id} className="inline-flex items-center gap-1.5">
-							<span
-								aria-hidden="true"
-								className={cn("size-2 shrink-0 rounded-xs", SEGMENT_TONE_CLASS[segment.tone])}
-							/>
-							<span>{segment.label}</span>
-							<span className="text-ink-soft tabular-nums">{segment.value}</span>
+						<li
+							key={segment.id}
+							className={cn(
+								"flex items-center gap-1.5",
+								legendLayout === "rows" ? "w-full justify-between" : "inline-flex",
+							)}
+						>
+							<span className="inline-flex min-w-0 items-center gap-1.5">
+								<span
+									aria-hidden="true"
+									className={cn("size-2 shrink-0 rounded-xs", SEGMENT_TONE_CLASS[segment.tone])}
+								/>
+								<span className="truncate">{segment.label}</span>
+							</span>
+							<span className="shrink-0 text-ink-soft tabular-nums">
+								{segment.formattedValue ?? segment.value}
+							</span>
 						</li>
 					))}
 				</ul>

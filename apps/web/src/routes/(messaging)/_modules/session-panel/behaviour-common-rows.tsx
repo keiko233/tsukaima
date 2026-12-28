@@ -10,7 +10,6 @@ import type {
 	VoiceProfile,
 } from "@tsukaima/contracts";
 import {
-	PreferenceRow,
 	SegmentedControl,
 	Select,
 	SelectContent,
@@ -33,7 +32,7 @@ import {
 	policyValuesEqual,
 	type PacePresetId,
 } from "../../../_modules/policy/field-catalog";
-import { INHERIT_VALUE, PersonaVoiceRow } from "./persona-voice-row";
+import { BehaviourRow, INHERIT_VALUE, PersonaVoiceRow } from "./persona-voice-row";
 
 export { INHERIT_VALUE };
 
@@ -63,6 +62,8 @@ export function BehaviourCommonRows({
 	voiceProfileDraft,
 	voiceModeDraft,
 	voiceExisting,
+	voiceError,
+	onRetryVoice,
 	disabled,
 	memorySaving,
 	memorySaved,
@@ -85,6 +86,8 @@ export function BehaviourCommonRows({
 	readonly voiceProfileDraft: string;
 	readonly voiceModeDraft: PersonaAutoVoiceMode;
 	readonly voiceExisting: ConversationVoiceBinding | undefined;
+	readonly voiceError?: string | null | undefined;
+	readonly onRetryVoice?: (() => void) | undefined;
 	readonly disabled: boolean;
 	readonly memorySaving: boolean;
 	readonly memorySaved: boolean;
@@ -109,8 +112,10 @@ export function BehaviourCommonRows({
 		draft.pacing.replyDelayEnabled !== baseline.pacing.replyDelayEnabled ||
 		draft.pacing.replyDelayMaxMs !== baseline.pacing.replyDelayMaxMs;
 	const busyModified = draft.sidechat.enabled !== baseline.sidechat.enabled;
-	const memoryModified =
-		draft.memoryCompactionEnabled !== baseline.memoryCompactionEnabled;
+	const memoryModified = !policyValuesEqual(
+		draft.memoryCompactionEnabled,
+		baseline.memoryCompactionEnabled,
+	);
 
 	const speakHint = [
 		m.chats_behaviour_speak_hint({
@@ -126,34 +131,28 @@ export function BehaviourCommonRows({
 	].join(" ");
 
 	const show = (modified: boolean) => !onlyModified || modified;
-
 	const isWorkspace = surface === "workspace";
 
 	return (
-		<div className="overflow-hidden rounded-xl border border-border bg-card">
+		<div className="w-full">
 			{!isWorkspace && isGroup && show(speakModified) ? (
-				<PreferenceRow
+				<BehaviourRow
 					label={m.chats_behaviour_when_to_speak()}
 					hint={speakHint}
-					modified={
-						speakModified
-							? {
-									text: m.chats_behaviour_modified(),
-									onReset: () =>
-										onChange({
-											...draft,
-											trigger: {
-												...draft.trigger,
-												recentActivityEscalation: baseline.trigger.recentActivityEscalation,
-											},
-										}),
-								}
-							: undefined
+					modified={speakModified}
+					onReset={() =>
+						onChange({
+							...draft,
+							trigger: {
+								...draft.trigger,
+								recentActivityEscalation: baseline.trigger.recentActivityEscalation,
+							},
+						})
 					}
-					align="start"
 				>
 					<SegmentedControl
 						aria-label={m.chats_behaviour_when_to_speak()}
+						fullWidth
 						size="sm"
 						disabled={disabled}
 						value={speakValue}
@@ -169,30 +168,23 @@ export function BehaviourCommonRows({
 							{ value: "always", label: m.chats_behaviour_speak_always() },
 						]}
 					/>
-				</PreferenceRow>
+				</BehaviourRow>
 			) : null}
 
 			{show(modelModified) ? (
-				<PreferenceRow
+				<BehaviourRow
 					label={m.chats_fact_model()}
-					modified={
-						modelModified
-							? {
-									text: m.chats_behaviour_modified(),
-									onReset: () => {
-										const next: ConversationPolicy = { ...draft };
-										if (baseline.model) next.model = baseline.model;
-										else delete next.model;
-										if (baseline.thinking) next.thinking = baseline.thinking;
-										else delete next.thinking;
-										onChange(next);
-									},
-								}
-							: undefined
-					}
-					align="start"
+					modified={modelModified}
+					onReset={() => {
+						const next: ConversationPolicy = { ...draft };
+						if (baseline.model) next.model = baseline.model;
+						else delete next.model;
+						if (baseline.thinking) next.thinking = baseline.thinking;
+						else delete next.thinking;
+						onChange(next);
+					}}
 				>
-					<div className="flex flex-col gap-2">
+					<div className="flex w-full flex-col gap-2">
 						<Select
 							value={modelKey}
 							disabled={disabled}
@@ -203,7 +195,7 @@ export function BehaviourCommonRows({
 								onChange(next);
 							}}
 						>
-							<SelectTrigger aria-label={m.model_choice_label()} size="sm" className="w-full min-w-44">
+							<SelectTrigger aria-label={m.model_choice_label()} size="sm" className="w-full">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -231,7 +223,7 @@ export function BehaviourCommonRows({
 								onChange(next);
 							}}
 						>
-							<SelectTrigger aria-label={m.model_effort_label()} size="sm" className="w-full min-w-44">
+							<SelectTrigger aria-label={m.model_effort_label()} size="sm" className="w-full">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -246,35 +238,30 @@ export function BehaviourCommonRows({
 							</SelectContent>
 						</Select>
 					</div>
-				</PreferenceRow>
+				</BehaviourRow>
 			) : null}
 
 			{!isWorkspace && show(paceModified) ? (
-				<PreferenceRow
+				<BehaviourRow
 					label={m.chats_behaviour_reply_pace()}
 					hint={pacePreset === null ? m.chats_behaviour_pace_custom() : undefined}
-					modified={
-						paceModified
-							? {
-									text: m.chats_behaviour_modified(),
-									onReset: () =>
-										onChange({
-											...draft,
-											pacing: {
-												...draft.pacing,
-												burstSettleMs: baseline.pacing.burstSettleMs,
-												burstMaxWaitMs: baseline.pacing.burstMaxWaitMs,
-												replyDelayEnabled: baseline.pacing.replyDelayEnabled,
-												replyDelayMaxMs: baseline.pacing.replyDelayMaxMs,
-											},
-										}),
-								}
-							: undefined
+					modified={paceModified}
+					onReset={() =>
+						onChange({
+							...draft,
+							pacing: {
+								...draft.pacing,
+								burstSettleMs: baseline.pacing.burstSettleMs,
+								burstMaxWaitMs: baseline.pacing.burstMaxWaitMs,
+								replyDelayEnabled: baseline.pacing.replyDelayEnabled,
+								replyDelayMaxMs: baseline.pacing.replyDelayMaxMs,
+							},
+						})
 					}
-					align="start"
 				>
 					<SegmentedControl
 						aria-label={m.chats_behaviour_reply_pace()}
+						fullWidth
 						size="sm"
 						disabled={disabled}
 						value={pacePreset ?? ("" as PacePresetId)}
@@ -292,23 +279,18 @@ export function BehaviourCommonRows({
 							{ value: "measured", label: m.chats_behaviour_pace_measured() },
 						]}
 					/>
-				</PreferenceRow>
+				</BehaviourRow>
 			) : null}
 
 			{show(busyModified) ? (
-				<PreferenceRow
+				<BehaviourRow
 					label={m.chats_behaviour_busy_messages()}
-					modified={
-						busyModified
-							? {
-									text: m.chats_behaviour_modified(),
-									onReset: () =>
-										onChange({
-											...draft,
-											sidechat: { ...draft.sidechat, enabled: baseline.sidechat.enabled },
-										}),
-								}
-							: undefined
+					modified={busyModified}
+					onReset={() =>
+						onChange({
+							...draft,
+							sidechat: { ...draft.sidechat, enabled: baseline.sidechat.enabled },
+						})
 					}
 				>
 					<Select
@@ -321,7 +303,11 @@ export function BehaviourCommonRows({
 							})
 						}
 					>
-						<SelectTrigger aria-label={m.chats_behaviour_busy_messages()} size="sm" className="min-w-40">
+						<SelectTrigger
+							aria-label={m.chats_behaviour_busy_messages()}
+							size="sm"
+							className="w-full"
+						>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -333,7 +319,7 @@ export function BehaviourCommonRows({
 							</SelectItem>
 						</SelectContent>
 					</Select>
-				</PreferenceRow>
+				</BehaviourRow>
 			) : null}
 
 			<PersonaVoiceRow
@@ -344,6 +330,8 @@ export function BehaviourCommonRows({
 				voiceProfileDraft={voiceProfileDraft}
 				voiceModeDraft={voiceModeDraft}
 				voiceExisting={voiceExisting}
+				voiceError={voiceError}
+				onRetryVoice={onRetryVoice}
 				disabled={disabled}
 				onlyModified={onlyModified}
 				onPersonaChange={onPersonaChange}
@@ -352,8 +340,8 @@ export function BehaviourCommonRows({
 			/>
 
 			{show(memoryModified) ? (
-				<PreferenceRow
-					label={m.chats_behaviour_memory_learn()}
+				<BehaviourRow
+					label={m.chats_behaviour_memory_group()}
 					hint={
 						!draft.memoryEnabled
 							? m.chats_behaviour_memory_off()
@@ -363,19 +351,18 @@ export function BehaviourCommonRows({
 									? m.chats_behaviour_saved()
 									: undefined
 					}
-					modified={
-						!policyValuesEqual(draft.memoryCompactionEnabled, baseline.memoryCompactionEnabled)
-							? { text: m.chats_behaviour_modified() }
-							: undefined
-					}
+					modified={memoryModified}
 				>
-					<Switch
-						aria-label={m.chats_behaviour_memory_learn()}
-						checked={draft.memoryCompactionEnabled}
-						disabled={disabled || !draft.memoryEnabled || memorySaving}
-						onCheckedChange={onMemoryToggleImmediate}
-					/>
-				</PreferenceRow>
+					<div className="flex items-center justify-between gap-3">
+						<span className="text-sm text-ink-soft">{m.chats_behaviour_memory_learn()}</span>
+						<Switch
+							aria-label={m.chats_behaviour_memory_learn()}
+							checked={draft.memoryCompactionEnabled}
+							disabled={disabled || !draft.memoryEnabled || memorySaving}
+							onCheckedChange={onMemoryToggleImmediate}
+						/>
+					</div>
+				</BehaviourRow>
 			) : null}
 		</div>
 	);

@@ -23,6 +23,7 @@ export interface PageHeaderBack {
 export interface PageHeaderAction {
 	id: string;
 	label: string;
+	description?: string;
 	icon: ReactNode;
 	onSelect?: () => void;
 	render?: ReactElement;
@@ -173,6 +174,7 @@ function renderOverflowMenu(overflow: readonly PageHeaderAction[], moreLabel: st
 					<MenuItem
 						key={action.id}
 						icon={action.icon}
+						{...(action.description === undefined ? {} : { description: action.description })}
 						{...(action.disabled === undefined ? {} : { disabled: action.disabled })}
 						{...(action.onSelect === undefined ? {} : { onSelect: action.onSelect })}
 						{...(action.render === undefined ? {} : { render: action.render })}

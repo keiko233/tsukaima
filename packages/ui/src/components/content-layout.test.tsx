@@ -336,6 +336,33 @@ describe("RunLedger", () => {
 		// Stop button sits outside the collapsible trigger button.
 		expect(html).toMatch(/<\/button><button[^>]*>Stop<\/button>/);
 	});
+
+	test("uses explicit collapsible.state instead of deriving from steps (C15)", () => {
+		const completedWithFailedTool = renderToString(
+			<RunLedger
+				label="Done with tool warning"
+				steps={[
+					{ id: "s1", state: "bad", title: "Optional probe failed" },
+					{ id: "s2", state: "ok", title: "Recovered" },
+				]}
+				collapsible={{ state: "ok", summary: "2 steps done" }}
+			/>,
+		);
+		expect(completedWithFailedTool).toContain("bg-sunk");
+		expect(completedWithFailedTool).not.toContain("bg-accent-soft");
+		// Header bar icon uses ok state rather than failed step icon.
+		expect(completedWithFailedTool).toContain("text-success");
+
+		const failedRun = renderToString(
+			<RunLedger
+				label="Failed run"
+				steps={[{ id: "s1", state: "ok", title: "Read file" }]}
+				collapsible={{ state: "bad", summary: "Run failed: boom" }}
+			/>,
+		);
+		expect(failedRun).toContain("text-destructive");
+		expect(failedRun).not.toContain("text-success");
+	});
 });
 
 describe("Meter, KeyValue, EmptyState, ErrorState, Banner, Skeleton, Avatar, CodeBlock, Resizable", () => {

@@ -34,7 +34,7 @@ export function GoalTranscript({ sessionId }: { readonly sessionId: string }) {
 			sessionId={sessionId}
 			markdown
 			messages={transcript.messages}
-			sessionGenerating={transcript.sessionGenerating}
+			sessionGenerating={transcript.active}
 			isLoading={transcript.isLoading}
 			hasOlder={transcript.hasOlder}
 			loadingOlder={transcript.loadingOlder}

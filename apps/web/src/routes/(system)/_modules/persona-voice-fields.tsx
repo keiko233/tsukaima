@@ -11,6 +11,7 @@ import {
 } from "@tsukaima/contracts";
 import {
 	Button,
+	ErrorState,
 	NumberInput,
 	PreferenceRow,
 	SegmentedControl,
@@ -21,12 +22,11 @@ import {
 	SelectValue,
 	SettingsGroup,
 } from "@tsukaima/ui";
-import { orpc } from "@/lib/api";
 import { runtimeUrl } from "@/lib/runtime-url";
+import { callSpeechRpc, SPEECH_PLUGIN_ID, SPEECH_RPC } from "@/lib/speech-rpc";
+import { errorMessage } from "@/lib/toast";
 import { useConnection } from "@/lib/use-event-stream";
 import { m } from "@/paraglide/messages";
-
-const SPEECH_PLUGIN_ID = "speech-generation";
 
 export function normalizePersonaVoiceDraft(
 	value: PersonaVoiceBinding | undefined,
@@ -72,11 +72,7 @@ export function PersonaVoiceFields(props: {
 	const { disconnected } = useConnection();
 	const profilesQuery = useQuery({
 		queryFn: async () => {
-			const res = await orpc.admin.plugins.rpc.call({
-				input: {},
-				method: "profiles.list",
-				pluginId: SPEECH_PLUGIN_ID,
-			});
+			const res = await callSpeechRpc<unknown>(SPEECH_RPC.profilesList, {});
 			return Array.isArray(res) ? (res as VoiceProfile[]) : [];
 		},
 		queryKey: ["plugin-rpc", SPEECH_PLUGIN_ID, "profiles.list"],
@@ -90,9 +86,14 @@ export function PersonaVoiceFields(props: {
 	if (profilesQuery.isError) {
 		return (
 			<SettingsGroup title={m.persona_voice_heading()}>
-				<p className="px-4 py-3 text-sm text-muted-foreground">
-					{m.settings_personas_voice_off()}
-				</p>
+				<div className="px-4 py-3">
+					<ErrorState
+						variant="row"
+						title={m.settings_personas_voice_off()}
+						description={errorMessage(profilesQuery.error)}
+						onRetry={() => void profilesQuery.refetch()}
+					/>
+				</div>
 			</SettingsGroup>
 		);
 	}
@@ -110,16 +111,15 @@ export function PersonaVoiceFields(props: {
 		setPreviewing(true);
 		setPreviewError(null);
 		try {
-			const res = (await orpc.admin.plugins.rpc.call({
-				input: {
+			const res = await callSpeechRpc<{ readonly mediaId?: string; readonly mediaUrl?: string }>(
+				SPEECH_RPC.synthesizePreview,
+				{
 					...(current.defaultEmotion ? { emotion: current.defaultEmotion } : {}),
 					...(current.speed !== undefined ? { speed: current.speed } : {}),
 					text: m.persona_voice_preview_sample(),
 					...(current.voiceProfileId ? { voiceProfileId: current.voiceProfileId } : {}),
 				},
-				method: "synthesizePreview",
-				pluginId: SPEECH_PLUGIN_ID,
-			})) as { readonly mediaId?: string; readonly mediaUrl?: string };
+			);
 			if (typeof res.mediaId === "string" && res.mediaId.length > 0) {
 				setPreviewUrl(runtimeUrl(`/media/${encodeURIComponent(res.mediaId)}`));
 			} else if (typeof res.mediaUrl === "string" && res.mediaUrl.length > 0) {
