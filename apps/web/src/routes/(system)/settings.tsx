@@ -1,10 +1,9 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { SettingsLayout } from "./_modules/settings-layout";
 
 export const Route = createFileRoute("/(system)/settings")({
 	component: () => (
-		<SettingsLayout>
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 			<Outlet />
-		</SettingsLayout>
+		</div>
 	),
 });
