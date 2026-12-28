@@ -116,7 +116,12 @@ export function TranscriptLedger({
 		);
 
 	const isFailed = Boolean(failureDetail) || segmentStatus === "failed";
-	if (allSteps.length === 0 && !working && !isFailed) return null;
+	const hasOutcome =
+		isFailed ||
+		segmentStatus === "steered" ||
+		segmentStatus === "interrupted" ||
+		segmentStatus === "suppressed";
+	if (allSteps.length === 0 && !working && !hasOutcome) return null;
 
 	const hiddenCount = !showEarlier && allSteps.length > 8 ? allSteps.length - 8 : 0;
 	const visibleSteps: LedgerStep[] = [
@@ -160,7 +165,13 @@ export function TranscriptLedger({
 					{
 						id: "active-phase",
 						state: barState,
-						title: working ? phaseLabel(phase) : (failureDetail ?? m.run_steps_empty()),
+						title: working
+							? phaseLabel(phase)
+							: isFailed
+								? (failureDetail ?? segmentStatusWord("failed"))
+								: segmentStatus && hasOutcome
+									? segmentStatusWord(segmentStatus)
+									: m.run_steps_empty(),
 					},
 				];
 
@@ -309,7 +320,12 @@ export function LazyTranscriptLedger({
 
 	const count = stepCount ?? roundCount;
 	const isFailed = Boolean(failureDetail) || segmentStatus === "failed";
-	if (count === 0 && !isFailed) return null;
+	const hasOutcome =
+		isFailed ||
+		segmentStatus === "steered" ||
+		segmentStatus === "interrupted" ||
+		segmentStatus === "suppressed";
+	if (count === 0 && !hasOutcome) return null;
 
 	const barState = resolveBarState(false, segmentStatus, failureDetail);
 	const summary = isFailed
@@ -338,7 +354,17 @@ export function LazyTranscriptLedger({
 						),
 					},
 				]
-			: [{ id: "empty", state: "ok", title: m.run_steps_empty() }];
+			: [
+					{
+						id: "empty",
+						state: barState,
+						title: isFailed
+							? (failureDetail ?? segmentStatusWord("failed"))
+							: segmentStatus && hasOutcome
+								? segmentStatusWord(segmentStatus)
+								: m.run_steps_empty(),
+					},
+				];
 
 	return (
 		<RunLedger
