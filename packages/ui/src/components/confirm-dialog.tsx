@@ -33,6 +33,7 @@ export interface ConfirmDialogProps {
 	description: ReactNode;
 	confirmLabel: string;
 	confirmIcon?: ReactNode;
+	confirmDisabled?: boolean;
 	tone?: "danger" | "primary";
 	alternative?: ConfirmDialogAlternative;
 	onConfirm: () => Promise<void> | void;
@@ -52,6 +53,7 @@ export function ConfirmDialog({
 	description,
 	confirmLabel,
 	confirmIcon,
+	confirmDisabled = false,
 	tone = "danger",
 	alternative,
 	onConfirm,
@@ -127,7 +129,7 @@ export function ConfirmDialog({
 						variant={tone === "danger" ? "danger" : "primary"}
 						filled={tone === "danger"}
 						loading={loading || pendingAction === "confirm"}
-						disabled={pendingAction === "alternative"}
+						disabled={confirmDisabled || pendingAction === "alternative"}
 						leadingIcon={confirmIcon}
 						onClick={() => void runAction("confirm", onConfirm)}
 					>
