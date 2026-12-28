@@ -249,7 +249,7 @@ test.describe("Tasks section (PR 1)", () => {
 				readyState = 1;
 				listeners = new Map<string, Set<(ev: Event) => void>>();
 				constructor(_url: string) {
-					(globalThis as unknown as { __mockEs?: MockEventSource }).__mockEs = this;
+					(globalThis as unknown as { mockEventSource?: MockEventSource }).mockEventSource = this;
 				}
 				addEventListener(type: string, cb: (ev: Event) => void) {
 					let set = this.listeners.get(type);
@@ -296,8 +296,8 @@ test.describe("Tasks section (PR 1)", () => {
 		await page.evaluate(
 			({ task }) => {
 				const es = (
-					globalThis as unknown as { __mockEs?: { emit: (t: string, d: unknown) => void } }
-				).__mockEs;
+					globalThis as unknown as { mockEventSource?: { emit: (t: string, d: unknown) => void } }
+				).mockEventSource;
 				es?.emit("agent_task.updated", {
 					sessionId: task.ownerSessionId,
 					task,
@@ -316,8 +316,8 @@ test.describe("Tasks section (PR 1)", () => {
 		await page.evaluate(
 			({ task }) => {
 				const es = (
-					globalThis as unknown as { __mockEs?: { emit: (t: string, d: unknown) => void } }
-				).__mockEs;
+					globalThis as unknown as { mockEventSource?: { emit: (t: string, d: unknown) => void } }
+				).mockEventSource;
 				es?.emit("agent_task.updated", {
 					sessionId: task.ownerSessionId,
 					task,
