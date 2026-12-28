@@ -7,9 +7,9 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
 
 const inputClass =
-	"h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const textareaClass =
-	"min-h-14 w-full resize-y rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"min-h-14 w-full resize-y rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export interface CommandFeedback {
 	message: string;
@@ -46,8 +46,8 @@ function ResultBanner({ message, tone = "ok" }: { message: string; tone?: "neutr
 	return (
 		<p
 			className={cn(
-				"rounded-md px-2.5 py-1.5 text-[11px] leading-4",
-				tone === "ok" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+				"rounded-md px-2.5 py-1.5 text-xs leading-4",
+				tone === "ok" ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted-foreground",
 			)}
 		>
 			{message}
@@ -100,33 +100,33 @@ export function SessionCommandsView({
 		<div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 pt-2.5 pb-3">
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
-					<h3 className="text-[11.5px] font-semibold text-foreground">
+					<h3 className="text-xs font-semibold text-ink">
 						{m.command_section_title()}
 					</h3>
-					<p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+					<p className="mt-0.5 text-xs leading-4 text-muted-foreground">
 						{m.command_section_hint()}
 					</p>
 				</div>
 				<span
 					className={cn(
-						"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10px] font-medium",
+						"inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
 						isRunning
-							? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-							: "bg-muted text-muted-foreground",
+							? "bg-warning-soft text-warning"
+							: "bg-sunk text-muted-foreground",
 					)}
 				>
 					<span
 						className={cn(
 							"size-1.5 rounded-full",
-							isRunning ? "animate-pulse bg-amber-500" : "bg-muted-foreground/60",
+							isRunning ? "animate-pulse bg-warning" : "bg-sunk",
 						)}
 					/>
 					{isRunning ? m.command_status_active() : m.command_status_idle()}
 				</span>
 			</div>
 
-			<section className="space-y-2 rounded-lg border border-border/70 bg-background/50 p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Minimize2 className="size-3.5 text-muted-foreground" />
 					<span>{m.command_compact_title()}</span>
 				</div>
@@ -152,8 +152,8 @@ export function SessionCommandsView({
 				) : null}
 			</section>
 
-			<section className="space-y-2 rounded-lg border border-border/70 bg-background/50 p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Brain className="size-3.5 text-muted-foreground" />
 					<span>{m.command_memory_compact_title()}</span>
 				</div>
@@ -174,8 +174,8 @@ export function SessionCommandsView({
 				) : null}
 			</section>
 
-			<section className="space-y-2 rounded-lg border border-border/70 bg-background/50 p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Square className="size-3.5 text-muted-foreground" />
 					<span>{m.command_abort_title()}</span>
 				</div>
@@ -192,8 +192,8 @@ export function SessionCommandsView({
 				{abortResult ? <ResultBanner message={abortResult} /> : null}
 			</section>
 
-			<section className="space-y-2 rounded-lg border border-border/70 bg-background/50 p-2.5">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+			<section className="space-y-2 rounded-lg border border-border bg-background p-2.5">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<RotateCcw className="size-3.5 text-muted-foreground" />
 					<span>{m.command_reset_title()}</span>
 				</div>
@@ -206,8 +206,8 @@ export function SessionCommandsView({
 					onChange={(event) => setResetHandoff(event.target.value)}
 				/>
 				{confirmReset ? (
-					<div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2">
-						<p className="text-[11px] leading-4 text-destructive">
+					<div className="space-y-2 rounded-md border border-destructive bg-destructive-soft p-2">
+						<p className="text-xs leading-4 text-destructive">
 							{m.command_reset_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">
@@ -251,12 +251,12 @@ export function SessionCommandsView({
 				{resetResult ? <ResultBanner message={resetResult} /> : null}
 			</section>
 
-			<section className="space-y-2.5 rounded-lg border border-border/70 bg-background/50 p-3">
-				<div className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+			<section className="space-y-2.5 rounded-lg border border-border bg-background p-3">
+				<div className="flex items-center gap-1.5 text-xs font-medium text-ink">
 					<Pencil className="size-3.5 text-muted-foreground" />
 					<span>{m.command_session_title()}</span>
 				</div>
-				<label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+				<label className="flex flex-col gap-1 text-xs text-muted-foreground">
 					<span>{m.command_rename_label()}</span>
 					<div className="flex items-center gap-1.5">
 						<input
@@ -312,14 +312,14 @@ export function SessionCommandsView({
 					{archived ? m.restore() : m.archive()}
 				</Button>
 				{archiveBlockedByReceiving ? (
-					<p className="text-[11px] leading-4 text-muted-foreground">
+					<p className="text-xs leading-4 text-muted-foreground">
 						{m.command_archive_receiving_hint()}
 					</p>
 				) : null}
 
 				{confirmDelete ? (
-					<div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2">
-						<p className="text-[11px] leading-4 text-destructive">
+					<div className="space-y-2 rounded-md border border-destructive bg-destructive-soft p-2">
+						<p className="text-xs leading-4 text-destructive">
 							{m.command_delete_confirm_prompt()}
 						</p>
 						<div className="flex items-center gap-1.5">
@@ -354,7 +354,7 @@ export function SessionCommandsView({
 						size="sm"
 						fullWidth
 						leadingIcon={<Trash2 className="size-3.5 text-destructive" />}
-						className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+						className="text-destructive hover:bg-destructive-soft hover:text-destructive"
 						disabled={updatingSession || deleting}
 						onClick={() => setConfirmDelete(true)}
 					>

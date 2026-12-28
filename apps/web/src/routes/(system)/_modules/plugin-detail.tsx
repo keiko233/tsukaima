@@ -186,7 +186,7 @@ export function PluginDetail({
 					)}
 				>
 					{compactWorkbenchHeader ? null : (
-						<span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-line2 text-ink-soft">
+						<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-line2 text-ink-soft">
 							<PluginPanelIconGlyph
 								className="size-4"
 								icon={ui.state === "ready" ? ui.resolved.icon : pluginRailIcon(plugin.id)}
@@ -197,7 +197,7 @@ export function PluginDetail({
 						{compactWorkbenchHeader ? null : (
 							<nav
 								aria-label={m.nav_plugins()}
-								className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+								className="flex items-center gap-1.5 text-xs text-muted-foreground"
 							>
 								<Link className="hover:text-ink" to="/plugins">
 									{m.nav_plugins()}
@@ -210,7 +210,7 @@ export function PluginDetail({
 							<h1
 								className={cn(
 									"leading-tight font-semibold text-ink",
-									compactWorkbenchHeader ? "text-[17px]" : "text-[20px]",
+									compactWorkbenchHeader ? "text-lg" : "text-xl",
 								)}
 							>
 								{displayName}

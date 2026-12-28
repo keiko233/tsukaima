@@ -62,14 +62,14 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 	};
 
 	return (
-		<div className="space-y-2 rounded-lg border border-border/70 p-3">
+		<div className="space-y-2 rounded-lg border border-border p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
 					<div className="flex items-center gap-1.5 text-xs font-medium">
-						<Terminal className="size-3.5 text-primary" />
+						<Terminal className="size-3.5 text-accent-ink" />
 						{t.t("ssh_install_command_title")}
 					</div>
-					<p className="text-[11px] text-muted-foreground">{t.t("ssh_install_command_hint")}</p>
+					<p className="text-xs text-muted-foreground">{t.t("ssh_install_command_hint")}</p>
 				</div>
 				<Button
 					disabled={busy || !props.enabled}
@@ -102,13 +102,13 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 				<Switch checked={insecureTls} onCheckedChange={setInsecureTls} />
 				<div>
 					<div className="text-xs font-medium">{t.t("ssh_install_insecure_tls")}</div>
-					<p className="text-[11px] text-muted-foreground">{t.t("ssh_install_insecure_tls_hint")}</p>
+					<p className="text-xs text-muted-foreground">{t.t("ssh_install_insecure_tls_hint")}</p>
 				</div>
 			</div>
 			{command ? (
 				<div className="space-y-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
-						<span className="text-[11px] text-muted-foreground">
+						<span className="text-xs text-muted-foreground">
 							{t.t("ssh_install_command_single_use")}
 						</span>
 						<Button size="sm" variant="ghost" onClick={() => void copy(command.curlCommand)}>
@@ -117,11 +117,11 @@ export function LinuxAgentInstallCard(props: { readonly enabled: boolean }) {
 						</Button>
 					</div>
 					<CodeBlock>{command.curlCommand}</CodeBlock>
-					<p className="text-[11px] text-muted-foreground">
+					<p className="text-xs text-muted-foreground">
 						{t.t("ssh_install_command_wget_hint")}
 					</p>
 					<CodeBlock>{command.wgetCommand}</CodeBlock>
-					<p className="text-[11px] text-muted-foreground">
+					<p className="text-xs text-muted-foreground">
 						{command.nodeId} → {command.targetId}
 					</p>
 				</div>

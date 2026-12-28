@@ -222,7 +222,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				/>
 			</Field>
 
-			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border pt-2.5">
 				<Toggle
 					checked={draft.pacing.directFlushEnabled}
 					label={m.policy_direct_flush()}
@@ -260,7 +260,7 @@ export function PolicyPacingFields({ draft, onChange }: PolicyFieldsProps) {
 				</PolicySelectField>
 			</div>
 
-			<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+			<div className="flex flex-col gap-2 border-t border-border pt-2.5">
 				<Toggle
 					checked={draft.pacing.quietHours?.enabled === true}
 					label={m.policy_quiet_hours()}
@@ -542,7 +542,7 @@ export function PolicyCompactionFields({ draft, onChange }: PolicyFieldsProps) {
 				</Field>
 			</div>
 			<div className="preference-row flex flex-col gap-1.5 border-b border-border py-3 last:border-b-0">
-				<span className="text-[13px] text-ink">{m.policy_compaction_preset()}</span>
+				<span className="text-sm text-ink">{m.policy_compaction_preset()}</span>
 				<div className="flex flex-wrap gap-1.5">
 					{(Object.keys(conversationCompactionPresets) as ConversationCompactionPreset[]).map(
 						(id) => (

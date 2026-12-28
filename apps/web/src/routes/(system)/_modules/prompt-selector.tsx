@@ -7,7 +7,7 @@ import { m } from "@/paraglide/messages";
 export function SelectorGroup({ children, title }: { children: ReactNode; title: string }) {
 	return (
 		<div>
-			<h3 className="px-3 pb-1 text-[13px] font-medium text-muted-foreground">{title}</h3>
+			<h3 className="px-3 pb-1 text-sm font-medium text-muted-foreground">{title}</h3>
 			<ul>{children}</ul>
 		</div>
 	);
@@ -29,7 +29,7 @@ export function SelectorItem({
 				aria-current={selected ? "true" : undefined}
 				onClick={onClick}
 				className={cn(
-					"flex w-full items-center rounded-md px-3 py-1.5 text-start text-[13px] text-muted-foreground transition-colors",
+					"flex w-full items-center rounded-md px-3 py-1.5 text-start text-sm text-muted-foreground transition-colors",
 					"hover:bg-line2 hover:text-ink focus-visible:bg-line2 focus-visible:text-ink focus-visible:outline-none",
 					selected && "bg-line2 font-medium text-ink",
 				)}
@@ -79,7 +79,7 @@ export { ConfirmDialog } from "../../_modules/ui/confirm-dialog";
 export function EditorHeading({ children, meta }: { children: ReactNode; meta?: ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-baseline justify-between gap-2">
-			<h2 className="text-sm font-semibold text-ink">{children}</h2>
+			<h2 className="text-base font-semibold text-ink">{children}</h2>
 			{meta == null ? null : <span className="text-xs text-muted-foreground">{meta}</span>}
 		</div>
 	);
@@ -92,7 +92,7 @@ export function ActionBar({ children, dirty }: { children: ReactNode; dirty: boo
 				dirty ? "sticky bottom-0 z-10 bg-background" : ""
 			}`}
 		>
-			<span aria-live="polite" className="text-xs text-amber">
+			<span aria-live="polite" className="text-xs text-warning">
 				{dirty ? m.settings_unsaved_changes() : null}
 			</span>
 			<div className="flex flex-wrap items-center gap-2">{children}</div>

@@ -18,10 +18,10 @@ export function WorkspaceEmptyState() {
 				<span className="grid size-10 place-items-center rounded-xl border border-border text-muted-foreground">
 					<Code2 className="size-5" />
 				</span>
-				<h1 className="mt-3 text-[14px] font-semibold text-ink">
+				<h1 className="mt-3 text-base font-semibold text-ink">
 					{m.workspace_welcome_title()}
 				</h1>
-				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+				<p className="mt-1 text-xs leading-5 text-muted-foreground">
 					{m.workspace_welcome_description()}
 				</p>
 				{mobile ? (

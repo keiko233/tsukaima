@@ -40,7 +40,7 @@ function CapabilityToggle({
 		<Button
 			size="xs"
 			variant="ghost"
-			className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
+			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 			aria-pressed={active}
 			onClick={onClick}
 		>

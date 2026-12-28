@@ -190,7 +190,7 @@ export function AdminShell({ children }: { readonly children?: ReactNode }) {
 			 */}
 			<div
 				className={cn(
-					"flex h-dvh min-h-0 overflow-clip bg-background text-foreground",
+					"flex h-dvh min-h-0 overflow-clip bg-background text-ink",
 					mobile && "flex-col",
 				)}
 			>

@@ -22,7 +22,7 @@ export function EditorialDialogBackdrop({
 	className,
 	...props
 }: ComponentProps<typeof DialogBackdrop> & { className?: string }) {
-	return <DialogBackdrop {...props} className={cn("fixed inset-0 bg-black/45", className)} />;
+	return <DialogBackdrop {...props} className={cn("fixed inset-0 bg-scrim", className)} />;
 }
 
 export function EditorialDialogContent<Payload = unknown>({
@@ -33,7 +33,7 @@ export function EditorialDialogContent<Payload = unknown>({
 		<DialogContent<Payload>
 			{...props}
 			className={cn(
-				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto bg-popover p-5 text-popover-foreground shadow-lg backdrop:bg-black/45",
+				"fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto bg-card p-5 text-ink shadow-floating backdrop:bg-scrim",
 				className,
 			)}
 		/>
@@ -44,7 +44,7 @@ export function EditorialDialogTitle({
 	className,
 	...props
 }: ComponentProps<typeof DialogTitle> & { className?: string }) {
-	return <DialogTitle {...props} className={cn("font-semibold text-2xl", className)} />;
+	return <DialogTitle {...props} className={cn("font-semibold text-xl", className)} />;
 }
 
 export function EditorialDialogDescription({
@@ -52,6 +52,6 @@ export function EditorialDialogDescription({
 	...props
 }: ComponentProps<typeof DialogDescription> & { className?: string }) {
 	return (
-		<DialogDescription {...props} className={cn("mt-1 text-sm text-muted-foreground", className)} />
+		<DialogDescription {...props} className={cn("mt-1 text-base text-muted-foreground", className)} />
 	);
 }

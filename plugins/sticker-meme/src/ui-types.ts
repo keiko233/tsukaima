@@ -174,10 +174,10 @@ export const CUSTOM_MODEL_OPTION = "__custom__";
 export const STICKER_SIDEBAR_SYNC_EVENT = "tsukaima:sticker-meme-changed";
 
 export const controlClass =
-	"h-8 rounded-none border-0 border-b border-border bg-transparent px-0 text-[12px] text-foreground transition-colors focus:border-foreground focus:outline-none disabled:opacity-40";
+	"h-8 rounded-none border-0 border-b border-border bg-transparent px-0 text-xs text-ink transition-colors focus:border-ink focus:outline-none disabled:opacity-40";
 
 export const textareaClass =
-	"w-full rounded-none border border-border bg-transparent px-2.5 py-2 text-[12px] text-foreground placeholder:text-muted-foreground/50 focus:border-foreground focus:outline-none disabled:opacity-40";
+	"w-full rounded-none border border-border bg-transparent px-2.5 py-2 text-xs text-ink placeholder:text-muted-foreground focus:border-ink focus:outline-none disabled:opacity-40";
 
 export function rpcName(suffix: string): string {
 	return `${STICKER_MEME_PLUGIN_ID}.${suffix}`;

@@ -55,14 +55,14 @@ export function PluginRowItem({ plugin }: { plugin: PluginRow }) {
 				params={{ pluginId: plugin.id }}
 				to="/plugins/$pluginId"
 			>
-				<span className="block truncate text-[13px] font-medium text-ink">{plugin.name}</span>
+				<span className="block truncate text-sm font-medium text-ink">{plugin.name}</span>
 				<span className="block truncate font-mono text-xs text-muted-foreground">
 					{plugin.version}
 					{plugin.kind === "builtin" ? "" : ` · ${pluginKindLabel(plugin.kind)}`}
 				</span>
 			</Link>
 			{problem === null ? null : (
-				<span className={cn("text-xs", problem.tone === "amber" ? "text-amber" : "text-terra")}>
+				<span className={cn("text-xs", problem.tone === "amber" ? "text-warning" : "text-destructive")}>
 					{problem.text}
 				</span>
 			)}
@@ -132,7 +132,7 @@ export function PluginListPage({
 							value={search}
 							onChange={setSearch}
 							leftIcon={<Search />}
-							classNames={{ field: "h-8 w-56 rounded-lg", input: "text-[13px]", root: "gap-0" }}
+							classNames={{ field: "h-8 w-56 rounded-lg", input: "text-sm", root: "gap-0" }}
 						/>
 					}
 				>
@@ -142,9 +142,9 @@ export function PluginListPage({
 							<Skeleton className="h-14 w-full" />
 						</div>
 					) : pluginsQuery.isError ? (
-						<p className="text-sm text-terra">{pluginsQuery.error.message}</p>
+						<p className="text-base text-destructive">{pluginsQuery.error.message}</p>
 					) : grouped.length === 0 ? (
-						<p className="py-8 text-center text-[13px] text-muted-foreground">
+						<p className="py-8 text-center text-sm text-muted-foreground">
 							{search.length === 0 ? m.plugins_empty() : m.plugins_no_matches()}
 						</p>
 					) : (

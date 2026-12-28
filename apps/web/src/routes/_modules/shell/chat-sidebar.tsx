@@ -35,7 +35,7 @@ export function ChatSidebar({ onNavigate }: { onNavigate: () => void }) {
 								"h-7 rounded-lg px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
 								filter === value
 									? "bg-line2 text-ink"
-									: "text-muted-foreground hover:bg-line2/60 hover:text-ink",
+									: "text-muted-foreground hover:bg-hover hover:text-ink",
 							)}
 						>
 							{filterLabel(value)}

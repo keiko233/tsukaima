@@ -62,7 +62,7 @@ function PolicyTabShell({
 }) {
 	if (isPending) {
 		return (
-			<div className="px-3 py-6 text-center text-[11px] text-muted-foreground">
+			<div className="px-3 py-6 text-center text-xs text-muted-foreground">
 				{m.policy_loading()}
 			</div>
 		);
@@ -82,9 +82,9 @@ function PolicyTabShell({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-2.5 pb-3">{children}</div>
 			{onSave ? (
-				<div className="shrink-0 border-t border-border/70 bg-background/80 px-3 py-2">
+				<div className="shrink-0 border-t border-border bg-background px-3 py-2">
 					<div className="flex items-center justify-between gap-2">
-						<span className="text-[11px] text-muted-foreground">
+						<span className="text-xs text-muted-foreground">
 							{dirty ? m.policy_unsaved() : ""}
 						</span>
 						<div className="flex items-center gap-1.5">
@@ -159,7 +159,7 @@ export function PolicyTriggerTabView({
 			{draft === undefined ? null : (
 				<>
 					<div className="flex flex-col gap-0.5">
-						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_trigger()}</h3>
+						<h3 className="text-xs font-semibold text-ink">{m.policy_section_trigger()}</h3>
 					</div>
 
 					<div className="grid grid-cols-2 gap-2.5">
@@ -275,7 +275,7 @@ export function PolicyTriggerTabView({
 						</Field>
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
 						<Toggle
 							checked={draft.notices.pokeObserve}
 							label={m.policy_poke_observe()}
@@ -299,7 +299,7 @@ export function PolicyTriggerTabView({
 						</Field>
 					</div>
 
-					<div className="border-t border-border/60 pt-2.5">
+					<div className="border-t border-border pt-2.5">
 						<PolicyWorkspaceDelegationField draft={draft} onChange={onChange} />
 						<PolicySandboxWorkspaceField draft={draft} onChange={onChange} />
 					</div>
@@ -365,56 +365,56 @@ export function PolicyPacingTabView({
 		>
 			{draft === undefined ? null : (
 				<>
-					<h3 className="text-xs font-semibold text-foreground">{m.policy_section_pacing()}</h3>
+					<h3 className="text-xs font-semibold text-ink">{m.policy_section_pacing()}</h3>
 					<PolicyPacingFields draft={draft} onChange={onChange} />
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_sidechat()}</h3>
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">{m.policy_section_sidechat()}</h3>
 						<PolicySidechatFields draft={draft} models={sidechatModels} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">
 							{m.policy_section_compaction()}
 						</h3>
 						<PolicyCompactionFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">
 							{m.policy_section_generation()}
 						</h3>
 						<PolicyGenerationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">
 							{m.policy_section_cross_session()}
 						</h3>
 						<PolicyCrossSessionFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">
 							{m.policy_section_memory_consolidation()}
 						</h3>
 						<PolicyMemoryConsolidationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_social()}</h3>
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">{m.policy_section_social()}</h3>
 						<PolicySocialFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">
 							{m.policy_section_humanization()}
 						</h3>
 						<PolicyHumanizationFields draft={draft} onChange={onChange} />
 					</div>
 
-					<div className="flex flex-col gap-2 border-t border-border/60 pt-2.5">
-						<h3 className="text-xs font-semibold text-foreground">{m.policy_section_gate()}</h3>
+					<div className="flex flex-col gap-2 border-t border-border pt-2.5">
+						<h3 className="text-xs font-semibold text-ink">{m.policy_section_gate()}</h3>
 						<PolicyGateFields draft={draft} onChange={onChange} />
 					</div>
 				</>
@@ -469,7 +469,7 @@ export function PolicyPersonaTabView({
 			onRetry={onRetry}
 		>
 			<section className="flex flex-col gap-3">
-				<h3 className="text-xs font-semibold text-foreground">{m.policy_section_persona()}</h3>
+				<h3 className="text-xs font-semibold text-ink">{m.policy_section_persona()}</h3>
 				<FieldSelect
 					label={m.policy_persona()}
 					options={[

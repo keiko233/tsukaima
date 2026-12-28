@@ -77,10 +77,10 @@ function SourceBadge({ source }: { readonly source: GoalStepEventPayload["source
 		<span
 			className={
 				fast
-					? "inline-flex items-center gap-1 rounded bg-violet-500/15 px-1.5 py-0.5 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+					? "inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink"
 					: recovery
-						? "inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-700 dark:text-amber-300"
-						: "inline-flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-700 dark:text-sky-300"
+						? "inline-flex items-center gap-1 rounded-sm bg-warning-soft px-1.5 py-0.5 font-mono text-xs text-warning"
+						: "inline-flex items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 font-mono text-xs text-accent-ink"
 			}
 		>
 			{fast ? (
@@ -103,23 +103,23 @@ function StepRow({
 	readonly payload: GoalStepEventPayload;
 }) {
 	return (
-		<div className="space-y-1 border-b border-border/50 py-2 text-xs last:border-b-0">
+		<div className="space-y-1 border-b border-border py-2 text-xs last:border-b-0">
 			<div className="flex flex-wrap items-center gap-1.5">
-				<span className="font-mono text-[10px] text-muted-foreground">#{event.seq}</span>
+				<span className="font-mono text-xs text-muted-foreground">#{event.seq}</span>
 				<SourceBadge source={payload.source} />
-				<span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+				<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 					{kindIcon(payload.kind)}
 					{kindLabel(payload.kind)}
 				</span>
 				{payload.toolName === undefined ? null : (
-					<code className="font-mono text-[11px]">{payload.toolName}</code>
+					<code className="font-mono text-xs">{payload.toolName}</code>
 				)}
 				{payload.ok === undefined ? null : (
 					<span
 						className={
 							payload.ok
-								? "inline-flex items-center gap-1 font-mono text-[10px] text-emerald-600 dark:text-emerald-400"
-								: "inline-flex items-center gap-1 font-mono text-[10px] text-destructive"
+								? "inline-flex items-center gap-1 font-mono text-xs text-success"
+								: "inline-flex items-center gap-1 font-mono text-xs text-destructive"
 						}
 					>
 						{payload.ok ? (
@@ -130,16 +130,16 @@ function StepRow({
 						{payload.ok ? m.goals_trace_ok() : m.goals_trace_failed()}
 					</span>
 				)}
-				<span className="font-mono text-[10px] text-muted-foreground">
+				<span className="font-mono text-xs text-muted-foreground">
 					{formatDuration(payload.durationMs)}
 				</span>
 				{payload.providerId === undefined || payload.modelId === undefined ? null : (
-					<span className="font-mono text-[10px] text-muted-foreground">
+					<span className="font-mono text-xs text-muted-foreground">
 						{payload.providerId}/{payload.modelId}
 					</span>
 				)}
 				{payload.inputTokens === undefined && payload.outputTokens === undefined ? null : (
-					<span className="font-mono text-[10px] text-muted-foreground">
+					<span className="font-mono text-xs text-muted-foreground">
 						{m.goals_trace_tokens({
 							input: String(payload.inputTokens ?? 0),
 							output: String(payload.outputTokens ?? 0),
@@ -147,27 +147,27 @@ function StepRow({
 					</span>
 				)}
 				{payload.exitReason === undefined ? null : (
-					<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+					<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 						{m.goals_trace_exit()}: {payload.exitReason}
 					</span>
 				)}
 			</div>
-			<p className="break-words text-[11px] text-muted-foreground">{payload.summary}</p>
+			<p className="break-words text-xs text-muted-foreground">{payload.summary}</p>
 		</div>
 	);
 }
 
 function LifecycleRow({ event }: { readonly event: GoalEvent }) {
 	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/50 py-1.5 text-xs last:border-b-0">
+		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-1.5 text-xs last:border-b-0">
 			<div className="flex items-center gap-2">
-				<span className="font-mono text-[10px] text-muted-foreground">#{event.seq}</span>
-				<span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+				<span className="font-mono text-xs text-muted-foreground">#{event.seq}</span>
+				<span className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 					{event.eventType}
 				</span>
-				<span className="text-[11px] text-muted-foreground">{event.actorKind}</span>
+				<span className="text-xs text-muted-foreground">{event.actorKind}</span>
 			</div>
-			<code className="max-w-full truncate font-mono text-[11px] text-muted-foreground">
+			<code className="max-w-full truncate font-mono text-xs text-muted-foreground">
 				{JSON.stringify(event.payload)}
 			</code>
 		</div>
@@ -241,13 +241,13 @@ export function resolveFastPathModelAttribution(
 export function GoalFastPathModelHeader(props: GoalFastPathModelHeaderProps) {
 	const resolved = resolveFastPathModelAttribution(props);
 	return (
-		<div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
-			<Zap aria-hidden="true" className="size-3 text-primary" />
+		<div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
+			<Zap aria-hidden="true" className="size-3 text-accent-ink" />
 			<span>{m.goals_fast_path_model()}:</span>
 			{resolved === undefined ? (
 				<span>{m.goals_fast_path_model_unconfigured()}</span>
 			) : (
-				<span className="text-foreground">
+				<span className="text-ink">
 					{resolved.providerId}/{resolved.modelId}
 					{resolved.source === undefined ? "" : ` · ${resolved.source}`}
 				</span>

@@ -13,7 +13,7 @@ import { InlineError } from "../../_modules/shell/primitives";
 function loginRow(control: ReactNode, hint?: ReactNode) {
 	return (
 		<PreferenceRow
-			className="text-[13px] text-ink"
+			className="text-sm text-ink"
 			label={m.github_title()}
 			{...(hint == null ? {} : { hint })}
 		>
@@ -87,7 +87,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 	);
 
 	if (!status.available) {
-		return loginRow(<span className="text-xs text-amber">{m.github_cli_missing()}</span>);
+		return loginRow(<span className="text-xs text-warning">{m.github_cli_missing()}</span>);
 	}
 
 	if (status.configured && status.login !== null) {
@@ -100,7 +100,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 		return (
 			<>
 				<PreferenceRow
-					className="text-[13px] text-ink"
+					className="text-sm text-ink"
 					label={`${m.github_login_signed_in()} ${status.login}`}
 					hint={<span className="font-mono tabular-nums">{meta}</span>}
 				>
@@ -117,7 +117,7 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 					</div>
 				</PreferenceRow>
 				{status.error === null ? null : (
-					<p className="py-3 text-xs text-terra">{status.error}</p>
+					<p className="py-3 text-xs text-destructive">{status.error}</p>
 				)}
 			</>
 		);
@@ -127,12 +127,12 @@ function LoginSection({ status }: { readonly status: GitHubStatus }) {
 		return (
 			<PreferenceRow
 				align="start"
-				className="text-[13px] text-ink"
+				className="text-sm text-ink"
 				label={m.github_login_code_hint()}
 				hint={m.github_login_waiting()}
 			>
 				<div className="flex flex-col items-end gap-1">
-					<code className="font-mono text-sm font-semibold tabular-nums">{device.userCode}</code>
+					<code className="font-mono text-base font-semibold tabular-nums">{device.userCode}</code>
 					<a
 						className="font-mono text-xs text-accent-ink underline underline-offset-4"
 						href={device.verificationUri}
@@ -186,8 +186,8 @@ export function GitHubCard() {
 
 function runTone(run: GitHubRun): string {
 	if (run.conclusion === "success") return "text-muted-foreground";
-	if (run.conclusion === null) return "text-amber";
-	return "text-terra";
+	if (run.conclusion === null) return "text-warning";
+	return "text-destructive";
 }
 
 export function GitHubActivityCard() {
@@ -283,13 +283,13 @@ export function GitHubActivityCard() {
 							{pulls.data.map((pull) => (
 								<li
 									key={pull.number}
-									className="flex flex-wrap items-center gap-2 py-2 text-[13px]"
+									className="flex flex-wrap items-center gap-2 py-2 text-sm"
 								>
 									<span className="font-mono text-xs tabular-nums text-muted-foreground">
 										#{pull.number}
 									</span>
 									<a
-										className="truncate font-medium text-foreground underline-offset-4 hover:underline"
+										className="truncate font-medium text-ink underline-offset-4 hover:underline"
 										href={pull.url}
 										rel="noreferrer"
 										target="_blank"

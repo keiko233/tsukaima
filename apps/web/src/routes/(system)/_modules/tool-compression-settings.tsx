@@ -48,7 +48,7 @@ function AlertBanner({
 	if (alert.staleCount === 0 && alert.uncompressedLongCount === 0) return null;
 	return (
 		<div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border px-4 py-3">
-			<p className="flex min-w-0 items-start gap-2 text-[13px] text-amber">
+			<p className="flex min-w-0 items-start gap-2 text-sm text-warning">
 				<AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
 				<span>
 					{m.tools_compression_alert_body({
@@ -78,7 +78,7 @@ function AlertBanner({
 function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
 	return (
 		<span className="text-muted-foreground">
-			{label} <span className={cn("font-mono tabular-nums", warn ? "text-amber" : "text-ink")}>{value}</span>
+			{label} <span className={cn("font-mono tabular-nums", warn ? "text-warning" : "text-ink")}>{value}</span>
 		</span>
 	);
 }
@@ -298,7 +298,7 @@ function CompressionSettingsCard({ settings }: { settings: ToolCompressionSettin
 				}}
 			/>
 			{minCharsValid && intervalValid ? null : (
-				<p role="alert" className="text-xs text-terra">
+				<p role="alert" className="text-xs text-destructive">
 					{m.tools_compression_validation_error()}
 				</p>
 			)}
@@ -338,11 +338,11 @@ export function ToolCompressionSettings() {
 	);
 
 	if (state.isPending) {
-		return <p className="py-6 text-[13px] text-muted-foreground">{m.tools_compression_loading()}</p>;
+		return <p className="py-6 text-sm text-muted-foreground">{m.tools_compression_loading()}</p>;
 	}
 	if (state.isError) {
 		return (
-			<p role="alert" className="text-[13px] text-terra">
+			<p role="alert" className="text-sm text-destructive">
 				{state.error.message}
 			</p>
 		);

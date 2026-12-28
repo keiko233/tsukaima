@@ -299,7 +299,7 @@ export function PluginConfigForm({
 			</PreferenceRow>
 		);
 		return hasDetails ? (
-			<div key={draftKey} className="border-b border-border/70 last:border-b-0">
+			<div key={draftKey} className="border-b border-border last:border-b-0">
 				{row}
 				{detail}
 			</div>
@@ -327,7 +327,7 @@ export function PluginConfigForm({
 			{grouped.map((group) => (
 				<section key={JSON.stringify([group.heading, group.keys])}>
 					{group.heading === undefined ? null : (
-						<h4 className="text-[13px] font-medium text-muted-foreground">{group.heading}</h4>
+						<h4 className="text-sm font-medium text-muted-foreground">{group.heading}</h4>
 					)}
 					{group.keys.map((key) =>
 						renderField(key, fields[key] ?? {}, value[key], secretKeys.includes(key)),

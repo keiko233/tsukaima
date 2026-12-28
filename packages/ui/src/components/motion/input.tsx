@@ -98,7 +98,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 			{label ? (
 				<label
 					htmlFor={id}
-					className={cn("px-1 text-[11.5px] font-medium text-foreground", classNames?.label)}
+					className={cn("px-1 text-xs font-medium text-ink", classNames?.label)}
 				>
 					{label}
 				</label>
@@ -110,8 +110,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 				className={cn(
 					"relative h-9 overflow-hidden rounded-lg border transition-colors duration-200",
 					"border-border",
-					focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
-					hasError && "border-destructive ring-2 ring-destructive/25",
+					focused && !hasError && "border-line2 ring-2 ring-ring",
+					hasError && "border-destructive ring-2 ring-destructive",
 					disabled && "opacity-60",
 					classNames?.field,
 				)}
@@ -146,8 +146,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 						onBlur?.(event);
 					}}
 					className={cn(
-						"peer h-full w-full bg-transparent text-[13px] leading-5 text-foreground caret-foreground outline-none",
-						"placeholder:text-muted-foreground/60",
+						"peer h-full w-full bg-transparent text-sm leading-5 text-ink caret-ink outline-none",
+						"placeholder:text-muted-foreground",
 						leftIcon ? "pl-8" : "pl-3",
 						rightSlot || success ? "pr-8" : "pr-3",
 						disabled && "cursor-not-allowed",

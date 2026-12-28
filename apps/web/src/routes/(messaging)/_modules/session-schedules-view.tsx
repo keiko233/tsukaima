@@ -73,10 +73,10 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 		<div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pt-2.5 pb-3">
 			<div className="flex items-center justify-between gap-2">
 				<div className="min-w-0">
-					<h3 className="text-[11.5px] font-semibold">{m.tasks_inspector_tab()}</h3>
+					<h3 className="text-xs font-semibold">{m.tasks_inspector_tab()}</h3>
 				</div>
 				<Link
-					className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+					className="rounded-md border border-border px-2 py-1 text-xs text-muted-foreground hover:text-ink"
 					search={{ sessionId }}
 					to="/tasks"
 				>
@@ -84,21 +84,21 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 				</Link>
 			</div>
 			{schedules.isPending ? (
-				<p className="text-[11px] text-muted-foreground">{m.loading()}</p>
+				<p className="text-xs text-muted-foreground">{m.loading()}</p>
 			) : schedules.isError ? (
-				<p className="text-[11px] text-destructive">{schedules.error.message}</p>
+				<p className="text-xs text-destructive">{schedules.error.message}</p>
 			) : rows.length === 0 ? (
 				<div className="rounded-md border border-dashed border-border px-2.5 py-4 text-center">
 					<CalendarClock className="mx-auto size-4 text-muted-foreground" />
-					<p className="mt-1 text-[11px] text-muted-foreground">{m.tasks_linked_empty()}</p>
+					<p className="mt-1 text-xs text-muted-foreground">{m.tasks_linked_empty()}</p>
 				</div>
 			) : (
 				rows.map((schedule) => (
-					<div key={schedule.id} className="rounded-md border border-border/70 bg-background/50 p-2.5">
+					<div key={schedule.id} className="rounded-md border border-border bg-background p-2.5">
 						<div className="flex items-start justify-between gap-2">
 							<div className="min-w-0">
-								<p className="truncate text-[11.5px] font-medium">{schedule.title}</p>
-								<p className="mt-0.5 text-[10px] text-muted-foreground">
+								<p className="truncate text-xs font-medium">{schedule.title}</p>
+								<p className="mt-0.5 text-xs text-muted-foreground">
 									{statusLabel(schedule.status)} ·{" "}
 									{schedule.nextRunAt === null ? "—" : formatDateTime(schedule.nextRunAt)}
 								</p>
@@ -137,7 +137,7 @@ export function SessionSchedulesView({ sessionId }: { readonly sessionId: string
 							</div>
 						</div>
 						<Link
-							className="mt-1.5 inline-block text-[10.5px] text-primary hover:underline"
+							className="mt-1.5 inline-block text-xs text-accent-ink hover:underline"
 							params={{ scheduleId: schedule.id }}
 							to="/tasks/$scheduleId"
 						>

@@ -87,7 +87,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-2.5 pt-2 pb-1.5">
 				<div className="flex items-center justify-between gap-2">
-					<span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-ink">
+					<span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
 						<Activity aria-hidden="true" className="size-3.5 text-muted-foreground" />
 						{m.agent_tasks_title()}
 					</span>
@@ -95,7 +95,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 						type="button"
 						onClick={() => void query.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-ink"
+						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", query.isFetching && "animate-spin")} />
 					</button>
@@ -112,7 +112,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 									: "ghost"
 							}
 							onClick={() => patchSearch({ status: status === "all" ? undefined : status })}
-							className="h-6 rounded-md px-2 text-[11px]"
+							className="h-6 rounded-md px-2 text-xs"
 						>
 							{status === "all" ? m.agent_tasks_filter_all() : agentTaskStatusLabel(status)}
 						</Button>
@@ -138,7 +138,7 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 				{query.isPending ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.loading()}</div>
 				) : query.isError ? (
-					<div className="px-2 py-4 text-xs text-terra">{m.agent_tasks_load_failed()}</div>
+					<div className="px-2 py-4 text-xs text-destructive">{m.agent_tasks_load_failed()}</div>
 				) : tasks.length === 0 ? (
 					<div className="px-2 py-4 text-xs text-muted-foreground">{m.agent_tasks_empty()}</div>
 				) : (
@@ -155,23 +155,23 @@ export function AgentTasksSidebar({ onNavigate }: { readonly onNavigate: () => v
 								}}
 								className={cn(
 									"mb-0.5 flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
-									active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+									active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 								)}
 							>
 								<span className="flex min-w-0 items-center justify-between gap-2">
-									<span className="min-w-0 truncate font-mono text-[12px] font-medium text-ink">
+									<span className="min-w-0 truncate font-mono text-xs font-medium text-ink">
 										{task.toolName}
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1 py-0.5 text-[10px] font-medium",
+											"shrink-0 rounded-sm px-1 py-0.5 text-xs font-medium",
 											agentTaskStatusTone(task.status),
 										)}
 									>
 										{agentTaskStatusLabel(task.status)}
 									</span>
 								</span>
-								<span className="flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+								<span className="flex items-center justify-between gap-2 font-mono text-xs text-muted-foreground">
 									<span className="truncate">{agentTaskDriverLabel(task.driver)}</span>
 									<span className="shrink-0 tabular-nums">
 										{formatTaskElapsed(task.startedAtMs, task.createdAtMs, task.completedAtMs, now)}
@@ -204,15 +204,15 @@ export function TasksUnifiedSidebar({
 		});
 	const tabClass = (tab: TasksTab) =>
 		cn(
-			"cursor-pointer rounded px-2 py-1 text-[11px] font-medium transition-colors",
+			"cursor-pointer rounded-sm px-2 py-1 text-xs font-medium transition-colors",
 			activeTab === tab
-				? "bg-background text-ink shadow-xs"
+				? "bg-background text-ink shadow-raised"
 				: "text-muted-foreground hover:text-ink",
 		);
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 border-b border-border px-2.5 pt-2 pb-1.5">
-				<div className="grid grid-cols-2 gap-1 rounded-md bg-muted/60 p-0.5">
+				<div className="grid grid-cols-2 gap-1 rounded-md bg-sunk p-0.5">
 					<button type="button" onClick={() => switchTab("live")} className={tabClass("live")}>
 						{m.agent_tasks_tab_live_short()}
 					</button>

@@ -18,7 +18,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 
 	if (detail.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-[12px] text-muted-foreground">
+			<div className="grid h-full place-items-center text-xs text-muted-foreground">
 				{m.loading()}
 			</div>
 		);
@@ -47,12 +47,12 @@ export function UserDetailPage({ userId }: { userId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-sm" name={user.displayName} />}
+			leading={<Avatar className="size-10 text-base" name={user.displayName} />}
 			subtitle={user.preferredName ?? user.identities[0]?.externalId ?? user.id}
 			title={user.displayName}
 			trailing={
 				user.kind === "bot" ? (
-					<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+					<span className="shrink-0 rounded-md border border-line2 px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 						BOT
 					</span>
 				) : undefined
@@ -65,7 +65,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 					) : (
 						<ul className="divide-y divide-border">
 							{user.identities.map((identity) => (
-								<li key={identity.id} className="py-2 text-[11px] first:pt-0 last:pb-0">
+								<li key={identity.id} className="py-2 text-xs first:pt-0 last:pb-0">
 									<div className="text-ink">{identity.displayName ?? identity.externalId}</div>
 									<div className="mt-0.5 font-mono break-all text-muted-foreground">
 										{identity.platform} · {identity.externalId}
@@ -90,7 +90,7 @@ export function UserDetailPage({ userId }: { userId: string }) {
 						{user.aliases.map((alias) => (
 							<span
 								key={alias}
-								className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-[11px] text-ink"
+								className="rounded-md border border-line2 px-1.5 py-0.5 font-mono text-xs text-ink"
 							>
 								{alias}
 							</span>
@@ -113,16 +113,16 @@ export function UserDetailPage({ userId }: { userId: string }) {
 								chat.sessions[0];
 							const content = (
 								<>
-									<MessageCircle className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-xs font-medium text-ink">
 											{chat.title}
 										</span>
-										<span className="block truncate font-mono text-[11px] text-muted-foreground">
+										<span className="block truncate font-mono text-xs text-muted-foreground">
 											{session?.title ?? m.chat_object_not_found()}
 										</span>
 									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								</>
 							);
 							return session === undefined ? (
@@ -151,8 +151,8 @@ export function UserDetailPage({ userId }: { userId: string }) {
 				) : (
 					<ul className="divide-y divide-border">
 						{user.groups.map((group) => (
-							<li key={group.id} className="flex items-center gap-1.5 py-1.5 text-[11px] text-ink">
-								<Users className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+							<li key={group.id} className="flex items-center gap-1.5 py-1.5 text-xs text-ink">
+								<Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								<span className="truncate">{group.title}</span>
 							</li>
 						))}

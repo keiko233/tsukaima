@@ -79,7 +79,7 @@ export function Loader({
 		<span
 			role="status"
 			aria-label={label}
-			className={cn("inline-flex items-center justify-center text-foreground", className)}
+			className={cn("inline-flex items-center justify-center text-ink", className)}
 		>
 			{variant === "spinner" && <Spinner size={size} speed={speed} reduce={reduce} />}
 			{variant === "dots" && <Dots size={size} speed={speed} reduce={reduce} />}

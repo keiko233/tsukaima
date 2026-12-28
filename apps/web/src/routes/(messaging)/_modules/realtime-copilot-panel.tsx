@@ -13,14 +13,14 @@ import { useRealtimeCopilotSession } from "./use-realtime-copilot-session";
 import { useRealtimeDeviceTargets } from "./use-realtime-device-targets";
 
 const STATUS_TONE: Record<RealtimeCopilotStatus, string> = {
-	connecting: "border-border bg-muted/50 text-foreground",
-	error: "border-destructive/40 bg-destructive/10 text-destructive",
-	idle: "border-border bg-muted/50 text-muted-foreground",
-	live: "border-primary/40 bg-primary/10 text-primary",
-	reconnecting: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-	starting: "border-border bg-muted/50 text-foreground",
-	stopped: "border-border bg-muted/50 text-muted-foreground",
-	stopping: "border-border bg-muted/50 text-muted-foreground",
+	connecting: "border-border bg-sunk text-ink",
+	error: "border-destructive bg-destructive-soft text-destructive",
+	idle: "border-border bg-sunk text-muted-foreground",
+	live: "border-accent-line bg-accent-soft text-accent-ink",
+	reconnecting: "border-warning bg-warning-soft text-warning",
+	starting: "border-border bg-sunk text-ink",
+	stopped: "border-border bg-sunk text-muted-foreground",
+	stopping: "border-border bg-sunk text-muted-foreground",
 };
 
 const ACTIVE_STATUSES: ReadonlySet<RealtimeCopilotStatus> = new Set([
@@ -90,7 +90,7 @@ function RealtimeCopilotPanelView(props: {
 				</div>
 				<span
 					className={cn(
-						"shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium",
+						"shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium",
 						STATUS_TONE[session.status],
 					)}
 				>
@@ -112,7 +112,7 @@ function RealtimeCopilotPanelView(props: {
 					{active ? m.realtime_copilot_stop() : m.realtime_copilot_start()}
 				</Button>
 				{session.privacyBlocked ? (
-					<span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+					<span className="inline-flex items-center gap-1 rounded-full border border-warning bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
 						<VideoOff className="size-3" aria-hidden="true" />
 						{m.realtime_copilot_privacy_blocked()}
 					</span>
@@ -120,7 +120,7 @@ function RealtimeCopilotPanelView(props: {
 			</div>
 
 			{session.errorKey !== null ? (
-				<p role="alert" className="text-[11px] leading-4 text-destructive">
+				<p role="alert" className="text-xs leading-4 text-destructive">
 					{errorLabel(session.errorKey)}
 				</p>
 			) : null}
@@ -143,20 +143,20 @@ function RealtimeCopilotPanelView(props: {
 				/>
 			) : null}
 
-			<div className="space-y-1 rounded-lg border border-border/80 bg-muted/25 p-2.5">
-				<div className="text-[11px] font-semibold text-muted-foreground">
+			<div className="space-y-1 rounded-lg border border-border bg-sunk p-2.5">
+				<div className="text-xs font-semibold text-muted-foreground">
 					{m.realtime_copilot_captions()}
 				</div>
 				{session.captions.rows.length === 0 ? (
-					<p className="text-[11px] text-muted-foreground">{m.realtime_copilot_captions_empty()}</p>
+					<p className="text-xs text-muted-foreground">{m.realtime_copilot_captions_empty()}</p>
 				) : (
 					<ol className="space-y-1">
 						{session.captions.rows.map((row, index) => (
-							<li key={`${row.updatedAtMs}-${index}`} className="text-[11px] leading-4">
+							<li key={`${row.updatedAtMs}-${index}`} className="text-xs leading-4">
 								<span
 									className={cn(
 										"font-semibold",
-										row.source === "user" ? "text-foreground" : "text-primary",
+										row.source === "user" ? "text-ink" : "text-accent-ink",
 									)}
 								>
 									{row.source === "user" ? m.voice_call_you() : m.voice_call_assistant()}

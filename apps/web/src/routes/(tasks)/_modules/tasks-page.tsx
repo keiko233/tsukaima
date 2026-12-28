@@ -32,9 +32,9 @@ import { FieldSelect } from "../../_modules/ui/field-select";
 import { Modal, ModalActions } from "../../_modules/ui/modal";
 
 const fieldClass =
-	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const textareaClass =
-	"min-h-20 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"min-h-20 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function statusLabel(status: ScheduleSummary["status"]): string {
 	switch (status) {
@@ -103,7 +103,7 @@ function statusClass(status: ScheduleSummary["status"]): string {
 		case "cancelled":
 			return "text-destructive";
 		case "paused":
-			return "text-amber";
+			return "text-warning";
 		default:
 			return "text-muted-foreground";
 	}
@@ -129,19 +129,19 @@ function whenInfo(schedule: ScheduleSummary, now: number): { className: string; 
 	const diff = Date.parse(schedule.nextRunAt) - now;
 	if (diff < 0) {
 		return {
-			className: "text-terra",
+			className: "text-destructive",
 			text: m.tasks_when_overdue({ duration: shortDuration(-diff) }),
 		};
 	}
 	if (diff < 3_600_000) {
-		return { className: "text-amber", text: m.tasks_when_in({ duration: shortDuration(diff) }) };
+		return { className: "text-warning", text: m.tasks_when_in({ duration: shortDuration(diff) }) };
 	}
 	return { className: "text-muted-foreground", text: formatDateTime(schedule.nextRunAt) };
 }
 
 function occurrenceClass(status: ScheduleOccurrence["status"]): string {
-	if (status === "failed") return "text-terra";
-	if (status === "uncertain") return "text-amber";
+	if (status === "failed") return "text-destructive";
+	if (status === "uncertain") return "text-warning";
 	return "text-ink";
 }
 
@@ -195,7 +195,7 @@ export function TasksSidebar({
 					leftIcon={<CalendarClock />}
 					classNames={{
 						field: "h-8 rounded-md bg-card",
-						input: "text-[13px]",
+						input: "text-sm",
 						leftIcon: "[&_svg]:size-3.5",
 						root: "gap-0",
 					}}
@@ -207,7 +207,7 @@ export function TasksSidebar({
 							variant={filter === value ? "secondary" : "ghost"}
 							size="xs"
 							onClick={() => setFilter(value)}
-							className="h-6 rounded-md px-2 text-[12px]"
+							className="h-6 rounded-md px-2 text-xs"
 						>
 							{value === "upcoming"
 								? m.tasks_filter_upcoming()
@@ -224,7 +224,7 @@ export function TasksSidebar({
 			</div>
 			<div className="flex items-center justify-end px-2.5 pb-1 pt-0.5">
 				<Button
-					className="h-7 gap-0.5 rounded-md px-2 text-[12px]"
+					className="h-7 gap-0.5 rounded-md px-2 text-xs"
 					size="xs"
 					variant="outline"
 					onClick={() => {
@@ -264,20 +264,20 @@ export function TasksSidebar({
 								}}
 								className={cn(
 									"mb-0.5 flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
-									active ? "bg-line2 text-ink" : "text-ink hover:bg-line2/60",
+									active ? "bg-line2 text-ink" : "text-ink hover:bg-hover",
 								)}
 							>
 								<span className="flex min-w-0 items-baseline justify-between gap-2">
-									<span className="min-w-0 truncate text-[13px] font-medium text-ink">
+									<span className="min-w-0 truncate text-sm font-medium text-ink">
 										{schedule.title}
 									</span>
 									<span
-										className={cn("shrink-0 font-mono text-[11px] tabular-nums", when.className)}
+										className={cn("shrink-0 font-mono text-xs tabular-nums", when.className)}
 									>
 										{when.text}
 									</span>
 								</span>
-								<span className="truncate font-mono text-[11px] text-muted-foreground">
+								<span className="truncate font-mono text-xs text-muted-foreground">
 									{recurrenceLabel(schedule.recurrence)}
 								</span>
 							</button>
@@ -302,9 +302,9 @@ function TargetPicker({ onChange, value }: { onChange: (value: string) => void; 
 				value={search}
 				onChange={setSearch}
 			/>
-			<div className="max-h-32 divide-y divide-border/60 overflow-y-auto border-y border-border">
+			<div className="max-h-32 divide-y divide-border overflow-y-auto border-y border-border">
 				{(sessions.data ?? []).length === 0 ? (
-					<p className="px-2 py-2 text-[11px] text-muted-foreground">{m.tasks_no_targets()}</p>
+					<p className="px-2 py-2 text-xs text-muted-foreground">{m.tasks_no_targets()}</p>
 				) : (
 					(sessions.data ?? []).map((session) => (
 						<button
@@ -312,12 +312,12 @@ function TargetPicker({ onChange, value }: { onChange: (value: string) => void; 
 							type="button"
 							onClick={() => onChange(session.id)}
 							className={cn(
-								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-[11px] outline-none hover:bg-muted",
-								value === session.id && "bg-accent/20",
+								"flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs outline-none hover:bg-hover",
+								value === session.id && "bg-accent-soft",
 							)}
 						>
 							<span className="min-w-0 truncate">{session.title}</span>
-							<span className="shrink-0 text-[9px] text-muted-foreground">{session.kind}</span>
+							<span className="shrink-0 text-xs text-muted-foreground">{session.kind}</span>
 						</button>
 					))
 				)}
@@ -384,7 +384,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 	);
 	return (
 		<div className="space-y-3">
-			<label className="block text-[11px] text-muted-foreground">
+			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_title_label()}</span>
 				<input
 					className={fieldClass}
@@ -392,11 +392,11 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					onChange={(event) => setTitle(event.target.value)}
 				/>
 			</label>
-			<label className="block text-[11px] text-muted-foreground">
+			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_target()}</span>
 				<TargetPicker value={targetSessionId} onChange={setTargetSessionId} />
 			</label>
-			<label className="block text-[11px] text-muted-foreground">
+			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_action()}</span>
 				<FieldSelect
 					label={m.tasks_action()}
@@ -409,7 +409,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					onChange={(value) => setActionKind(value as typeof actionKind)}
 				/>
 			</label>
-			<label className="block text-[11px] text-muted-foreground">
+			<label className="block text-xs text-muted-foreground">
 				<span className="mb-1 block">{m.tasks_prompt_label()}</span>
 				<textarea
 					className={textareaClass}
@@ -418,7 +418,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				/>
 			</label>
 			<div className="grid grid-cols-2 gap-2">
-				<label className="block text-[11px] text-muted-foreground">
+				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_recurrence()}</span>
 					<FieldSelect
 					label={m.tasks_recurrence()}
@@ -431,7 +431,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					onChange={(value) => setRecurrenceKind(value as typeof recurrenceKind)}
 				/>
 				</label>
-				<label className="block text-[11px] text-muted-foreground">
+				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_time_zone()}</span>
 					<input
 						className={fieldClass}
@@ -441,7 +441,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				</label>
 			</div>
 			{recurrenceKind === "once" ? (
-				<label className="block text-[11px] text-muted-foreground">
+				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_at()}</span>
 					<input
 						className={fieldClass}
@@ -451,7 +451,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 					/>
 				</label>
 			) : recurrenceKind === "interval" ? (
-				<label className="block text-[11px] text-muted-foreground">
+				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_every_minutes()}</span>
 					<input
 						className={fieldClass}
@@ -463,7 +463,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				</label>
 			) : (
 				<div className="grid grid-cols-2 gap-2">
-					<label className="block text-[11px] text-muted-foreground">
+					<label className="block text-xs text-muted-foreground">
 						<span className="mb-1 block">{m.tasks_start_date()}</span>
 						<input
 							className={fieldClass}
@@ -472,7 +472,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 							onChange={(event) => setStartDate(event.target.value)}
 						/>
 					</label>
-					<label className="block text-[11px] text-muted-foreground">
+					<label className="block text-xs text-muted-foreground">
 						<span className="mb-1 block">{m.tasks_local_time()}</span>
 						<input
 							className={fieldClass}
@@ -485,7 +485,7 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 			)}
 			{recurrenceKind === "calendar" ? (
 				<fieldset className="space-y-1">
-					<legend className="text-[11px] text-muted-foreground">{m.tasks_weekdays()}</legend>
+					<legend className="text-xs text-muted-foreground">{m.tasks_weekdays()}</legend>
 					<div className="flex flex-wrap gap-x-3 gap-y-1.5">
 						{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label, day) => (
 							<Checkbox
@@ -499,14 +499,14 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 											: current.filter((value) => value !== day),
 									)
 								}
-								className="text-[11px]"
+								className="text-xs"
 							/>
 						))}
 					</div>
 				</fieldset>
 			) : null}
 			<div className="grid grid-cols-2 gap-2">
-				<label className="block text-[11px] text-muted-foreground">
+				<label className="block text-xs text-muted-foreground">
 					<span className="mb-1 block">{m.tasks_catch_up()}</span>
 					<FieldSelect
 					label={m.tasks_catch_up()}
@@ -528,10 +528,10 @@ function CreateTaskForm({ onCreated }: { onCreated: (schedule: ScheduleDetail) =
 				</div>
 			</div>
 			<div className="border-s-2 border-border ps-3">
-				<p className="text-[13px] font-medium text-muted-foreground">
+				<p className="text-sm font-medium text-muted-foreground">
 					{m.tasks_preview()}
 				</p>
-				<p className="mt-1 font-mono text-[11px] leading-5 text-ink">
+				<p className="mt-1 font-mono text-xs leading-5 text-ink">
 					{(preview.data?.nextRuns ?? []).map((run) => formatDateTime(run)).join(" · ") || "—"}
 				</p>
 			</div>
@@ -592,20 +592,20 @@ export function TasksIndexPage() {
 	return (
 		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
 			<div className="mb-4 flex items-center justify-between gap-2">
-				<h1 className="text-[20px] font-semibold text-ink">{m.tasks_title()}</h1>
+				<h1 className="text-xl font-semibold text-ink">{m.tasks_title()}</h1>
 				<Button size="sm" onClick={() => setCreateOpen(true)}>
 					<Plus className="size-3.5" />
 					{m.tasks_new()}
 				</Button>
 			</div>
 			{schedules.isPending ? (
-				<p className="text-[13px] text-muted-foreground">{m.loading()}</p>
+				<p className="text-sm text-muted-foreground">{m.loading()}</p>
 			) : schedules.isError ? (
-				<p className="text-[13px] text-destructive">{m.tasks_load_failed()}</p>
+				<p className="text-sm text-destructive">{m.tasks_load_failed()}</p>
 			) : visibleSchedules.length === 0 ? (
 				<div className="py-10 text-center">
-					<p className="text-[14px] font-semibold text-ink">{m.tasks_empty_title()}</p>
-					<p className="mt-1 text-[12px] text-muted-foreground">{m.tasks_empty()}</p>
+					<p className="text-base font-semibold text-ink">{m.tasks_empty_title()}</p>
+					<p className="mt-1 text-xs text-muted-foreground">{m.tasks_empty()}</p>
 				</div>
 			) : (
 				<div className="divide-y divide-border rounded-xl border border-border">
@@ -616,19 +616,19 @@ export function TasksIndexPage() {
 								key={schedule.id}
 								to="/tasks/$scheduleId"
 								params={{ scheduleId: schedule.id }}
-								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-line2/60 focus-visible:bg-line2/60"
+								className="flex items-center gap-3 px-4 py-2.5 text-left outline-none hover:bg-hover focus-visible:bg-hover"
 							>
 								<span className="min-w-0 flex-1">
-									<span className="block truncate text-[13px] font-medium text-ink">
+									<span className="block truncate text-sm font-medium text-ink">
 										{schedule.title}
 									</span>
-									<span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+									<span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
 										{schedule.targetSessionTitle} · {actionLabel(schedule.actionKind)} ·{" "}
 										{recurrenceLabel(schedule.recurrence)}
 									</span>
 								</span>
 								<span
-									className={cn("shrink-0 text-right font-mono text-[11px] tabular-nums", when.className)}
+									className={cn("shrink-0 text-right font-mono text-xs tabular-nums", when.className)}
 								>
 									{when.text}
 								</span>
@@ -741,9 +741,9 @@ export function TaskDetailPage() {
 	return (
 		<div className="mx-auto flex min-h-full w-full max-w-4xl flex-col px-4 py-5 sm:px-5">
 			<div className="flex flex-wrap items-center gap-2">
-				<h1 className="min-w-0 truncate text-[20px] font-semibold text-ink">{schedule.title}</h1>
+				<h1 className="min-w-0 truncate text-xl font-semibold text-ink">{schedule.title}</h1>
 				{schedule.status === "active" ? null : (
-					<span className={cn("text-[12px]", statusClass(schedule.status))}>
+					<span className={cn("text-xs", statusClass(schedule.status))}>
 						{statusLabel(schedule.status)}
 					</span>
 				)}
@@ -755,7 +755,7 @@ export function TaskDetailPage() {
 								: "/chat/$sessionId"
 						}
 						params={{ sessionId: schedule.targetSessionId }}
-						className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:text-ink"
+						className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-ink"
 					>
 						<ExternalLink className="size-3" aria-hidden="true" />
 						{m.tasks_open_session()}
@@ -787,7 +787,7 @@ export function TaskDetailPage() {
 						</Button>
 					) : null}
 					{schedule.status !== "cancelled" ? (
-						<Button size="xs" variant="outline" className="text-terra" onClick={() => setCancelOpen(true)}>
+						<Button size="xs" variant="outline" className="text-destructive" onClick={() => setCancelOpen(true)}>
 							<X className="size-3" />
 							{m.tasks_cancel()}
 						</Button>
@@ -801,29 +801,29 @@ export function TaskDetailPage() {
 				</div>
 			</div>
 
-			<dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+			<dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm">
 				{meta.map(([label, value]) => (
 					<div key={label} className="min-w-0">
-						<dt className="text-[12px] text-muted-foreground">{label}</dt>
-						<dd className="truncate font-mono text-[12px] text-ink tabular-nums">{value}</dd>
+						<dt className="text-xs text-muted-foreground">{label}</dt>
+						<dd className="truncate font-mono text-xs text-ink tabular-nums">{value}</dd>
 					</div>
 				))}
 			</dl>
 
 			<section className="mt-6">
-				<h3 className="text-[13px] font-medium text-muted-foreground">{m.tasks_prompt_label()}</h3>
-				<p className="mt-2 rounded-xl border border-border bg-sidebar px-4 py-3.5 text-[13px] leading-6 whitespace-pre-wrap text-ink">
+				<h3 className="text-sm font-medium text-muted-foreground">{m.tasks_prompt_label()}</h3>
+				<p className="mt-2 rounded-xl border border-border bg-sidebar px-4 py-3.5 text-sm leading-6 whitespace-pre-wrap text-ink">
 					{schedule.prompt}
 				</p>
 			</section>
 
 			<section className="mt-6">
-				<h3 className="text-[13px] font-medium text-muted-foreground">{m.tasks_occurrences()}</h3>
+				<h3 className="text-sm font-medium text-muted-foreground">{m.tasks_occurrences()}</h3>
 				{schedule.occurrences.length === 0 ? (
-					<p className="mt-2 text-[12px] text-muted-foreground">{m.tasks_occurrence_empty()}</p>
+					<p className="mt-2 text-xs text-muted-foreground">{m.tasks_occurrence_empty()}</p>
 				) : (
 					<div className="mt-2 overflow-x-auto rounded-xl border border-border">
-						<table className="w-full min-w-[520px] border-collapse text-[12px]">
+						<table className="w-full min-w-[520px] border-collapse text-xs">
 							<tbody className="divide-y divide-border">
 								{schedule.occurrences.map((occurrence) => (
 									<tr key={occurrence.id}>
@@ -836,7 +836,7 @@ export function TaskDetailPage() {
 										<td className="max-w-64 truncate px-2 py-2 text-muted-foreground">
 											{occurrence.error ?? ""}
 										</td>
-										<td className="px-4 py-2 text-right font-mono text-faint tabular-nums">
+										<td className="px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
 											{occurrence.attempt}
 										</td>
 									</tr>
@@ -852,7 +852,7 @@ export function TaskDetailPage() {
 				title={m.tasks_edit()}
 			>
 				<div className="space-y-3">
-					<label className="block text-[11px] text-muted-foreground">
+					<label className="block text-xs text-muted-foreground">
 						<span className="mb-1 block">{m.tasks_title_label()}</span>
 						<input
 							className={fieldClass}
@@ -860,7 +860,7 @@ export function TaskDetailPage() {
 							onChange={(event) => setEditTitle(event.target.value)}
 						/>
 					</label>
-					<label className="block text-[11px] text-muted-foreground">
+					<label className="block text-xs text-muted-foreground">
 						<span className="mb-1 block">{m.tasks_prompt_label()}</span>
 						<textarea
 							className={textareaClass}

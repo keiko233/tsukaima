@@ -95,13 +95,13 @@ function BreakdownRow({
 	tokens,
 }: BreakdownRowProps) {
 	return (
-		<div className="grid grid-cols-[auto_1fr_auto_2.6rem] items-center gap-2 border-b border-border/40 py-1 text-[11px] leading-4 last:border-b-0">
+		<div className="grid grid-cols-[auto_1fr_auto_2.6rem] items-center gap-2 border-b border-border py-1 text-xs leading-4 last:border-b-0">
 			<span className={cn("size-2 shrink-0", colorClass)} aria-hidden="true" />
 			<span
 				title={title}
 				className={cn(
 					"min-w-0 truncate text-ink",
-					dotted && "underline decoration-muted-foreground/45 decoration-dotted underline-offset-4",
+					dotted && "underline decoration-muted-foreground decoration-dotted underline-offset-4",
 				)}
 			>
 				{label}
@@ -129,7 +129,7 @@ function AccordionGroup({ children, count, label, open, onToggle }: AccordionGro
 				type="button"
 				aria-expanded={open}
 				onClick={onToggle}
-				className="flex w-full items-center gap-1.5 border-b border-border/40 py-1.5 text-left text-[11px] text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+				className="flex w-full items-center gap-1.5 border-b border-border py-1.5 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				<ChevronRight
 					className={cn("size-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
@@ -183,42 +183,42 @@ export function ContextPanelContent({
 			? []
 			: [
 					{
-						colorClass: "bg-chart-messages",
+						colorClass: "bg-chart-1",
 						key: "messages",
 						tokens: stats.categories.messagesTokens,
 					},
 					{
-						colorClass: "bg-chart-tools",
+						colorClass: "bg-chart-2",
 						key: "tools",
 						tokens: stats.categories.toolsTokens,
 					},
 					{
-						colorClass: "bg-chart-persona",
+						colorClass: "bg-chart-3",
 						key: "persona",
 						tokens: stats.categories.personaTokens,
 					},
 					{
-						colorClass: "bg-chart-policy",
+						colorClass: "bg-chart-3",
 						key: "policy",
 						tokens: stats.categories.policyTokens,
 					},
 					{
-						colorClass: "bg-chart-memories",
+						colorClass: "bg-chart-4",
 						key: "memories",
 						tokens: stats.categories.memoriesTokens,
 					},
 					{
-						colorClass: "bg-chart-turn",
+						colorClass: "bg-chart-5",
 						key: "turnContext",
 						tokens: stats.categories.turnContextTokens,
 					},
 					{
-						colorClass: "bg-chart-other",
+						colorClass: "bg-chart-5",
 						key: "otherSystem",
 						tokens: stats.categories.otherSystemTokens,
 					},
 					{
-						colorClass: "bg-chart-buffer",
+						colorClass: "bg-chart-5",
 						key: "buffer",
 						tokens: stats.autocompact.bufferTokens,
 					},
@@ -232,7 +232,7 @@ export function ContextPanelContent({
 			onClick={onRefresh}
 			aria-label={m.context_refresh()}
 			title={m.context_refresh()}
-			className="size-7 rounded-md text-muted-foreground hover:text-foreground"
+			className="size-7 rounded-md text-muted-foreground hover:text-ink"
 		>
 			<RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
 		</Button>
@@ -242,7 +242,7 @@ export function ContextPanelContent({
 		<div className="flex h-full min-h-0 flex-col">
 			{embedded ? null : (
 				<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-					<h2 className="text-[14px] font-semibold text-ink">
+					<h2 className="text-base font-semibold text-ink">
 						{m.context_title()}
 					</h2>
 					<div className="flex items-center gap-0.5">
@@ -255,7 +255,7 @@ export function ContextPanelContent({
 								onClick={onClose}
 								aria-label={m.context_close()}
 								title={m.context_close()}
-								className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+								className="size-6 rounded-md text-muted-foreground hover:text-ink"
 							>
 								<X className="size-3" />
 							</Button>
@@ -280,13 +280,13 @@ export function ContextPanelContent({
 				) : (
 					<div>
 						<div className="flex items-center justify-between gap-2">
-							<span className="text-[14px] font-semibold tabular-nums text-ink">
+							<span className="text-base font-semibold tabular-nums text-ink">
 								{m.context_used_headline({
 									percent: formatHeadlinePercent(stats.usedPercent, stats.contextWindow),
 								})}
 							</span>
 							<div className="flex items-center gap-1">
-								<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+								<span className="font-mono text-xs tabular-nums text-muted-foreground">
 									{formatCompactTokens(stats.usedTokens)} /{" "}
 									{stats.contextWindow > 0 ? formatCompactTokens(stats.contextWindow) : "—"}
 								</span>
@@ -295,7 +295,7 @@ export function ContextPanelContent({
 						</div>
 
 						<div
-							className="mt-2 flex h-1.5 w-full overflow-hidden bg-chart-free"
+							className="mt-2 flex h-1.5 w-full overflow-hidden bg-border"
 							role="progressbar"
 							aria-valuenow={Math.round(stats.usedPercent)}
 							aria-valuemin={0}
@@ -307,7 +307,7 @@ export function ContextPanelContent({
 									<div
 										key={segment.key}
 										className={cn(
-											"h-full min-w-[2px] shrink-0 border-e border-background/60 last:border-e-0",
+											"h-full min-w-[2px] shrink-0 border-e border-background last:border-e-0",
 											segment.colorClass,
 										)}
 										style={{ width: `${widthPercent}%` }}
@@ -316,9 +316,9 @@ export function ContextPanelContent({
 							})}
 						</div>
 
-						<div className="mt-3 border-t border-border/60">
+						<div className="mt-3 border-t border-border">
 							<BreakdownRow
-								colorClass="bg-chart-messages"
+								colorClass="bg-chart-1"
 								label={m.context_category_messages()}
 								tokens={stats.categories.messagesTokens}
 								percentText={formatCategoryPercent(
@@ -327,7 +327,7 @@ export function ContextPanelContent({
 								)}
 							/>
 							<BreakdownRow
-								colorClass="bg-chart-tools"
+								colorClass="bg-chart-2"
 								label={m.context_category_tools()}
 								tokens={stats.categories.toolsTokens}
 								percentText={formatCategoryPercent(
@@ -336,7 +336,7 @@ export function ContextPanelContent({
 								)}
 							/>
 							<BreakdownRow
-								colorClass="bg-chart-persona"
+								colorClass="bg-chart-3"
 								label={m.context_category_persona()}
 								title={stats.personaName ?? undefined}
 								tokens={stats.categories.personaTokens}
@@ -346,7 +346,7 @@ export function ContextPanelContent({
 								)}
 							/>
 							<BreakdownRow
-								colorClass="bg-chart-policy"
+								colorClass="bg-chart-3"
 								dotted
 								label={m.context_category_policy()}
 								tokens={stats.categories.policyTokens}
@@ -356,7 +356,7 @@ export function ContextPanelContent({
 								)}
 							/>
 							<BreakdownRow
-								colorClass="bg-chart-memories"
+								colorClass="bg-chart-4"
 								dotted
 								label={m.context_category_memories()}
 								tokens={stats.categories.memoriesTokens}
@@ -367,7 +367,7 @@ export function ContextPanelContent({
 							/>
 							{stats.categories.turnContextTokens > 0 ? (
 								<BreakdownRow
-									colorClass="bg-chart-turn"
+									colorClass="bg-chart-5"
 									dotted
 									label={m.context_category_turn_context()}
 									tokens={stats.categories.turnContextTokens}
@@ -379,7 +379,7 @@ export function ContextPanelContent({
 							) : null}
 							{stats.categories.otherSystemTokens > 0 ? (
 								<BreakdownRow
-									colorClass="bg-chart-other"
+									colorClass="bg-chart-5"
 									dotted
 									label={m.context_category_other_system()}
 									tokens={stats.categories.otherSystemTokens}
@@ -391,10 +391,10 @@ export function ContextPanelContent({
 							) : null}
 						</div>
 
-						<div className="border-t border-border/60">
+						<div className="border-t border-border">
 							{stats.autocompact.enabled || stats.autocompact.bufferTokens > 0 ? (
 								<BreakdownRow
-									colorClass="bg-chart-buffer"
+									colorClass="bg-chart-5"
 									label={m.context_autocompact_buffer()}
 									tokens={stats.autocompact.bufferTokens}
 									percentText={formatCategoryPercent(
@@ -404,7 +404,7 @@ export function ContextPanelContent({
 								/>
 							) : null}
 							{stats.autocompact.enabled && stats.contextWindow > 0 ? (
-								<p className="py-1 pl-4 text-[11px] leading-4 text-muted-foreground">
+								<p className="py-1 pl-4 text-xs leading-4 text-muted-foreground">
 									{m.context_autocompact_threshold({
 										tokens: formatCompactTokens(
 											Math.max(0, stats.contextWindow - stats.autocompact.bufferTokens),
@@ -413,14 +413,14 @@ export function ContextPanelContent({
 								</p>
 							) : null}
 							<BreakdownRow
-								colorClass="bg-chart-free"
+								colorClass="bg-border"
 								label={m.context_free_space()}
 								tokens={stats.freeSpaceTokens}
 								percentText={formatCategoryPercent(stats.freeSpaceTokens, stats.contextWindow)}
 							/>
 							{stats.deferredToolsTokens > 0 ? (
 								<BreakdownRow
-									colorClass="bg-chart-deferred"
+									colorClass="bg-chart-5"
 									label={m.context_category_tools_deferred()}
 									tokens={stats.deferredToolsTokens}
 									percentText="—"
@@ -428,14 +428,14 @@ export function ContextPanelContent({
 							) : null}
 						</div>
 
-						<div className="mt-3 border-t border-border/60">
+						<div className="mt-3 border-t border-border">
 							{stats.baseline && stats.baseline.status !== "none" ? (
 								<div>
 									<button
 										type="button"
 										aria-expanded={baselineOpen}
 										onClick={() => setBaselineOpen((current) => !current)}
-										className="flex w-full items-center gap-1.5 border-b border-border/40 py-1.5 text-left text-[11px] text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+										className="flex w-full items-center gap-1.5 border-b border-border py-1.5 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<ChevronRight
 											className={cn(
@@ -451,7 +451,7 @@ export function ContextPanelContent({
 										</span>
 									</button>
 									{baselineOpen ? (
-										<div className="mt-1 space-y-1.5 pl-5 pr-1 pb-2 text-[11px]">
+										<div className="mt-1 space-y-1.5 pl-5 pr-1 pb-2 text-xs">
 											<p className="text-muted-foreground">
 												{stats.baseline.status === "compacting"
 													? m.baseline_compacting()
@@ -460,7 +460,7 @@ export function ContextPanelContent({
 														: baselineMethodLabel(stats.baseline.method)}
 											</p>
 											{stats.baseline.summaryText ? (
-												<pre className="max-h-64 overflow-auto rounded-sm border border-line bg-muted/50 p-2 font-mono text-[11px] break-words whitespace-pre-wrap">
+												<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs break-words whitespace-pre-wrap">
 													{stats.baseline.summaryText}
 												</pre>
 											) : null}
@@ -475,15 +475,15 @@ export function ContextPanelContent({
 								onToggle={() => toggle("memories")}
 							>
 								{!stats.memories.enabled ? (
-									<p className="text-[11px] text-muted-foreground">
+									<p className="text-xs text-muted-foreground">
 										{m.context_memories_disabled()}
 									</p>
 								) : stats.memories.items.length === 0 ? (
-									<p className="text-[11px] text-muted-foreground">{m.context_memories_empty()}</p>
+									<p className="text-xs text-muted-foreground">{m.context_memories_empty()}</p>
 								) : (
 									<>
 										{stats.memories.warmTopics.length > 0 ? (
-											<p className="text-[11px] text-muted-foreground">
+											<p className="text-xs text-muted-foreground">
 												{m.context_memories_warm_topics({
 													topics: stats.memories.warmTopics.join(", "),
 												})}
@@ -492,9 +492,9 @@ export function ContextPanelContent({
 										{stats.memories.items.map((item, index) => (
 											<div
 												key={item.id ?? `${item.tier}-${index}`}
-												className="py-0.5 ps-2 text-[11px]"
+												className="py-0.5 ps-2 text-xs"
 											>
-												<div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+												<div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
 													<span className="font-medium text-ink">{memoryTierLabel(item.tier)}</span>
 													<span aria-hidden="true">·</span>
 													<span className="truncate">
@@ -515,18 +515,18 @@ export function ContextPanelContent({
 								onToggle={() => toggle("tools")}
 							>
 								{sortedTools.length === 0 ? (
-									<p className="text-[11px] text-muted-foreground">{m.context_tools_empty()}</p>
+									<p className="text-xs text-muted-foreground">{m.context_tools_empty()}</p>
 								) : (
 									sortedTools.map((tool) => (
 										<div
 											key={tool.name}
 											title={tool.description}
-											className="flex items-center justify-between gap-2 text-[11px]"
+											className="flex items-center justify-between gap-2 text-xs"
 										>
 											<span className="flex min-w-0 items-center gap-1.5">
-												<span className="truncate font-mono text-[11px] text-ink">{tool.name}</span>
+												<span className="truncate font-mono text-xs text-ink">{tool.name}</span>
 												{tool.deferred ? (
-													<span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+													<span className="shrink-0 font-mono text-xs text-muted-foreground">
 														· {m.context_tool_deferred_badge()}
 													</span>
 												) : null}
@@ -546,7 +546,7 @@ export function ContextPanelContent({
 								onToggle={() => toggle("sections")}
 							>
 								{stats.sections.map((section) => (
-									<div key={section.key} className="space-y-1 text-[11px]">
+									<div key={section.key} className="space-y-1 text-xs">
 										<div className="flex items-center justify-between gap-2">
 											<span className="truncate text-ink">
 												{localizedSectionLabel(section.key, section.label)}
@@ -556,7 +556,7 @@ export function ContextPanelContent({
 											</span>
 										</div>
 										{section.text && (
-											<pre className="max-h-64 overflow-auto rounded-sm border border-line bg-muted/50 p-2 font-mono text-[11px] break-words whitespace-pre-wrap">
+											<pre className="max-h-64 overflow-auto rounded-sm border border-border bg-sunk p-2 font-mono text-xs break-words whitespace-pre-wrap">
 												{section.text}
 											</pre>
 										)}
@@ -565,9 +565,9 @@ export function ContextPanelContent({
 							</AccordionGroup>
 						</div>
 
-						<div className="mt-3 space-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+						<div className="mt-3 space-y-1 border-t border-border pt-2 text-xs text-muted-foreground">
 							<div
-								className="truncate font-mono text-[11px]"
+								className="truncate font-mono text-xs"
 								title={`${stats.model.providerId}/${stats.model.modelId}`}
 							>
 								{stats.model.providerId}/{stats.model.modelId}
@@ -583,7 +583,7 @@ export function ContextPanelContent({
 								{stats.compacted ? (
 									<>
 										<span aria-hidden="true">·</span>
-										<span className="font-mono text-[11px] text-muted-foreground">
+										<span className="font-mono text-xs text-muted-foreground">
 											{m.context_compacted_badge()}
 										</span>
 									</>
@@ -591,7 +591,7 @@ export function ContextPanelContent({
 								{stats.baseline && stats.baseline.status !== "none" ? (
 									<>
 										<span aria-hidden="true">·</span>
-										<span className="font-mono text-[11px] text-muted-foreground">
+										<span className="font-mono text-xs text-muted-foreground">
 											{m.context_baseline_badge()}
 										</span>
 									</>

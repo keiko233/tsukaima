@@ -7,9 +7,9 @@ import { Modal, ModalActions } from "../../_modules/ui/modal";
 import { NumberField } from "../../_modules/ui/number-field";
 
 const fieldClass =
-	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-full rounded-sm border border-line2 bg-transparent px-2 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const textareaClass =
-	"min-h-16 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-[12px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"min-h-16 w-full rounded-sm border border-line2 bg-transparent px-2 py-1.5 text-xs text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 export function MemoryEditModal({
 	content,

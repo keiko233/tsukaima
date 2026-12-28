@@ -38,7 +38,7 @@ import {
 
 /** Neutral tab pills: the selected tab only gets a background, never an underline or accent. */
 const TAB_CLASS =
-	"min-h-8 rounded-md border-b-0 px-2 text-[12px] hover:bg-line2 data-selected:border-transparent data-selected:bg-line2";
+	"min-h-8 rounded-md border-b-0 px-2 text-xs hover:bg-line2 data-selected:border-transparent data-selected:bg-line2";
 
 const INSPECTOR_TAB_KEY = "tsukaima.webui.inspector-tab";
 
@@ -381,7 +381,7 @@ export function SessionInspectorSidebar({
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex h-9 items-center justify-between gap-2 border-b border-border px-3">
-				<h2 className="text-[14px] font-semibold text-ink">{m.inspector_title()}</h2>
+				<h2 className="text-base font-semibold text-ink">{m.inspector_title()}</h2>
 				{onClose ? (
 					<Button
 						type="button"
@@ -390,7 +390,7 @@ export function SessionInspectorSidebar({
 						onClick={onClose}
 						aria-label={m.inspector_close()}
 						title={m.inspector_close()}
-						className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+						className="size-6 rounded-md text-muted-foreground hover:text-ink"
 					>
 						<X className="size-3" />
 					</Button>

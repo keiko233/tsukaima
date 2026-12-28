@@ -13,7 +13,7 @@ const CardSizeContext = createContext<CardSize>("default");
 
 const VARIANT_CLASS: Record<CardVariant, string> = {
 	outlined: "border-border bg-background",
-	muted: "border-transparent bg-muted",
+	muted: "border-transparent bg-sunk",
 };
 
 // Each part pads itself on the inline axis, so a part can be left out without
@@ -112,13 +112,13 @@ export function Card({
 				data-slot="card"
 				data-selected={selected || undefined}
 				className={cn(
-					"relative flex flex-col rounded-2xl border text-card-foreground",
+					"relative flex flex-col rounded-2xl border text-ink",
 					"transition-[border-color,box-shadow,background-color] duration-200",
 					VARIANT_CLASS[variant],
 					ROOT_SIZE_CLASS[size],
 					interactive &&
-						"cursor-pointer hover:border-border-strong has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground",
-					selected && "border-primary shadow-[0_0_0_1px_var(--primary)] hover:border-primary",
+						"cursor-pointer hover:border-line2 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink",
+					selected && "border-primary ring-1 ring-primary hover:border-primary",
 					className,
 				)}
 			>
@@ -157,7 +157,7 @@ export function CardTitle({ as: Tag = "div", className, ...props }: CardTitlePro
 		<Tag
 			{...props}
 			data-slot="card-title"
-			className={cn("text-[13.5px] leading-snug font-semibold text-foreground", className)}
+			className={cn("text-base leading-snug font-semibold text-ink", className)}
 		/>
 	);
 }
@@ -169,7 +169,7 @@ export function CardDescription({ className, ...props }: CardDescriptionProps) {
 		<p
 			{...props}
 			data-slot="card-description"
-			className={cn("text-[11.5px] leading-relaxed text-muted-foreground", className)}
+			className={cn("text-xs leading-relaxed text-muted-foreground", className)}
 		/>
 	);
 }
@@ -200,7 +200,7 @@ export function CardContent({ className, ...props }: CardContentProps) {
 		<div
 			{...props}
 			data-slot="card-content"
-			className={cn("text-[12px]", INSET_CLASS[size], className)}
+			className={cn("text-xs", INSET_CLASS[size], className)}
 		/>
 	);
 }

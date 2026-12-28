@@ -230,14 +230,14 @@ export function SpeechClipTrimmer(props: {
 	const selectedDuration = Math.max(0, endSec - startSec).toFixed(2);
 
 	return (
-		<div className="space-y-3 rounded-lg border border-dashed border-border/80 bg-muted/20 p-3">
+		<div className="space-y-3 rounded-lg border border-dashed border-border bg-sunk p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<span className="flex items-center gap-1.5 text-xs font-medium">
 					<Scissors className="size-3.5" />
 					{t.t("trim_heading")}
 				</span>
 				<div className="flex flex-wrap items-center gap-1.5">
-					<label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted/60">
+					<label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium hover:bg-hover">
 						<Upload className="size-3.5" />
 						{t.t("profiles_upload_ref")}
 						<input accept="audio/*" className="hidden" type="file" onChange={handlePickFile} />
@@ -253,7 +253,7 @@ export function SpeechClipTrimmer(props: {
 				<p className="text-xs text-muted-foreground">{t.t("trim_hint")}</p>
 			) : (
 				<div className="space-y-3">
-					<div className="flex h-12 items-end gap-0.5 rounded-md border border-border/60 bg-background px-2 py-1.5">
+					<div className="flex h-12 items-end gap-0.5 rounded-md border border-border bg-background px-2 py-1.5">
 						{peaks.map((peak, idx) => {
 							const ratioStart = totalSec > 0 ? startSec / totalSec : 0;
 							const ratioEnd = totalSec > 0 ? endSec / totalSec : 1;
@@ -262,7 +262,7 @@ export function SpeechClipTrimmer(props: {
 							return (
 								<div
 									key={idx}
-									className={`flex-1 rounded-sm transition-colors ${inside ? "bg-primary" : "bg-muted-foreground/25"}`}
+									className={`flex-1 rounded-sm transition-colors ${inside ? "bg-primary" : "bg-sunk"}`}
 									style={{ height: `${Math.max(12, Math.round(peak * 100))}%` }}
 								/>
 							);

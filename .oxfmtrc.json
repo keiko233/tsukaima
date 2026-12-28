@@ -1,5 +1,5 @@
 {
 	"indentStyle": "tab",
 	"lineWidth": 100,
-	"ignorePatterns": ["apps/web/src/route-tree.gen.ts"]
+	"ignorePatterns": ["apps/web/src/route-tree.gen.ts", "tools/ops/ui-drift-baseline.json"]
 }

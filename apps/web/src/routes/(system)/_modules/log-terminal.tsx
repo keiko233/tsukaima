@@ -122,7 +122,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 			aria-live={follow ? "polite" : "off"}
 			className={cn(
 				"max-h-[min(60vh,44rem)] min-h-64 overflow-auto rounded-xl border border-border",
-				"bg-log text-foreground",
+				"bg-sidebar text-ink",
 				className,
 			)}
 		>
@@ -131,7 +131,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 					{emptyLabel}
 				</p>
 			) : (
-				<pre className="m-0 min-w-max py-2 font-mono text-[11px] leading-5">
+				<pre className="m-0 min-w-max py-2 font-mono text-xs leading-5">
 					<code>
 						{entries.map((entry, lineIndex) => {
 							const line = tokens?.[lineIndex];
@@ -139,7 +139,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 								<span
 									key={entry.id}
 									data-level={entry.level}
-									className="block min-h-5 whitespace-pre px-3 hover:bg-foreground/[0.035]"
+									className="block min-h-5 whitespace-pre px-3 hover:bg-ink/[0.035]"
 								>
 									{line === undefined
 										? entry.text

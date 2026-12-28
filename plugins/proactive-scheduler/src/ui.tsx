@@ -120,16 +120,16 @@ function TaskRow({ onChanged, task }: { onChanged: () => Promise<void>; task: Sc
 	return (
 		<ExpandableRow
 			summary={
-				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+				<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
 					<span className="font-medium">{task.kind}</span>
-					<span className="text-[11px] text-muted-foreground">{task.status}</span>
-					<span className="break-all font-mono text-[11px] text-muted-foreground">
+					<span className="text-xs text-muted-foreground">{task.status}</span>
+					<span className="break-all font-mono text-xs text-muted-foreground">
 						{task.conversationId}
 					</span>
-					<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+					<span className="font-mono text-xs tabular-nums text-muted-foreground">
 						{new Date(task.scheduledForMs).toISOString()}
 					</span>
-					<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+					<span className="font-mono text-xs tabular-nums text-muted-foreground">
 						{task.attempts}/{task.maxAttempts}
 					</span>
 				</span>
@@ -561,9 +561,9 @@ function SchedulerPanel() {
 								key={row.conversationId}
 								defaultOpen
 								summary={
-									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-										<span className="break-all font-mono text-[11px]">{row.conversationId}</span>
-										<span className="text-[11px] text-muted-foreground">
+									<span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-base">
+										<span className="break-all font-mono text-xs">{row.conversationId}</span>
+										<span className="text-xs text-muted-foreground">
 											{row.eligible ? t.t("gate_passed") : t.t("gate_blocked")}
 										</span>
 									</span>
@@ -573,10 +573,10 @@ function SchedulerPanel() {
 									{row.gates.map((gate) => (
 										<li
 											key={`${row.conversationId}:${gate.gate}`}
-											className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-1.5 last:border-b-0"
+											className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border py-1.5 last:border-b-0"
 										>
-											<span className="font-mono text-[11px]">{gate.gate}</span>
-											<span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+											<span className="font-mono text-xs">{gate.gate}</span>
+											<span className="font-mono text-xs tabular-nums text-muted-foreground">
 												{gate.status}
 											</span>
 											{gate.reason === undefined ? null : (
@@ -598,7 +598,7 @@ function SchedulerPanel() {
 					<EmptyState title={t.t("decisions_empty")} />
 				) : (
 					<div className="text-xs">
-						<div className="hidden gap-x-4 border-b border-border py-1.5 text-[13px] font-medium text-muted-foreground sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
+						<div className="hidden gap-x-4 border-b border-border py-1.5 text-sm font-medium text-muted-foreground sm:grid sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]">
 							<span>{t.t("task_kind")}</span>
 							<span>{t.t("decision_gate")}</span>
 							<span>{t.t("decision_outcome")}</span>
@@ -608,7 +608,7 @@ function SchedulerPanel() {
 						{decisions.map((decision) => (
 							<div
 								key={decision.id}
-								className="grid gap-x-4 gap-y-1 border-b border-border/60 py-2 font-mono tabular-nums last:border-b-0 sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]"
+								className="grid gap-x-4 gap-y-1 border-b border-border py-2 font-mono tabular-nums last:border-b-0 sm:grid-cols-[6rem_7rem_8rem_minmax(0,1fr)_11rem]"
 							>
 								<span>{decision.kind}</span>
 								<span>{decision.gateResult}</span>
@@ -624,7 +624,7 @@ function SchedulerPanel() {
 			</PluginSection>
 
 			<PluginSection title={panel.plugin.name}>
-				<div className="font-mono text-[11px] text-muted-foreground">
+				<div className="font-mono text-xs text-muted-foreground">
 					{t.t("plugin_identity", { id: panel.plugin.id, version: panel.plugin.version })}
 				</div>
 			</PluginSection>

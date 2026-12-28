@@ -226,10 +226,10 @@ export function LiveRunMessage({
 
 	return (
 		<Message from="assistant" align="start" className="gap-2">
-			<MessageAvatar className="size-6 text-[10px]">E</MessageAvatar>
+			<MessageAvatar className="size-6 text-xs">E</MessageAvatar>
 			<MessageContent>
 				<MessageHeader>
-					<span className="font-medium text-foreground">{m.message_sender_tsukaima()}</span>
+					<span className="font-medium text-ink">{m.message_sender_tsukaima()}</span>
 				</MessageHeader>
 				{rows.length > 0 || working ? (
 					<RunCard
@@ -244,7 +244,7 @@ export function LiveRunMessage({
 					/>
 				) : null}
 				{turn.error === undefined ? null : (
-					<p className="max-w-full text-left text-[12px] leading-5 text-terra">{turn.error}</p>
+					<p className="max-w-full text-left text-xs leading-5 text-destructive">{turn.error}</p>
 				)}
 				{trailingText.length > 0 ? (
 					<MessageBubble variant="ghost" className="max-w-full">

@@ -37,18 +37,18 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 			}}
 			onClose={() => onOpenChange(false)}
 			className={cn(
-				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-foreground shadow-2xl",
-				"backdrop:bg-black/40 backdrop:backdrop-blur-[2px]",
+				"m-auto w-[calc(100%-2rem)] max-w-[420px] rounded-xl border border-border bg-background p-0 text-ink shadow-overlay",
+				"backdrop:bg-scrim",
 				className,
 			)}
 		>
 			<div className="flex items-start gap-3 border-b border-border px-4 py-3">
 				<div className="min-w-0 flex-1">
-					<h2 id={titleId} className="text-[13.5px] font-semibold">
+					<h2 id={titleId} className="text-base font-semibold">
 						{title}
 					</h2>
 					{description ? (
-						<p id={descriptionId} className="mt-0.5 text-[11.5px] leading-4 text-muted-foreground">
+						<p id={descriptionId} className="mt-0.5 text-xs leading-4 text-muted-foreground">
 							{description}
 						</p>
 					) : null}
@@ -57,7 +57,7 @@ export function Modal({ children, className, description, onOpenChange, open, ti
 					type="button"
 					onClick={() => onOpenChange(false)}
 					aria-label={m.close()}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+					className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<X className="size-3.5" />
 				</button>

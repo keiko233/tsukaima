@@ -206,7 +206,7 @@ export function VoiceComposerButton(props: {
 
 	if (phase === "processing") {
 		return (
-			<span className="inline-flex h-7 items-center gap-1 rounded-md bg-muted px-2 text-[11px] text-muted-foreground">
+			<span className="inline-flex h-7 items-center gap-1 rounded-md bg-sunk px-2 text-xs text-muted-foreground">
 				<Loader2 className="size-3.5 animate-spin" />
 				{m.composer_voice_transcribing()}
 			</span>
@@ -215,9 +215,9 @@ export function VoiceComposerButton(props: {
 
 	if (phase === "recording") {
 		return (
-			<span className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive/40 bg-destructive/10 px-1.5 text-[11px] text-foreground">
+			<span className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive bg-destructive-soft px-1.5 text-xs text-ink">
 				<span className="size-2 animate-pulse rounded-full bg-destructive" />
-				<span className="font-mono text-[11px]">{formatElapsedMs(elapsedMs)}</span>
+				<span className="font-mono text-xs">{formatElapsedMs(elapsedMs)}</span>
 				<Button
 					type="button"
 					variant="ghost"
@@ -225,7 +225,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_to_text()}
 					title={m.composer_voice_to_text()}
 					onClick={() => stopWithAction("transcribe")}
-					className="size-6 rounded"
+					className="size-6 rounded-sm"
 				>
 					<FileText className="size-3.5" />
 				</Button>
@@ -236,7 +236,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_send()}
 					title={m.composer_voice_send()}
 					onClick={() => stopWithAction("send")}
-					className="size-6 rounded text-primary"
+					className="size-6 rounded-sm text-accent-ink"
 				>
 					<Send className="size-3.5" />
 				</Button>
@@ -247,7 +247,7 @@ export function VoiceComposerButton(props: {
 					aria-label={m.composer_voice_cancel()}
 					title={m.composer_voice_cancel()}
 					onClick={() => stopWithAction("cancel")}
-					className="size-6 rounded text-muted-foreground"
+					className="size-6 rounded-sm text-muted-foreground"
 				>
 					<X className="size-3.5" />
 				</Button>

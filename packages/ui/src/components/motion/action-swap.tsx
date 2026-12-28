@@ -155,16 +155,16 @@ const ICON_VARIANTS: Record<CoreAnimation, Variants> = {
 };
 
 const VARIANT_CLASS: Record<ActionSwapButtonVariant, string> = {
-	primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-	secondary: "border border-border bg-card text-foreground hover:border-border",
-	outline: "border border-border bg-transparent text-foreground hover:bg-muted/60",
-	ghost: "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+	primary: "bg-primary text-primary-foreground hover:opacity-90",
+	secondary: "border border-border bg-card text-ink hover:border-border",
+	outline: "border border-border bg-transparent text-ink hover:bg-hover",
+	ghost: "text-muted-foreground hover:bg-hover hover:text-ink",
 };
 
 const SIZE_CLASS: Record<ActionSwapButtonSize, string> = {
 	sm: "h-8 gap-1.5 rounded-full px-3 text-xs",
-	md: "h-10 gap-2 rounded-full px-4 text-sm",
-	lg: "h-12 gap-2.5 rounded-full px-5 text-base",
+	md: "h-10 gap-2 rounded-full px-4 text-base",
+	lg: "h-12 gap-2.5 rounded-full px-5 text-lg",
 	icon: "h-10 w-10 rounded-full",
 };
 

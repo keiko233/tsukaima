@@ -34,7 +34,7 @@ export function DevicePopupViewer(props: {
 			{target !== undefined ? (
 				<DeviceLiveViewer className="flex-1" maxWidth={1_920} target={target} />
 			) : (
-				<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-white/75">
+				<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-base text-white/75">
 					<MonitorOff className="size-8 text-white/50" />
 					<span>{snapshot === null ? t.t("preview_loading") : t.t("viewer_target_offline")}</span>
 					<code className="font-mono text-xs text-white/50">{targetId}</code>

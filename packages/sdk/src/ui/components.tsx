@@ -23,10 +23,10 @@ export function PluginPage({
 }) {
 	return (
 		<section className="flex flex-col gap-5">
-			<h2 className={embedded ? "sr-only" : "font-semibold text-2xl text-ink"}>{title}</h2>
+			<h2 className={embedded ? "sr-only" : "font-semibold text-xl text-ink"}>{title}</h2>
 			{(description != null || actions != null) && (
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					{description != null && <p className="text-sm text-muted-foreground">{description}</p>}
+					{description != null && <p className="text-base text-muted-foreground">{description}</p>}
 					{actions != null && <div className="ms-auto flex items-center gap-2">{actions}</div>}
 				</div>
 			)}
@@ -150,7 +150,7 @@ export function ProgressBar({
 				aria-valuemax={total}
 				aria-valuemin={0}
 				aria-valuenow={current}
-				className="h-1 overflow-hidden bg-muted"
+				className="h-1 overflow-hidden bg-sunk"
 			>
 				<div
 					className="h-full bg-ink transition-[width] duration-300"
@@ -183,14 +183,14 @@ export function KeyValueList({
 	className?: string;
 }) {
 	return (
-		<dl className={cn("grid text-sm sm:grid-cols-[minmax(7rem,auto)_1fr]", className)}>
+		<dl className={cn("grid text-base sm:grid-cols-[minmax(7rem,auto)_1fr]", className)}>
 			{Children.toArray(
 				items.map(({ id, label, value }) => {
 					const key = id ?? (isValidElement(label) ? label.key : String(label));
 					return (
 						<div
 							key={key ?? undefined}
-							className="grid gap-x-4 gap-y-1 border-b border-border/60 py-2 last:border-b-0 sm:col-span-2 sm:grid-cols-subgrid"
+							className="grid gap-x-4 gap-y-1 border-b border-border py-2 last:border-b-0 sm:col-span-2 sm:grid-cols-subgrid"
 						>
 							<dt className="text-muted-foreground">{label}</dt>
 							<dd className="min-w-0 break-words">{value}</dd>
@@ -227,9 +227,9 @@ export function EmptyState({
 
 const ALERT_STYLE = {
 	danger: "text-destructive",
-	info: "text-foreground",
-	success: "text-foreground",
-	warning: "text-amber",
+	info: "text-ink",
+	success: "text-ink",
+	warning: "text-warning",
 } as const;
 
 export function Alert({
@@ -244,7 +244,7 @@ export function Alert({
 	return (
 		<div
 			role={tone === "danger" ? "alert" : "status"}
-			className={cn("px-3 py-2.5 text-sm", ALERT_STYLE[tone])}
+			className={cn("px-3 py-2.5 text-base", ALERT_STYLE[tone])}
 		>
 			<div className="flex items-start gap-2">
 				<span className="mt-0.5 shrink-0">
@@ -269,7 +269,7 @@ export function Alert({
 
 export function Spinner({ label }: { label?: string }) {
 	return (
-		<div className="flex items-center gap-2 text-sm text-muted-foreground">
+		<div className="flex items-center gap-2 text-base text-muted-foreground">
 			<Loader size={14} />
 			{label}
 		</div>
@@ -277,7 +277,7 @@ export function Spinner({ label }: { label?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-	return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
+	return <div className={cn("animate-pulse rounded-md bg-sunk", className)} />;
 }
 
 export function RelativeTime({
@@ -300,7 +300,7 @@ export function CodeBlock({ children, className }: { children: ReactNode; classN
 	return (
 		<pre
 			className={cn(
-				"max-h-72 overflow-auto rounded-sm border border-line bg-muted/50 p-3 font-mono text-[11px] leading-5 tabular-nums",
+				"max-h-72 overflow-auto rounded-sm border border-border bg-sunk p-3 font-mono text-xs leading-5 tabular-nums",
 				className,
 			)}
 		>
@@ -320,7 +320,7 @@ export function Field({ label, hint, error, required, className, children, ...re
 	return (
 		<div className={cn("flex flex-col gap-1.5", className)} {...rest}>
 			{label ? (
-				<div className="text-xs font-medium text-foreground">
+				<div className="text-xs font-medium text-ink">
 					{label}
 					{required ? <span className="ml-0.5 text-destructive">*</span> : null}
 				</div>

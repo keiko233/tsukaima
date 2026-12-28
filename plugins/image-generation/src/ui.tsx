@@ -303,7 +303,7 @@ function ImageGenerationPanel() {
 				>
 					<textarea
 						id={`${formId}-description`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						value={form.toolDescription}
 						onChange={(event) => set("toolDescription", event.target.value)}
 					/>
@@ -315,7 +315,7 @@ function ImageGenerationPanel() {
 				>
 					<textarea
 						id={`${formId}-constraints`}
-						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="min-h-24 w-full rounded-md border border-border bg-background px-2.5 py-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 						value={form.promptConstraints}
 						onChange={(event) => set("promptConstraints", event.target.value)}
 					/>
@@ -362,7 +362,7 @@ function ImageGenerationPanel() {
 
 			<PluginSection title={t.t("available_models")}>
 				<div className="mb-2 flex items-center justify-between gap-2">
-					<span className="text-[11px] text-muted-foreground">
+					<span className="text-xs text-muted-foreground">
 						{t.t("models_count", { count: models.length })}
 					</span>
 					<Button
@@ -376,15 +376,15 @@ function ImageGenerationPanel() {
 					</Button>
 				</div>
 				{loadingModels ? (
-					<div className="text-[11px] text-muted-foreground">{t.t("loading_models")}</div>
+					<div className="text-xs text-muted-foreground">{t.t("loading_models")}</div>
 				) : models.length === 0 ? (
 					<EmptyState title={t.t("no_models")} />
 				) : (
-					<ul className="space-y-1 text-[11.5px]">
+					<ul className="space-y-1 text-xs">
 						{models.map((model) => (
 							<li
 								key={`${model.providerId}:${model.id}`}
-								className="flex flex-wrap items-baseline gap-x-2 border-b border-border/60 py-1 last:border-b-0"
+								className="flex flex-wrap items-baseline gap-x-2 border-b border-border py-1 last:border-b-0"
 							>
 								<span className="font-mono">{model.providerId}</span>
 								<span className="min-w-0 break-all">{model.id}</span>

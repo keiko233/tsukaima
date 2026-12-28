@@ -9,9 +9,9 @@ import { m } from "@/paraglide/messages";
 
 function gitStatusClass(status: string): string {
 	const code = status.trim();
-	if (code.startsWith("D")) return "text-terra";
-	if (code.startsWith("A") || code === "??") return "text-sage";
-	if (code.startsWith("M")) return "text-amber";
+	if (code.startsWith("D")) return "text-destructive";
+	if (code.startsWith("A") || code === "??") return "text-success";
+	if (code.startsWith("M")) return "text-warning";
 	return "text-muted-foreground";
 }
 
@@ -47,7 +47,7 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 	const showCode = mode === "code" || selected?.status === "??";
 	const code = showCode ? entry?.code : entry?.diff;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-[12px]">
+		<div className="flex min-h-0 flex-1 flex-col overflow-hidden text-xs">
 			<div className="flex items-center justify-between border-b border-border px-3 py-1">
 				<span>{m.workspace_git_changes()}</span>
 				<Button
@@ -78,7 +78,7 @@ export function WorkspaceGitPanel({ sessionId }: { sessionId: string }) {
 							title={item.path}
 							aria-pressed={item.path === selected?.path}
 							onClick={() => setPath(item.path)}
-							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-muted aria-pressed:bg-muted"
+							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-hover aria-pressed:bg-sunk"
 						>
 							<span
 								className={cn("w-5 shrink-0 whitespace-pre font-mono", gitStatusClass(item.status))}

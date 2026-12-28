@@ -139,7 +139,7 @@ export function HygieneRunsSection({ initialDryRunDefault }: { initialDryRunDefa
 					onChange={setForce}
 				/>
 				<div className="py-3">
-					<label className="text-[13px] text-ink" htmlFor={`${id}-instructions`}>
+					<label className="text-sm text-ink" htmlFor={`${id}-instructions`}>
 						{m.hygiene_instructions_label()}
 					</label>
 					<textarea

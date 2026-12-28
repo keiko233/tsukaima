@@ -56,7 +56,7 @@ function processRows(
 		rows.push({
 			key: `${id}-failure`,
 			node: (
-				<p className="max-w-full px-1.5 text-left text-[12px] leading-5 text-terra">
+				<p className="max-w-full px-1.5 text-left text-xs leading-5 text-destructive">
 					{round.failure}
 				</p>
 			),
@@ -214,7 +214,7 @@ export function LazyProcessDisclosure({
 				aria-expanded={false}
 				disabled={loading}
 				onClick={() => void loadRounds()}
-				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
+				className="flex min-h-11 w-full items-center gap-2.5 px-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
 			>
 				{loading ? (
 					<Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin text-ink-soft" />
@@ -233,7 +233,7 @@ export function LazyProcessDisclosure({
 			{loadError === undefined ? null : (
 				<div
 					role="alert"
-					className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-[12px] text-terra"
+					className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-destructive"
 				>
 					<span className="min-w-0 truncate">
 						{m.run_steps_load_failed()}

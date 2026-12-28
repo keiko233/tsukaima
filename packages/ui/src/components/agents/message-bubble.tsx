@@ -143,8 +143,8 @@ export function MessageBubble({
 
 function bubbleContentClass(variant: MessageBubbleVariant, interactive: boolean) {
 	return cn(
-		"relative z-0 min-w-9 max-w-[82%] rounded-xl px-3 py-2 text-[13.5px] leading-[1.7] text-foreground",
-		"[&_a]:font-medium [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded [&_code]:bg-background/60 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.9em] [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-background/60 [&_pre]:p-2.5 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5",
+		"relative z-0 min-w-9 max-w-[82%] rounded-xl px-3 py-2 text-base leading-[1.7] text-ink",
+		"[&_a]:font-medium [&_a]:underline [&_a]:underline-offset-4 [&_code]:rounded-sm [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.9em] [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-background [&_pre]:p-2.5 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5",
 		variant === "solid" && "text-background",
 		variant === "ghost" && "w-full max-w-none rounded-none px-0 py-0",
 		variant === "danger" && "text-destructive",
@@ -157,11 +157,11 @@ function bubbleSurfaceClass(variant: MessageBubbleVariant, align: MessageBubbleA
 	return cn(
 		"pointer-events-none absolute inset-0 -z-10 rounded-[inherit]",
 		align === "end" ? "origin-bottom-right" : "origin-bottom-left",
-		variant === "solid" && "bg-foreground",
-		variant === "soft" && "bg-muted",
-		variant === "tint" && "bg-muted",
-		variant === "outline" && "border border-border/70 bg-background",
-		variant === "danger" && "bg-destructive/10",
+		variant === "solid" && "bg-ink",
+		variant === "soft" && "bg-sunk",
+		variant === "tint" && "bg-sunk",
+		variant === "outline" && "border border-border bg-background",
+		variant === "danger" && "bg-destructive-soft",
 	);
 }
 
@@ -319,7 +319,7 @@ export function MessageBubbleCollapsible({
 				aria-controls={contentId}
 				onClick={() => setOpen(!currentOpen)}
 				className={cn(
-					"mt-2 inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+					"mt-2 inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-ring",
 					triggerClassName,
 				)}
 			>

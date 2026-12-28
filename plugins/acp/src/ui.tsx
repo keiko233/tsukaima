@@ -230,7 +230,7 @@ function CapabilityButton({
 		<Button
 			size="xs"
 			variant="ghost"
-			className="rounded-full bg-muted text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
+			className="rounded-full bg-sunk text-muted-foreground aria-pressed:bg-line2 aria-pressed:text-ink"
 			aria-pressed={active}
 			onClick={onClick}
 		>
@@ -273,25 +273,25 @@ function RuntimeRow({
 	const installed = runtime.source !== "none";
 
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3">
+		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
 				<span className="mt-1.5">
 					<StatusDot level={installed ? "ok" : "unknown"} />
 				</span>
 				<div className="min-w-0 space-y-1">
 					<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-						<span className="font-mono text-sm font-medium">{runtime.binaryName}</span>
-						<span className="text-[11px] text-muted-foreground">{runtime.displayName}</span>
+						<span className="font-mono text-base font-medium">{runtime.binaryName}</span>
+						<span className="text-xs text-muted-foreground">{runtime.displayName}</span>
 					</div>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 						<span>{sourceLabel(t.t, runtime.source)}</span>
 						<span className="font-mono">{runtime.version ?? t.t("version_unknown")}</span>
 						{authStatus === undefined || authStatus.authenticated === null ? null : (
 							<span
 								className={
 									authStatus.authenticated
-										? "font-medium text-emerald-600 dark:text-emerald-400"
-										: "text-amber-600 dark:text-amber-400"
+										? "font-medium text-success"
+										: "text-warning"
 								}
 							>
 								{authStatus.authenticated ? t.t("auth_signed_in") : t.t("auth_signed_out")}
@@ -300,12 +300,12 @@ function RuntimeRow({
 						)}
 					</div>
 					{runtime.binaryPath === undefined ? null : (
-						<div className="font-mono text-[11px] break-all text-muted-foreground">
+						<div className="font-mono text-xs break-all text-muted-foreground">
 							{t.t("binary_path")}: {runtime.binaryPath}
 						</div>
 					)}
 					{runtime.installMethod === "system" && runtime.installHint !== undefined ? (
-						<p className="text-[11px] text-muted-foreground">{runtime.installHint}</p>
+						<p className="text-xs text-muted-foreground">{runtime.installHint}</p>
 					) : null}
 				</div>
 			</div>
@@ -371,14 +371,14 @@ function CustomPackageRow({
 }) {
 	const t = usePluginI18n();
 	return (
-		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-line py-3">
+		<div className="flex flex-wrap items-start justify-between gap-3 border-t border-border py-3">
 			<div className="flex min-w-0 items-start gap-3">
 				<span className="mt-1.5">
 					<StatusDot level={pkg.source === "none" ? "unknown" : "ok"} />
 				</span>
 				<div className="min-w-0 space-y-1">
-					<div className="font-mono text-sm font-medium break-all">{pkg.packageName}</div>
-					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+					<div className="font-mono text-base font-medium break-all">{pkg.packageName}</div>
+					<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
 						<span>{sourceLabel(t.t, pkg.source)}</span>
 						<span>
 							{t.t("package_version_spec")}: <span className="font-mono">{pkg.versionSpec}</span>
@@ -389,7 +389,7 @@ function CustomPackageRow({
 						{pkg.version === undefined ? null : <span className="font-mono">{pkg.version}</span>}
 					</div>
 					{pkg.binaryPath === undefined ? null : (
-						<div className="font-mono text-[11px] break-all text-muted-foreground">
+						<div className="font-mono text-xs break-all text-muted-foreground">
 							{pkg.binaryPath}
 						</div>
 					)}
@@ -427,10 +427,10 @@ function AuthLoginCard({
 			<div className="space-y-2">
 				{session.userCode === undefined ? null : (
 					<div className="flex flex-wrap items-center gap-2">
-						<span className="text-[11px] text-muted-foreground">
+						<span className="text-xs text-muted-foreground">
 							{t.t("auth_login_code_label")}:
 						</span>
-						<code className="rounded bg-muted px-2 py-0.5 font-mono text-sm font-semibold tracking-widest">
+						<code className="rounded-sm bg-sunk px-2 py-0.5 font-mono text-base font-semibold tracking-widest">
 							{session.userCode}
 						</code>
 					</div>
@@ -438,7 +438,7 @@ function AuthLoginCard({
 				{session.verificationUri === undefined ? null : (
 					<div className="flex flex-wrap items-center gap-2">
 						<a
-							className="inline-flex items-center gap-1 font-mono text-[11px] text-primary underline underline-offset-4 break-all"
+							className="inline-flex items-center gap-1 font-mono text-xs text-accent-ink underline underline-offset-4 break-all"
 							href={session.verificationUri}
 							rel="noreferrer"
 							target="_blank"
@@ -471,12 +471,12 @@ function AuthLoginCard({
 					</div>
 				) : null}
 				{session.output === undefined ? null : (
-					<pre className="max-h-36 overflow-auto rounded bg-muted/60 p-2 font-mono text-[11px] whitespace-pre-wrap">
+					<pre className="max-h-36 overflow-auto rounded-sm bg-sunk p-2 font-mono text-xs whitespace-pre-wrap">
 						{session.output}
 					</pre>
 				)}
 				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-					<span className="text-[11px] text-muted-foreground">{t.t("auth_login_waiting")}</span>
+					<span className="text-xs text-muted-foreground">{t.t("auth_login_waiting")}</span>
 					<Button leadingIcon={<X />} size="xs" variant="ghost" onClick={onCancel}>
 						{t.t("auth_cancel")}
 					</Button>
@@ -494,7 +494,7 @@ function ProbeResultAlert({ result }: { readonly result: AcpProbeResult }) {
 				<div className="space-y-1">
 					<div>{result.error ?? t.t("unknown_error")}</div>
 					{result.stderr === undefined ? null : (
-						<pre className="max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">
 							{result.stderr}
 						</pre>
 					)}
@@ -530,7 +530,7 @@ function ProbeResultAlert({ result }: { readonly result: AcpProbeResult }) {
 				{result.stderr === undefined ? null : (
 					<div>
 						<div className="text-muted-foreground">{t.t("probe_stderr")}</div>
-						<pre className="max-h-40 overflow-auto font-mono text-[11px] whitespace-pre-wrap">
+						<pre className="max-h-40 overflow-auto font-mono text-xs whitespace-pre-wrap">
 							{result.stderr}
 						</pre>
 					</div>
@@ -1255,7 +1255,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 					)}
 					{runtimeStatus === null ? (
 						runtimeLoading ? (
-							<div className="text-[11px] text-muted-foreground">{t.t("runtime_loading")}</div>
+							<div className="text-xs text-muted-foreground">{t.t("runtime_loading")}</div>
 						) : null
 					) : (
 						<>
@@ -1291,16 +1291,16 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 									})}
 								</div>
 							)}
-							<div className="pt-2 font-mono text-[11px] break-all text-muted-foreground">
+							<div className="pt-2 font-mono text-xs break-all text-muted-foreground">
 								{t.t("tools_root_dir")}: {runtimeStatus.toolsRootDir}
 							</div>
 						</>
 					)}
 
-					<div className="mt-4 space-y-2 border-t border-line pt-3">
+					<div className="mt-4 space-y-2 border-t border-border pt-3">
 						<div>
 							<div className="text-xs font-medium">{t.t("custom_packages")}</div>
-							<p className="text-[11px] text-muted-foreground">{t.t("custom_packages_hint")}</p>
+							<p className="text-xs text-muted-foreground">{t.t("custom_packages_hint")}</p>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
 							<Input
@@ -1321,7 +1321,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							</Button>
 						</div>
 						{runtimeStatus === null ? null : runtimeStatus.customPackages.length === 0 ? (
-							<div className="text-[11px] text-muted-foreground">{t.t("no_custom_packages")}</div>
+							<div className="text-xs text-muted-foreground">{t.t("no_custom_packages")}</div>
 						) : (
 							<div>
 								{runtimeStatus.customPackages.map((pkg) => (
@@ -1412,7 +1412,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 							<PreferenceRow label={t.t("profile_preset")}>
-								<span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
+								<span className="inline-flex rounded-full bg-sunk px-2 py-0.5 text-xs font-medium">
 									{presetLabel(t.t, activeProfile.preset)}
 								</span>
 							</PreferenceRow>
@@ -1434,7 +1434,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							<PreferenceRow htmlFor={`${formId}-args`} hint={t.t("args_hint")} label={t.t("args")}>
 								<textarea
 									id={`${formId}-args`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									value={activeProfile.argsText}
 									onChange={(event) => updateArgs(event.target.value)}
 								/>
@@ -1469,7 +1469,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							>
 								<textarea
 									id={`${formId}-env`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									value={activeProfile.envText}
 									onChange={(event) => updateEnv(event.target.value)}
 								/>
@@ -1486,15 +1486,15 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 							>
 								<textarea
 									id={`${formId}-secret-env`}
-									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+									className="min-h-20 w-full rounded-md border border-border bg-background px-2.5 py-2 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									placeholder={hasStoredSecrets ? t.t("env_secret_stored") : "KEY=VALUE"}
 									value={secretDraft}
 									onChange={(event) => updateSecretEnv(event.target.value)}
 								/>
 							</PreferenceRow>
 
-							<div className="mt-5 border-t border-line pt-3">
-								<div className="text-[13px] font-medium text-muted-foreground">
+							<div className="mt-5 border-t border-border pt-3">
+								<div className="text-sm font-medium text-muted-foreground">
 									{t.t("capabilities_security")}
 								</div>
 							</div>
@@ -1597,7 +1597,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 								/>
 							</PreferenceRow>
 
-							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+							<div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
 								{isAuthPreset(activeProfile.preset) ? (
 									<Button
 										disabled={

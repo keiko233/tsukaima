@@ -255,7 +255,7 @@ export function StickerQqStealTab(props: {
 							const isStealing = stealingMediaId === entry.mediaId;
 							return (
 								<div key={entry.mediaId} className="space-y-1.5 border border-border p-2">
-									<div className="flex h-24 items-center justify-center overflow-hidden bg-muted/30">
+									<div className="flex h-24 items-center justify-center overflow-hidden bg-sunk">
 										{previewBase64 !== undefined ? (
 											<img
 												alt={entry.previewText ?? entry.partType}
@@ -263,13 +263,13 @@ export function StickerQqStealTab(props: {
 												src={`data:${entry.mimeType};base64,${previewBase64}`}
 											/>
 										) : (
-											<span className="text-[11px] text-muted-foreground">{entry.partType}</span>
+											<span className="text-xs text-muted-foreground">{entry.partType}</span>
 										)}
 									</div>
-									<div className="truncate text-[11px] font-medium">
+									<div className="truncate text-xs font-medium">
 										{entry.previewText ?? entry.partType}
 									</div>
-									<div className="truncate text-[10px] text-muted-foreground">
+									<div className="truncate text-xs text-muted-foreground">
 										{entry.conversationTitle}
 									</div>
 									<Button

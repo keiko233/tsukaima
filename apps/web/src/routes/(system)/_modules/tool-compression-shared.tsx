@@ -68,17 +68,17 @@ export const STATUS_TONE: Record<ToolCompressionStatus, BadgeTone> = {
 };
 
 const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
-	muted: "text-faint",
+	muted: "text-muted-foreground",
 	neutral: "text-muted-foreground",
-	warning: "text-amber",
+	warning: "text-warning",
 };
 
 export const inputClass =
-	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-[13px] text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-full rounded-md border border-line2 bg-card px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const numberInputClass =
-	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-[13px] text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-sm text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const textareaClass =
-	"block w-full resize-y rounded-md border border-line2 bg-card p-3 text-[13px] leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"block w-full resize-y rounded-md border border-line2 bg-card p-3 text-sm leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const sectionLabelClass = "text-xs font-medium text-muted-foreground";
 
 const amountFormatter = new Intl.NumberFormat();

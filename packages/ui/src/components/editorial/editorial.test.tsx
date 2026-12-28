@@ -73,7 +73,7 @@ describe("editorial server rendering", () => {
 				<EditorialTabsContent value="advanced">Advanced preferences</EditorialTabsContent>
 			</EditorialTabs>,
 		);
-		expect(html).toContain('<h1 class="font-semibold text-2xl text-ink">Preferences</h1>');
+		expect(html).toContain('<h1 class="font-semibold text-xl text-ink">Preferences</h1>');
 		expect(html).toContain('role="tablist"');
 		expect(html).toContain('aria-selected="true"');
 		expect(html).toContain('role="switch"');
@@ -203,5 +203,5 @@ test("plugin sections and KPI strips use hairlines and retain embedded titles in
 				{null}
 			</PluginPage>,
 		),
-	).toContain('<h2 class="font-semibold text-2xl text-ink">Standalone</h2>');
+	).toContain('<h2 class="font-semibold text-xl text-ink">Standalone</h2>');
 });

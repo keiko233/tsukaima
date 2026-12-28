@@ -167,17 +167,17 @@ export function RoleRows({
 				hint={
 					<>
 						{resolved === undefined ? (
-							<span className="text-amber">{m.settings_models_unresolved()}</span>
+							<span className="text-warning">{m.settings_models_unresolved()}</span>
 						) : (
 							<span className="font-mono">
 								{resolved.providerId}/{resolved.modelId} · {sourceLabel(resolved.source)}
 							</span>
 						)}
 						{role.unavailable ? (
-							<span className="text-amber"> · {m.settings_models_unavailable()}</span>
+							<span className="text-warning"> · {m.settings_models_unavailable()}</span>
 						) : null}
 						{fastNotVision ? (
-							<span className="block text-amber">{m.settings_models_fast_not_vision()}</span>
+							<span className="block text-warning">{m.settings_models_fast_not_vision()}</span>
 						) : null}
 						<span className="font-mono">
 							{" · "}
@@ -194,7 +194,7 @@ export function RoleRows({
 							</span>
 						)}
 						{noEligible ? (
-							<span className="block text-amber">{m.settings_models_no_eligible()}</span>
+							<span className="block text-warning">{m.settings_models_no_eligible()}</span>
 						) : null}
 					</>
 				}
@@ -333,13 +333,13 @@ export function ModelRoleCards() {
 	const catalog = routingQuery.data?.catalog ?? [];
 	if (routingQuery.isError) {
 		return (
-			<p role="alert" className="text-sm text-destructive">
+			<p role="alert" className="text-base text-destructive">
 				{m.settings_models_error()}
 			</p>
 		);
 	}
 	if (catalog.length === 0) {
-		return <p className="text-sm text-muted-foreground">{m.settings_models_empty()}</p>;
+		return <p className="text-base text-muted-foreground">{m.settings_models_empty()}</p>;
 	}
 	return (
 		<>

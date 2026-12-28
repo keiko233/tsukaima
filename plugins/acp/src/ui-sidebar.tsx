@@ -11,10 +11,10 @@ interface SidebarProfileSummary {
 
 function navItemClass(active: boolean): string {
 	return cn(
-		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[12px] transition-colors",
+		"group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
 		active
-			? "bg-muted font-medium text-foreground"
-			: "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+			? "bg-sunk font-medium text-ink"
+			: "text-muted-foreground hover:bg-hover hover:text-ink",
 	);
 }
 
@@ -48,7 +48,7 @@ export function AcpSidebar() {
 	return (
 		<div className="space-y-4">
 			<div>
-				<div className="mb-1.5 px-2.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+				<div className="mb-1.5 px-2.5 text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
 					{t.t("sidebar_workspace")}
 				</div>
 				<div className="space-y-0.5">
@@ -67,7 +67,7 @@ export function AcpSidebar() {
 					>
 						<SlidersHorizontal className="size-3.5 shrink-0 opacity-75" />
 						<span className="min-w-0 flex-1 truncate">{t.t("panel_profiles")}</span>
-						<span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+						<span className="font-mono text-xs tabular-nums text-muted-foreground">
 							{profiles.length}
 						</span>
 					</button>
@@ -82,17 +82,17 @@ export function AcpSidebar() {
 				</div>
 			</div>
 
-			<div className="border-t border-border/70 pt-3">
+			<div className="border-t border-border pt-3">
 				<div className="mb-1.5 flex items-center justify-between px-2.5">
-					<span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+					<span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
 						{t.t("sidebar_profiles")}
 					</span>
-					<span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+					<span className="font-mono text-xs tabular-nums text-muted-foreground">
 						{profiles.length}
 					</span>
 				</div>
 				{profiles.length === 0 ? (
-					<div className="px-2.5 py-1 text-[11px] text-muted-foreground">
+					<div className="px-2.5 py-1 text-xs text-muted-foreground">
 						{t.t("sidebar_no_profiles")}
 					</div>
 				) : (
@@ -114,7 +114,7 @@ export function AcpSidebar() {
 									<span
 										className={cn(
 											"size-1.5 shrink-0 rounded-full",
-											profile.enabled !== false ? "bg-emerald-500" : "bg-muted-foreground/35",
+											profile.enabled !== false ? "bg-success" : "bg-sunk",
 										)}
 									/>
 									<Cpu className="size-3.5 shrink-0 opacity-65" />

@@ -261,7 +261,7 @@ export function DeviceTakeoverModal(props: {
 		}
 	};
 
-	const viewportClass = `max-h-[60vh] max-w-full rounded border border-white/15 object-contain ${
+	const viewportClass = `max-h-[60vh] max-w-full rounded-sm border border-white/15 object-contain ${
 		interactive ? "cursor-crosshair" : "cursor-default"
 	}`;
 	const sharedViewportEvents = {
@@ -286,31 +286,31 @@ export function DeviceTakeoverModal(props: {
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-xs">
-			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+			<div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-overlay">
 				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
 					<div>
 						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-sm font-semibold">{target.label}</span>
+							<span className="text-base font-semibold">{target.label}</span>
 							<code className="font-mono text-xs text-muted-foreground">{target.targetId}</code>
-							<span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-[11px]">
-								<Wifi className="size-3 text-primary" />
+							<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs">
+								<Wifi className="size-3 text-accent-ink" />
 								{transportMode === "ws" ? t.t("console_stream_ws") : t.t("console_stream_rpc")}
 							</span>
-							<span className="inline-flex items-center rounded bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
+							<span className="inline-flex items-center rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 								{formatStreamModeBadge(streamMode, streamCodec, t.t)}
 							</span>
 							{meta?.captureBackend ? (
-								<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+								<code className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
 									{meta.captureBackend}
 								</code>
 							) : null}
 							{interactive ? (
-								<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+								<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">
 									<Hand className="size-3" />
 									{t.t("preview_human_takeover_badge")}
 								</span>
 							) : (
-								<span className="inline-flex items-center gap-1 rounded bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+								<span className="inline-flex items-center gap-1 rounded-sm bg-sunk px-2 py-0.5 text-xs text-muted-foreground">
 									<Eye className="size-3" />
 									{t.t("console_view_only_badge")}
 								</span>
@@ -325,7 +325,7 @@ export function DeviceTakeoverModal(props: {
 					</Button>
 				</div>
 
-				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/30 px-4 py-2 text-xs">
+				<div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-sunk px-4 py-2 text-xs">
 					<div className="flex flex-wrap items-center gap-4">
 						<label className="inline-flex items-center gap-2">
 							<Switch checked={interactive} onCheckedChange={setInteractive} />
@@ -340,7 +340,7 @@ export function DeviceTakeoverModal(props: {
 								}}
 							/>
 							<span className="inline-flex items-center gap-1">
-								<Sparkles className="size-3.5 text-primary" />
+								<Sparkles className="size-3.5 text-accent-ink" />
 								{t.t("console_som_toggle")}
 							</span>
 						</label>
@@ -367,7 +367,7 @@ export function DeviceTakeoverModal(props: {
 					{isStreaming || frameSrc !== null ? (
 						<div
 							ref={viewportRef}
-							className="relative inline-block select-none outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
+							className="relative inline-block select-none outline-none focus-visible:ring-1 focus-visible:ring-primary"
 							tabIndex={0}
 							onKeyDown={(event) => {
 								if (interactive && isStreaming) {
@@ -419,12 +419,12 @@ export function DeviceTakeoverModal(props: {
 					)}
 				</div>
 
-				<div className="space-y-2.5 border-t border-border bg-muted/20 px-4 py-3 text-xs">
-					<div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+				<div className="space-y-2.5 border-t border-border bg-sunk px-4 py-3 text-xs">
+					<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
 						<span>{t.t("console_pointer_hint")}</span>
 						<span className="inline-flex items-center gap-2 font-mono">
 							{hoverCoord !== null ? (
-								<span className="inline-flex items-center gap-1 text-foreground">
+								<span className="inline-flex items-center gap-1 text-ink">
 									<Crosshair className="size-3" />({hoverCoord.x}, {hoverCoord.y})
 								</span>
 							) : null}

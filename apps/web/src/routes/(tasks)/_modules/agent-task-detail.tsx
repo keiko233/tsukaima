@@ -52,10 +52,10 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 	return (
 		<section className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
-				<h3 className="text-[12px] font-medium text-muted-foreground">
+				<h3 className="text-xs font-medium text-muted-foreground">
 					{m.agent_tasks_action_output()}
 				</h3>
-				<div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+				<div className="flex items-center gap-2 text-xs text-muted-foreground">
 					{page !== undefined ? (
 						<span className="font-mono tabular-nums">
 							{m.agent_tasks_output_bytes({
@@ -65,7 +65,7 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						</span>
 					) : null}
 					{page?.truncated ? (
-						<span className="rounded bg-amber/15 px-1.5 py-0.5 text-[10px] text-amber">
+						<span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-xs text-warning">
 							{m.agent_tasks_output_truncated()}
 						</span>
 					) : null}
@@ -73,23 +73,23 @@ function TaskOutputViewer({ taskId }: { readonly taskId: string }) {
 						type="button"
 						onClick={() => void output.refetch()}
 						aria-label={m.agent_tasks_action_refresh()}
-						className="rounded p-1 hover:bg-muted hover:text-ink"
+						className="rounded-sm p-1 hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3", output.isFetching && "animate-spin")} />
 					</button>
 				</div>
 			</div>
 			{output.isPending && chunks.length === 0 ? (
-				<p className="text-[12px] text-muted-foreground">{m.loading()}</p>
+				<p className="text-xs text-muted-foreground">{m.loading()}</p>
 			) : output.isError ? (
-				<p className="text-[12px] text-terra">{output.error.message}</p>
+				<p className="text-xs text-destructive">{output.error.message}</p>
 			) : chunks.length === 0 ? (
-				<p className="rounded-lg border border-border bg-sidebar px-3 py-2.5 text-[12px] text-muted-foreground">
+				<p className="rounded-lg border border-border bg-sidebar px-3 py-2.5 text-xs text-muted-foreground">
 					{m.agent_tasks_output_empty()}
 				</p>
 			) : (
 				<div className="rounded-lg border border-border bg-sidebar p-3">
-					<pre className="max-h-72 overflow-auto font-mono text-[11px] leading-5 whitespace-pre-wrap break-all text-ink">
+					<pre className="max-h-72 overflow-auto font-mono text-xs leading-5 whitespace-pre-wrap break-all text-ink">
 						{chunks}
 					</pre>
 					{page?.hasMore && page.nextOffset !== null ? (
@@ -163,13 +163,13 @@ export function AgentTaskDetail({
 	);
 
 	if (detail.isPending) {
-		return <p className="py-6 text-[12px] text-muted-foreground">{m.loading()}</p>;
+		return <p className="py-6 text-xs text-muted-foreground">{m.loading()}</p>;
 	}
 	if (detail.isError) {
-		return <p className="py-6 text-[12px] text-terra">{detail.error.message}</p>;
+		return <p className="py-6 text-xs text-destructive">{detail.error.message}</p>;
 	}
 	if (task === null) {
-		return <p className="py-6 text-[12px] text-muted-foreground">{m.agent_tasks_not_found()}</p>;
+		return <p className="py-6 text-xs text-muted-foreground">{m.agent_tasks_not_found()}</p>;
 	}
 
 	const sessionTo =
@@ -195,23 +195,23 @@ export function AgentTaskDetail({
 	return (
 		<div className="space-y-5">
 			<div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-				<h2 className="min-w-0 truncate font-mono text-[15px] font-semibold text-ink">
+				<h2 className="min-w-0 truncate font-mono text-lg font-semibold text-ink">
 					{task.toolName}
 				</h2>
 				<span
 					className={cn(
-						"shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium",
+						"shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium",
 						agentTaskStatusTone(task.status),
 					)}
 				>
 					{agentTaskStatusLabel(task.status)}
 				</span>
-				<span className="font-mono text-[11px] text-muted-foreground">{task.id}</span>
+				<span className="font-mono text-xs text-muted-foreground">{task.id}</span>
 				<div className="ms-auto flex flex-wrap items-center gap-1.5">
 					<Link
 						to={sessionTo}
 						params={{ sessionId: task.ownerSessionId }}
-						className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-muted-foreground hover:text-ink"
+						className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:text-ink"
 					>
 						<ExternalLink aria-hidden="true" className="size-3" />
 						{m.agent_tasks_action_open_session()}
@@ -223,7 +223,7 @@ export function AgentTaskDetail({
 							variant="outline"
 							disabled={cancel.isPending}
 							onClick={() => setCancelOpen(true)}
-							className="text-terra"
+							className="text-destructive"
 						>
 							<Square aria-hidden="true" className="size-3" />
 							{m.agent_tasks_action_cancel()}
@@ -248,18 +248,18 @@ export function AgentTaskDetail({
 			) : null}
 
 			{task.errorMessage ? (
-				<div className="rounded-lg border border-terra/30 bg-terra/5 px-3 py-2 text-[12px] text-terra">
-					<span className="font-mono text-[11px] font-medium">
+				<div className="rounded-lg border border-destructive bg-destructive-soft px-3 py-2 text-xs text-destructive">
+					<span className="font-mono text-xs font-medium">
 						{task.errorCode ?? m.agent_tasks_meta_error()}:{" "}
 					</span>
 					{task.errorMessage}
 				</div>
 			) : null}
 
-			<dl className="flex flex-wrap gap-x-7 gap-y-2 text-[12px]">
+			<dl className="flex flex-wrap gap-x-7 gap-y-2 text-xs">
 				{meta.map(([label, value]) => (
 					<div key={label} className="min-w-0">
-						<dt className="text-[11px] text-muted-foreground">{label}</dt>
+						<dt className="text-xs text-muted-foreground">{label}</dt>
 						<dd className="truncate font-mono text-ink tabular-nums">{value}</dd>
 					</div>
 				))}
@@ -267,10 +267,10 @@ export function AgentTaskDetail({
 
 			{hasArgs ? (
 				<section className="space-y-1.5">
-					<h3 className="text-[12px] font-medium text-muted-foreground">
+					<h3 className="text-xs font-medium text-muted-foreground">
 						{m.agent_tasks_args_heading()}
 					</h3>
-					<pre className="max-h-40 overflow-auto rounded-lg border border-border bg-sidebar p-2.5 font-mono text-[11px] text-ink">
+					<pre className="max-h-40 overflow-auto rounded-lg border border-border bg-sidebar p-2.5 font-mono text-xs text-ink">
 						{formatJsonBlock(task.argsSummary)}
 					</pre>
 				</section>
@@ -278,10 +278,10 @@ export function AgentTaskDetail({
 
 			{task.resultSummary !== null ? (
 				<section className="space-y-1.5">
-					<h3 className="text-[12px] font-medium text-muted-foreground">
+					<h3 className="text-xs font-medium text-muted-foreground">
 						{m.agent_tasks_result_heading()}
 					</h3>
-					<pre className="max-h-40 overflow-auto rounded-lg border border-border bg-sidebar p-2.5 font-mono text-[11px] text-ink">
+					<pre className="max-h-40 overflow-auto rounded-lg border border-border bg-sidebar p-2.5 font-mono text-xs text-ink">
 						{formatJsonBlock(task.resultSummary)}
 					</pre>
 				</section>
@@ -290,25 +290,25 @@ export function AgentTaskDetail({
 			<TaskOutputViewer taskId={task.id} />
 
 			<section className="space-y-2">
-				<h3 className="text-[12px] font-medium text-muted-foreground">
+				<h3 className="text-xs font-medium text-muted-foreground">
 					{m.agent_tasks_events_heading()}
 				</h3>
 				{(events.data ?? []).length === 0 ? (
-					<p className="text-[12px] text-muted-foreground">{m.agent_tasks_events_empty()}</p>
+					<p className="text-xs text-muted-foreground">{m.agent_tasks_events_empty()}</p>
 				) : (
 					<div className="divide-y divide-border rounded-lg border border-border">
 						{(events.data ?? []).map((event) => (
 							<div
 								key={event.id}
-								className="flex flex-wrap items-baseline gap-2 px-3 py-2 text-[12px]"
+								className="flex flex-wrap items-baseline gap-2 px-3 py-2 text-xs"
 							>
-								<span className="font-mono text-[10px] tabular-nums text-faint">#{event.seq}</span>
+								<span className="font-mono text-xs tabular-nums text-muted-foreground">#{event.seq}</span>
 								<span className="font-medium text-ink">{agentTaskEventKindLabel(event.kind)}</span>
-								<span className="font-mono text-[10px] text-muted-foreground">
+								<span className="font-mono text-xs text-muted-foreground">
 									{formatDateTime(new Date(event.createdAtMs).toISOString())}
 								</span>
 								{Object.keys(event.payload).length > 0 ? (
-									<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+									<span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
 										{JSON.stringify(event.payload)}
 									</span>
 								) : null}

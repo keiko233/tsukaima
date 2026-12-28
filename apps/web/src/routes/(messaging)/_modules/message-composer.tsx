@@ -145,23 +145,23 @@ export function MessageComposer({
 				<AtSign className="size-4" />
 			</Button>
 			{referenceOpen ? (
-				<div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-border bg-popover p-1.5 shadow-lg">
+				<div className="absolute bottom-9 left-0 z-30 w-72 rounded-lg border border-border bg-card p-1.5 shadow-floating">
 					<input
 						ref={referenceInputRef}
 						value={referenceQuery}
 						onChange={(event) => setReferenceQuery(event.target.value)}
 						placeholder={m.composer_reference_placeholder()}
-						className="mb-1 w-full rounded-md border border-border bg-background px-2 py-1 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="mb-1 w-full rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					/>
 					<div className="max-h-56 overflow-y-auto">
 						{referenceSearch.isPending ? (
-							<div className="px-2 py-3 text-[11px] text-muted-foreground">{m.loading()}</div>
+							<div className="px-2 py-3 text-xs text-muted-foreground">{m.loading()}</div>
 						) : referenceSearch.isError ? (
-							<div className="px-2 py-3 text-[11px] text-destructive">
+							<div className="px-2 py-3 text-xs text-destructive">
 								{referenceSearch.error.message}
 							</div>
 						) : (referenceSearch.data ?? []).length === 0 ? (
-							<div className="px-2 py-3 text-[11px] text-muted-foreground">
+							<div className="px-2 py-3 text-xs text-muted-foreground">
 								{m.workspace_references_empty()}
 							</div>
 						) : (
@@ -177,10 +177,10 @@ export function MessageComposer({
 											title: reference.title,
 										})
 									}
-									className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12px] hover:bg-muted disabled:opacity-40"
+									className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-hover disabled:opacity-40"
 								>
 									<span className="min-w-0 flex-1 truncate">{reference.title}</span>
-									<span className="shrink-0 text-[10px] text-muted-foreground">
+									<span className="shrink-0 text-xs text-muted-foreground">
 										{reference.kind}
 									</span>
 								</button>
@@ -200,7 +200,7 @@ export function MessageComposer({
 		>
 			<EditorialSelectTrigger
 				aria-label={m.delivery_mode()}
-				className="h-7 w-auto max-w-44 rounded-md border-0 bg-transparent px-1.5 py-0 text-[11px] hover:bg-muted"
+				className="h-7 w-auto max-w-44 rounded-md border-0 bg-transparent px-1.5 py-0 text-xs hover:bg-hover"
 			>
 				<span className="flex min-w-0 items-center gap-1.5">
 					{mode === "interrupt" ? (
@@ -222,24 +222,24 @@ export function MessageComposer({
 			<EditorialSelectContent align="start" className="w-64">
 				<EditorialSelectItem value="steer" className="items-start py-2">
 					<span className="block">
-						<span className="block text-sm text-foreground">{m.delivery_mode_steer()}</span>
-						<span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+						<span className="block text-base text-ink">{m.delivery_mode_steer()}</span>
+						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_steer_hint()}
 						</span>
 					</span>
 				</EditorialSelectItem>
 				<EditorialSelectItem value="follow-up" className="items-start py-2">
 					<span className="block">
-						<span className="block text-sm text-foreground">{m.delivery_mode_follow_up()}</span>
-						<span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+						<span className="block text-base text-ink">{m.delivery_mode_follow_up()}</span>
+						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_follow_up_hint()}
 						</span>
 					</span>
 				</EditorialSelectItem>
 				<EditorialSelectItem value="interrupt" className="items-start py-2">
 					<span className="block">
-						<span className="block text-sm text-foreground">{m.delivery_mode_interrupt()}</span>
-						<span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+						<span className="block text-base text-ink">{m.delivery_mode_interrupt()}</span>
+						<span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
 							{m.delivery_mode_interrupt_hint()}
 						</span>
 					</span>
@@ -256,7 +256,7 @@ export function MessageComposer({
 						{references.map((reference) => (
 							<span
 								key={reference.sessionId}
-								className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[11px] text-ink-soft"
+								className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-xs text-ink-soft"
 							>
 								<AtSign className="size-3 shrink-0" />
 								<span className="max-w-48 truncate">{reference.title}</span>
@@ -268,7 +268,7 @@ export function MessageComposer({
 											current.filter((entry) => entry.sessionId !== reference.sessionId),
 										)
 									}
-									className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+									className="rounded-sm p-0.5 text-muted-foreground hover:bg-background hover:text-ink"
 								>
 									<X className="size-3" />
 								</button>
@@ -300,7 +300,7 @@ export function MessageComposer({
 							{modeSelect}
 						</span>
 					}
-					className={cn("border-border-strong bg-card", sending && "opacity-80")}
+					className={cn("border-line2 bg-card", sending && "opacity-80")}
 				/>
 			</div>
 		</div>

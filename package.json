@@ -19,6 +19,7 @@
 		"test": "bun tools/ops/run-tests.ts",
 		"test:serial": "bun test",
 		"check:budget": "bun tools/ops/file-budget.ts",
+		"check:ui-drift": "bun tools/ops/ui-drift.ts",
 		"check": "bun tools/ops/run-check.ts",
 		"check:secrets": "bun tools/ops/secret-scan.ts",
 		"version:bump": "bun tools/ops/version.ts bump",

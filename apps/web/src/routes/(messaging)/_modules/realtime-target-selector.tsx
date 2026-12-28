@@ -67,18 +67,18 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 		!state.options.some((item) => item.targetId === state.effectiveTargetId);
 
 	return (
-		<div className="space-y-1.5 rounded-lg border border-border/80 bg-muted/20 p-2">
+		<div className="space-y-1.5 rounded-lg border border-border bg-sunk p-2">
 			<div className="flex items-center justify-between gap-2">
 				<label
 					htmlFor="realtime-copilot-target-select"
-					className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground"
+					className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"
 				>
 					<MonitorSmartphone className="size-3.5 shrink-0" aria-hidden="true" />
 					{m.realtime_copilot_target_label()}
 				</label>
 				<div className="flex items-center gap-1.5">
 					{state.activeBadge !== null ? (
-						<span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+						<span className="rounded-full border border-warning bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning">
 							{badgeLabel(state.activeBadge)}
 						</span>
 					) : null}
@@ -89,7 +89,7 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 						disabled={!state.canRefresh || refreshing}
 						onClick={onRefresh}
 						className={cn(
-							"inline-flex size-6 items-center justify-center rounded-md border border-border/80 bg-background text-muted-foreground transition-colors hover:text-foreground",
+							"inline-flex size-6 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:text-ink",
 							(!state.canRefresh || refreshing) && "cursor-not-allowed opacity-50",
 						)}
 					>
@@ -105,7 +105,7 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 				disabled={state.selectDisabled}
 				onChange={(event) => onSelect(event.target.value)}
 				className={cn(
-					"h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary",
+					"h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-ink focus:outline-none focus:ring-1 focus:ring-primary",
 					state.selectDisabled && "cursor-not-allowed opacity-60",
 				)}
 			>
@@ -128,7 +128,7 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 			{state.kind === "active_target_disconnected" ? (
 				<p
 					role="alert"
-					className="flex items-start gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px] leading-4 text-destructive"
+					className="flex items-start gap-1.5 rounded-md border border-destructive bg-destructive-soft px-2 py-1 text-xs leading-4 text-destructive"
 				>
 					<AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 					<span>{m.realtime_copilot_target_disconnected_live()}</span>
@@ -136,9 +136,9 @@ export function RealtimeTargetSelector(props: RealtimeTargetSelectorProps) {
 			) : hint !== null ? (
 				<p
 					className={cn(
-						"text-[11px] leading-4",
+						"text-xs leading-4",
 						state.kind === "rpc_error" || state.kind === "idle_target_offline"
-							? "text-amber-700 dark:text-amber-300"
+							? "text-warning"
 							: "text-muted-foreground",
 					)}
 				>

@@ -20,19 +20,19 @@ function statusTone(status: GoalStatus): string {
 	switch (status) {
 		case "running":
 		case "pending":
-			return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+			return "bg-success-soft text-success";
 		case "waiting":
-			return "bg-sky-500/15 text-sky-700 dark:text-sky-300";
+			return "bg-accent-soft text-accent-ink";
 		case "paused":
-			return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+			return "bg-warning-soft text-warning";
 		case "needs_attention":
-			return "bg-orange-500/15 text-orange-700 dark:text-orange-300";
+			return "bg-warning-soft text-warning";
 		case "failed":
 		case "cancelling":
 		case "cancelled":
-			return "bg-rose-500/15 text-rose-700 dark:text-rose-300";
+			return "bg-destructive-soft text-destructive";
 		case "completed":
-			return "bg-muted text-muted-foreground";
+			return "bg-sunk text-muted-foreground";
 	}
 }
 
@@ -57,7 +57,7 @@ export function GoalsSidebar({
 		<div className="flex h-full min-h-0 flex-col">
 			<div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
 				<div className="flex items-center gap-2">
-					<Target className="size-4 text-primary" aria-hidden="true" />
+					<Target className="size-4 text-accent-ink" aria-hidden="true" />
 					<span className="text-xs font-semibold tracking-wide uppercase">{m.tab_goals()}</span>
 				</div>
 				<div className="flex items-center gap-1">
@@ -65,7 +65,7 @@ export function GoalsSidebar({
 						type="button"
 						onClick={() => void goals.refetch()}
 						aria-label={m.goals_refresh()}
-						className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+						className="rounded-sm p-1 text-muted-foreground hover:bg-hover hover:text-ink"
 					>
 						<RefreshCw className={cn("size-3.5", goals.isFetching && "animate-spin")} />
 					</button>
@@ -76,7 +76,7 @@ export function GoalsSidebar({
 							onNavigate?.();
 						}}
 						aria-label={m.goals_new()}
-						className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+						className="inline-flex items-center gap-1 rounded-sm bg-primary px-2 py-1 text-xs font-medium text-primary-foreground hover:opacity-90"
 					>
 						<Plus className="size-3" />
 						{m.goals_new()}
@@ -84,17 +84,17 @@ export function GoalsSidebar({
 				</div>
 			</div>
 
-			<div className="flex flex-wrap gap-1 border-b border-border/70 px-2.5 py-2">
+			<div className="flex flex-wrap gap-1 border-b border-border px-2.5 py-2">
 				{STATUS_FILTERS.map((filter) => (
 					<button
 						key={filter}
 						type="button"
 						onClick={() => setStatusFilter(filter)}
 						className={cn(
-							"rounded px-2 py-0.5 text-[11px] transition-colors",
+							"rounded-sm px-2 py-0.5 text-xs transition-colors",
 							statusFilter === filter
-								? "bg-foreground text-background font-medium"
-								: "bg-muted/60 text-muted-foreground hover:bg-muted",
+								? "bg-ink text-background font-medium"
+								: "bg-sunk text-muted-foreground hover:bg-hover",
 						)}
 					>
 						{filter === "all" ? m.goals_filter_all() : filter}
@@ -123,31 +123,31 @@ export function GoalsSidebar({
 								className={cn(
 									"w-full rounded-md border px-2.5 py-2 text-left transition-colors",
 									active
-										? "border-primary/50 bg-primary/10"
-										: "border-transparent hover:border-border hover:bg-muted/50",
+										? "border-accent-line bg-accent-soft"
+										: "border-transparent hover:border-border hover:bg-hover",
 								)}
 							>
 								<div className="flex items-center justify-between gap-2">
-									<span className="truncate text-xs font-medium text-foreground">
+									<span className="truncate text-xs font-medium text-ink">
 										{goal.title}
 									</span>
 									<span
 										className={cn(
-											"shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px]",
+											"shrink-0 rounded-sm px-1.5 py-0.5 font-mono text-xs",
 											statusTone(goal.status),
 										)}
 									>
 										{goal.status}
 									</span>
 								</div>
-								<div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-									<span className="rounded bg-muted px-1 font-mono text-[10px]">
+								<div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+									<span className="rounded-sm bg-sunk px-1 font-mono text-xs">
 										{goal.adapterKind}
 									</span>
 									{goal.targetId ? (
-										<span className="truncate font-mono text-[10px]">{goal.targetId}</span>
+										<span className="truncate font-mono text-xs">{goal.targetId}</span>
 									) : null}
-									<span className="ml-auto font-mono text-[10px] tabular-nums">
+									<span className="ml-auto font-mono text-xs tabular-nums">
 										{goal.usage.modelTurns}/{goal.budget.maxModelTurns}
 									</span>
 								</div>

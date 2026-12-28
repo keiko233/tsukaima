@@ -59,7 +59,7 @@ function LoginPage() {
 
 	return (
 		<div className="grid h-dvh place-items-center overflow-y-auto bg-background px-4 py-4">
-			<div className="w-full max-w-[320px] rounded-xl border border-border bg-card p-5 shadow-sm">
+			<div className="w-full max-w-[320px] rounded-xl border border-border bg-card p-5 shadow-raised">
 				<div className="mb-5">
 					<img
 						src="/brand/tsukaima-wide.svg"
@@ -68,7 +68,7 @@ function LoginPage() {
 						width={1680}
 						height={460}
 					/>
-					<div className="text-[10.5px] text-muted-foreground">{m.auth_sign_in_subtitle()}</div>
+					<div className="text-xs text-muted-foreground">{m.auth_sign_in_subtitle()}</div>
 				</div>
 				{configured ? (
 					<form
@@ -102,7 +102,7 @@ function LoginPage() {
 						</Button>
 					</form>
 				) : (
-					<p className="text-sm leading-relaxed text-muted-foreground">{m.auth_not_configured()}</p>
+					<p className="text-base leading-relaxed text-muted-foreground">{m.auth_not_configured()}</p>
 				)}
 			</div>
 		</div>

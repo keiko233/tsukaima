@@ -57,9 +57,9 @@ export function statusToneClass(tone: RunStatusTone): string {
 		case "retry":
 		case "steered":
 		case "interrupted":
-			return "text-amber";
+			return "text-warning";
 		case "failed":
-			return "text-terra";
+			return "text-destructive";
 	}
 }
 
@@ -102,7 +102,7 @@ export function RunStatusLabel({
 				{statusToneLabel({ failure, phase, status, working })}
 			</span>
 			{working && elapsedSeconds !== undefined ? (
-				<span className="shrink-0 font-mono text-[11px] tabular-nums text-faint">
+				<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
 					{elapsedSeconds}s
 				</span>
 			) : null}

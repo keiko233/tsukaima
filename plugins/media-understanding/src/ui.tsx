@@ -54,11 +54,11 @@ function ModalityRow({
 }) {
 	const value = selected ?? "__auto__";
 	return (
-		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 py-2 last:border-b-0">
-			<span className="text-sm">{label}</span>
+		<div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border py-2 last:border-b-0">
+			<span className="text-base">{label}</span>
 			<div className="min-w-64">
 				{models.length === 0 ? (
-					<span className="text-[11px] text-muted-foreground">{emptyLabel}</span>
+					<span className="text-xs text-muted-foreground">{emptyLabel}</span>
 				) : (
 					<EditorialSelect value={value} onValueChange={onSelect}>
 						<EditorialSelectTrigger aria-label={label}>
@@ -181,7 +181,7 @@ function MediaUnderstandingPanel() {
 					</div>
 				)}
 			</PluginSection>
-			<p className="text-[11px] text-muted-foreground">
+			<p className="text-xs text-muted-foreground">
 				{saving ? t.t("action_failed") : t.t("config_modalities_hint")}
 			</p>
 		</PluginPage>

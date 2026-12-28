@@ -332,7 +332,7 @@ export function ChatPage({
 
 	if (session.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-[12px] text-muted-foreground">
+			<div className="grid h-full place-items-center text-xs text-muted-foreground">
 				{m.loading()}
 			</div>
 		);
@@ -350,7 +350,7 @@ export function ChatPage({
 	}
 	if (detail === null || detail === undefined) {
 		return (
-			<div className="grid h-full place-items-center px-6 text-center text-[12px] text-muted-foreground">
+			<div className="grid h-full place-items-center px-6 text-center text-xs text-muted-foreground">
 				{m.session_not_found()}
 			</div>
 		);
@@ -370,10 +370,10 @@ export function ChatPage({
 						<ChevronLeft className="size-4" />
 					</Button>
 				) : null}
-				<h1 className="min-w-0 shrink truncate text-[14px] leading-6 font-semibold text-ink">
+				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{detail.title}
 				</h1>
-				<span className="shrink-0 text-[12px] text-muted-foreground">
+				<span className="shrink-0 text-xs text-muted-foreground">
 					{surface === "workspace"
 						? workspaceDetail?.workspace.workspaceKind === "sandbox"
 							? m.workspace_sandbox_badge()
@@ -383,16 +383,16 @@ export function ChatPage({
 						: chatKindLabel(detail.chat.kind)}
 				</span>
 				{archived ? (
-					<span className="shrink-0 text-[12px] text-muted-foreground">{m.archived()}</span>
+					<span className="shrink-0 text-xs text-muted-foreground">{m.archived()}</span>
 				) : null}
 				{externalEligible && !channelConnected ? (
-					<span className="shrink-0 text-[12px] text-terra">{m.connect_disconnected()}</span>
+					<span className="shrink-0 text-xs text-destructive">{m.connect_disconnected()}</span>
 				) : null}
 				{detail.harness !== undefined && harness.connection !== "open" ? (
 					<span
 						className={cn(
-							"shrink-0 text-[12px]",
-							harness.connection === "reconnecting" ? "text-amber" : "text-terra",
+							"shrink-0 text-xs",
+							harness.connection === "reconnecting" ? "text-warning" : "text-destructive",
 						)}
 					>
 						{harnessConnectionLabel(harness.connection, harness.statusHint)}
@@ -448,19 +448,19 @@ export function ChatPage({
 				<ResizablePanel id="session-content" minSize="320px" className="flex min-w-0 flex-col">
 					<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 						{archived ? (
-							<div className="border-b border-border px-3.5 py-1.5 text-[11px] text-muted-foreground">
+							<div className="border-b border-border px-3.5 py-1.5 text-xs text-muted-foreground">
 								{m.session_archived_notice()}
 							</div>
 						) : null}
 						{surface === "workspace" &&
 						workspaceDetail !== undefined &&
 						workspaceDetail !== null ? (
-							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3.5 py-1.5 font-mono text-xs text-muted-foreground">
 								<span>
 									{m.workspace_task()}:{" "}
 									<span
 										className={cn(
-											"rounded px-1.5 py-0.5 font-medium",
+											"rounded-sm px-1.5 py-0.5 font-medium",
 											workspaceStatusClass(workspaceDetail.workspace.taskStatus),
 										)}
 									>
@@ -472,7 +472,7 @@ export function ChatPage({
 									<>
 										<span className="min-w-0 truncate">
 											{m.workspace_repo()}:{" "}
-											<span className="font-mono text-foreground">
+											<span className="font-mono text-ink">
 												{workspaceDetail.workspace.repositoryRoot}
 											</span>
 										</span>
@@ -482,14 +482,14 @@ export function ChatPage({
 									</>
 								)}
 								{workspaceDetail.workspace.taskId !== null ? (
-									<span className="font-mono text-muted-foreground/70">
+									<span className="font-mono text-muted-foreground">
 										{workspaceDetail.workspace.taskId}
 									</span>
 								) : null}
 								{workspaceDetail.workspace.tags.length > 0 ? (
 									<span className="flex items-center gap-1">
 										{workspaceDetail.workspace.tags.map((tag) => (
-											<span key={tag} className="border-b border-border text-[11px]">
+											<span key={tag} className="border-b border-border text-xs">
 												{tag}
 											</span>
 										))}
@@ -505,7 +505,7 @@ export function ChatPage({
 							    end below the clipped shell. */}
 							<div className="relative min-h-0 flex-1">
 								{chat.isHydrating && chat.messages.length === 0 ? (
-									<div className="grid h-full place-items-center text-sm text-muted-foreground">
+									<div className="grid h-full place-items-center text-base text-muted-foreground">
 										{m.loading()}
 									</div>
 								) : chat.error !== undefined ? (
@@ -557,7 +557,7 @@ export function ChatPage({
 					<>
 						<ResizableHandle
 							aria-label={m.inspector_resize()}
-							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-[var(--accent-ink)]/25 focus-visible:bg-[var(--accent-ink)]/35"
+							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-accent-line focus-visible:bg-accent-ink"
 						/>
 						<ResizablePanel
 							id="session-inspector"
@@ -591,11 +591,11 @@ export function ChatPage({
 						type="button"
 						aria-label={m.inspector_close()}
 						onClick={() => setDrawerContextOpen(false)}
-						className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+						className="absolute inset-0 bg-scrim"
 					/>
 					<aside
 						aria-label={m.inspector_title()}
-						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-xl"
+						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-floating"
 					>
 						<SessionInspectorSidebar
 							activeTab={inspectorTab}
@@ -624,9 +624,9 @@ export function ChatEmptyState() {
 	return (
 		<div className="grid h-full place-items-center px-6">
 			<div className="flex max-w-xs flex-col items-center border-t border-border pt-6 text-center">
-				<MessageCircle className="size-5 text-faint" aria-hidden="true" />
+				<MessageCircle className="size-5 text-muted-foreground" aria-hidden="true" />
 				<h1 className="mt-3 text-xl font-semibold text-ink">{m.welcome_title()}</h1>
-				<p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+				<p className="mt-1 text-xs leading-5 text-muted-foreground">
 					{m.welcome_description()}
 				</p>
 				{mobile ? (

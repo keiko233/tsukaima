@@ -175,8 +175,8 @@ export function DeviceHostAdbSection(props: {
 				{status !== null ? (
 					status.enabled ? (
 						status.available ? (
-							<div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
-								<Smartphone className="size-3.5 text-primary" />
+							<div className="flex flex-wrap items-center gap-2 rounded-md bg-sunk px-3 py-2 text-xs">
+								<Smartphone className="size-3.5 text-accent-ink" />
 								<span className="font-medium">
 									ADB {status.adbVersion ?? t.t("adb_ready")}
 								</span>
@@ -186,7 +186,7 @@ export function DeviceHostAdbSection(props: {
 										? t.t("adb_key_persisted")
 										: t.t("adb_key_pending")}
 								</span>
-								<code className="font-mono text-[11px] text-muted-foreground">
+								<code className="font-mono text-xs text-muted-foreground">
 									({status.keyDir})
 								</code>
 							</div>
@@ -206,20 +206,20 @@ export function DeviceHostAdbSection(props: {
 				) : null}
 
 				{mdnsServices.length > 0 ? (
-					<div className="space-y-1.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-1.5 rounded-lg border border-border p-3">
 						<div className="flex items-center gap-1.5 text-xs font-medium">
-							<Radar className="size-3.5 text-primary" />
+							<Radar className="size-3.5 text-accent-ink" />
 							{t.t("adb_mdns_discovered")}
 						</div>
 						<div className="space-y-1.5">
 							{mdnsServices.map((svc) => (
 								<div
 									key={`${svc.kind}:${svc.endpoint}`}
-									className="flex flex-wrap items-center justify-between gap-2 rounded bg-muted/40 px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded-sm bg-sunk px-2.5 py-1.5 text-xs"
 								>
 									<div>
 										<span className="font-medium">{svc.serviceName}</span>{" "}
-										<code className="font-mono text-[11px] text-muted-foreground">
+										<code className="font-mono text-xs text-muted-foreground">
 											({svc.endpoint} ·{" "}
 											{svc.kind === "pairing"
 												? t.t("adb_mdns_kind_pair")
@@ -254,9 +254,9 @@ export function DeviceHostAdbSection(props: {
 				) : null}
 
 				<div className="grid gap-3 md:grid-cols-2">
-					<div className="space-y-2.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_pair_card_title")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
+						<p className="text-xs text-muted-foreground">{t.t("adb_pair_card_hint")}</p>
 						<div className="space-y-2">
 							<Input
 								className="text-xs"
@@ -291,9 +291,9 @@ export function DeviceHostAdbSection(props: {
 						</div>
 					</div>
 
-					<div className="space-y-2.5 rounded-lg border border-border/60 p-3">
+					<div className="space-y-2.5 rounded-lg border border-border p-3">
 						<div className="text-xs font-medium">{t.t("adb_connect_card_title")}</div>
-						<p className="text-[11px] text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
+						<p className="text-xs text-muted-foreground">{t.t("adb_connect_card_hint")}</p>
 						<div className="space-y-2">
 							<Input
 								className="text-xs"
@@ -336,20 +336,20 @@ export function DeviceHostAdbSection(props: {
 							return (
 								<div
 									key={dev.serial}
-									className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 px-2.5 py-1.5 text-xs"
+									className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border px-2.5 py-1.5 text-xs"
 								>
 									<div className="space-y-0.5">
 										<div>
 											<span className="font-medium">
 												{saved?.label ?? dev.model ?? dev.serial}
 											</span>{" "}
-											<code className="font-mono text-[11px] text-muted-foreground">
+											<code className="font-mono text-xs text-muted-foreground">
 												({dev.serial} · {dev.state}
 												{saved ? ` · ${t.t("adb_auto_reconnect_badge")}` : ""})
 											</code>
 										</div>
 										{dev.state === "unauthorized" ? (
-											<div className="text-[11px] text-amber-600 dark:text-amber-400">
+											<div className="text-xs text-warning">
 												{t.t("adb_unauthorized_hint")}
 											</div>
 										) : null}
@@ -394,17 +394,17 @@ export function DeviceHostAdbSection(props: {
 						{disconnectedSaved.map((saved) => (
 							<div
 								key={saved.endpoint}
-								className="flex flex-wrap items-center justify-between gap-2 rounded border border-dashed border-border/60 px-2.5 py-1.5 text-xs"
+								className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-dashed border-border px-2.5 py-1.5 text-xs"
 							>
 								<div className="space-y-0.5">
 									<div>
 										<span className="font-medium">{saved.label ?? saved.endpoint}</span>{" "}
-										<code className="font-mono text-[11px] text-muted-foreground">
+										<code className="font-mono text-xs text-muted-foreground">
 											({saved.endpoint} · {t.t("adb_saved_offline")})
 										</code>
 									</div>
 									{saved.lastError ? (
-										<div className="text-[11px] text-muted-foreground">
+										<div className="text-xs text-muted-foreground">
 											{saved.lastError}
 										</div>
 									) : null}

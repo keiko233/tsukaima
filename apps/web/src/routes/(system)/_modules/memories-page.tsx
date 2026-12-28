@@ -225,7 +225,7 @@ export function MemoriesPage({
 		<>
 			<section className="flex flex-col gap-3">
 				<header>
-					<h2 className="text-sm font-semibold text-ink">{m.memories_list_title()}</h2>
+					<h2 className="text-base font-semibold text-ink">{m.memories_list_title()}</h2>
 				</header>
 				<div className="grid gap-2 lg:grid-cols-4">
 					<Input
@@ -297,9 +297,9 @@ export function MemoriesPage({
 					</div>
 				</div>
 				{memories.isPending ? (
-					<p className="text-sm text-muted-foreground">{m.loading()}</p>
+					<p className="text-base text-muted-foreground">{m.loading()}</p>
 				) : memories.isError ? (
-					<p className="text-sm text-destructive">{errorMessage(memories.error)}</p>
+					<p className="text-base text-destructive">{errorMessage(memories.error)}</p>
 				) : (
 					<MemoryRows
 						actions={(memory) => (

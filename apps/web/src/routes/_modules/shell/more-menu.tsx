@@ -20,7 +20,7 @@ import { m } from "@/paraglide/messages";
 import type { Theme } from "@/lib/theme";
 
 const ITEM_CLASS =
-	"flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-start text-[13px] text-ink outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+	"flex min-h-8 w-full items-center gap-2 rounded-lg px-2 text-start text-sm text-ink outline-none hover:bg-line2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 function MenuLink({
 	icon: Icon,

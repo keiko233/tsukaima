@@ -63,7 +63,7 @@ export function PluginRoute() {
 	if (pluginsQuery.isError) {
 		return (
 			<div className="mx-auto w-full max-w-4xl px-4 pt-8 sm:px-8">
-				<p className="text-sm text-destructive">{pluginsQuery.error.message}</p>
+				<p className="text-base text-destructive">{pluginsQuery.error.message}</p>
 			</div>
 		);
 	}
@@ -73,7 +73,7 @@ export function PluginRoute() {
 				<div className="flex flex-col gap-2 p-6">
 					<p className="text-lg font-semibold text-ink">{m.plugins_unknown()}</p>
 					<p className="text-xs text-muted-foreground">{m.plugins_unknown_description()}</p>
-					<Link className="text-xs text-primary underline-offset-4 hover:underline" to="/plugins">
+					<Link className="text-xs text-accent-ink underline-offset-4 hover:underline" to="/plugins">
 						{m.plugins_back_to_list()}
 					</Link>
 				</div>

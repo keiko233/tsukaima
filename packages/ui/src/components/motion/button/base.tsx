@@ -50,20 +50,20 @@ export interface ButtonLinkProps extends Omit<HTMLMotionProps<"a">, "children"> 
 type Ripple = { id: number; x: number; y: number; size: number };
 
 const VARIANT_CLASS: Record<ButtonVariant, string> = {
-	primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-	secondary: "border border-border bg-card text-foreground hover:bg-card/80",
-	ghost: "text-muted-foreground hover:text-foreground hover:bg-muted/60",
-	outline: "border border-border bg-transparent text-foreground hover:bg-muted/60",
-	danger: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-	soft: "bg-primary/10 text-primary hover:bg-primary/15",
-	link: "text-primary underline-offset-4 hover:underline",
+	primary: "bg-primary text-primary-foreground hover:opacity-90",
+	secondary: "border border-border bg-card text-ink hover:bg-card",
+	ghost: "text-muted-foreground hover:text-ink hover:bg-hover",
+	outline: "border border-border bg-transparent text-ink hover:bg-hover",
+	danger: "bg-destructive-soft text-destructive hover:opacity-90",
+	soft: "bg-accent-soft text-accent-ink hover:opacity-90",
+	link: "text-accent-ink underline-offset-4 hover:underline",
 };
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-	xs: "h-6 px-2 text-[11px] gap-1 rounded-md",
-	sm: "h-7 px-2.5 text-[12px] gap-1.5 rounded-md",
-	md: "h-8 px-3.5 text-[13px] gap-1.5 rounded-lg",
-	lg: "h-10 px-5 text-sm gap-2 rounded-lg",
+	xs: "h-6 px-2 text-xs gap-1 rounded-md",
+	sm: "h-7 px-2.5 text-xs gap-1.5 rounded-md",
+	md: "h-8 px-3.5 text-sm gap-1.5 rounded-lg",
+	lg: "h-10 px-5 text-base gap-2 rounded-lg",
 	icon: "h-8 w-8 rounded-md",
 	iconSm: "h-6 w-6 rounded-md",
 	iconLg: "h-9 w-9 rounded-lg",

@@ -184,10 +184,10 @@ export function SpeechProfilesSection(props: {
 							return (
 								<div
 									key={profile.id}
-									className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 p-3"
+									className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
 								>
 									<div>
-										<div className="text-sm font-medium">
+										<div className="text-base font-medium">
 											{profile.name}{" "}
 											<code className="font-mono text-xs text-muted-foreground">
 												({profile.id})
@@ -234,7 +234,7 @@ export function SpeechProfilesSection(props: {
 					</div>
 				)}
 
-				<div className="mt-4 space-y-3 rounded-lg border border-border/70 p-3">
+				<div className="mt-4 space-y-3 rounded-lg border border-border p-3">
 					<div className="grid gap-3 sm:grid-cols-2">
 						<Field label={t.t("profiles_name")}>
 							<Input value={name} onChange={setName} />
@@ -283,7 +283,7 @@ export function SpeechProfilesSection(props: {
 
 					<div className="flex flex-wrap items-center gap-2">
 						{primaryRef ? (
-							<span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs">
+							<span className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk px-2 py-0.5 font-mono text-xs">
 								{t.t("profiles_ref_bound", { mediaId: primaryRef.mediaId.slice(0, 12) })}
 								<button type="button" onClick={() => setPrimaryRef(undefined)}>
 									<X className="size-3" />
@@ -293,7 +293,7 @@ export function SpeechProfilesSection(props: {
 						{Object.entries(emotionRefs).map(([emo, clip]) => (
 							<span
 								key={emo}
-								className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs"
+								className="inline-flex items-center gap-1 rounded-md border border-border bg-sunk px-2 py-0.5 font-mono text-xs"
 							>
 								{emo}:{clip.mediaId.slice(0, 8)}
 								<button

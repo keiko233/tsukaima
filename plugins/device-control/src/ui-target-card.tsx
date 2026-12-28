@@ -159,10 +159,10 @@ export function DeviceTargetCard(props: {
 	};
 
 	return (
-		<div className="grid gap-3 rounded-lg border border-border/60 bg-muted/25 p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
+		<div className="grid gap-3 rounded-lg border border-border bg-sunk p-3 lg:grid-cols-[minmax(320px,3fr)_2fr]">
 			<div
 				ref={previewRef}
-				className="relative overflow-hidden rounded-md border border-border/60 bg-black/85"
+				className="relative overflow-hidden rounded-md border border-border bg-black/85"
 			>
 				{showLive ? (
 					<div
@@ -206,21 +206,21 @@ export function DeviceTargetCard(props: {
 							}}
 						/>
 						{!frameLoaded && !frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/70 px-2 text-center text-[11px] text-white/80">
+							<div className="absolute inset-0 flex items-center justify-center bg-black/70 px-2 text-center text-xs text-white/80">
 								{t.t("preview_loading")}
 							</div>
 						) : null}
 						{frameError ? (
-							<div className="absolute inset-0 flex items-center justify-center bg-black/75 px-2 text-center text-[11px] text-amber-200">
+							<div className="absolute inset-0 flex items-center justify-center bg-black/75 px-2 text-center text-xs text-amber-200">
 								{t.t("preview_unavailable")}
 							</div>
 						) : null}
-						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white/90">
+						<span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-sm bg-black/75 px-1.5 py-0.5 font-mono text-xs text-white/90">
 							{target.resolution.width}x{target.resolution.height}
 						</span>
 					</button>
 				) : (
-					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-[11px] text-white/75">
+					<div className="flex aspect-video w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs text-white/75">
 						<Terminal className="size-4 text-white/60" />
 						<span>{t.t("preview_headless_notice")}</span>
 					</div>
@@ -232,12 +232,12 @@ export function DeviceTargetCard(props: {
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div className="flex flex-wrap items-center gap-1.5">
 							{target.platform === "android" ? (
-								<Smartphone className="size-3.5 text-primary" />
+								<Smartphone className="size-3.5 text-accent-ink" />
 							) : (
-								<Monitor className="size-3.5 text-primary" />
+								<Monitor className="size-3.5 text-accent-ink" />
 							)}
-							<span className="text-sm font-medium">{target.label}</span>
-							<code className="font-mono text-[11px] text-muted-foreground">
+							<span className="text-base font-medium">{target.label}</span>
+							<code className="font-mono text-xs text-muted-foreground">
 								({target.targetId})
 							</code>
 						</div>
@@ -293,25 +293,25 @@ export function DeviceTargetCard(props: {
 					</div>
 
 					{activeAppText ? (
-						<div className="truncate font-mono text-[11px] text-muted-foreground">
+						<div className="truncate font-mono text-xs text-muted-foreground">
 							{activeAppText}
 						</div>
 					) : null}
 
 					<div className="flex flex-wrap items-center gap-1.5">
 						{humanTakeoverActive ? (
-							<span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">
+							<span className="inline-flex items-center gap-1 rounded-sm bg-warning-soft px-1.5 py-0.5 font-medium text-warning">
 								<ShieldAlert className="size-3" />
 								{t.t("preview_human_takeover_badge")}
 							</span>
 						) : null}
 						{target.autopilot?.active ? (
-							<span className="rounded bg-primary/15 px-1.5 py-0.5 font-medium text-primary">
+							<span className="rounded-sm bg-accent-soft px-1.5 py-0.5 font-medium text-accent-ink">
 								{t.t("autopilot_active")}
 							</span>
 						) : null}
 						{target.capabilities.map((cap) => (
-							<code key={cap} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+							<code key={cap} className="rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs">
 								{cap}
 							</code>
 						))}

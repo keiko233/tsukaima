@@ -29,7 +29,7 @@ export function GoalsIndexPage() {
 			<div className="mx-auto w-full max-w-2xl space-y-6">
 				<div className="space-y-1">
 					<div className="flex items-center gap-2">
-						<Target className="size-5 text-primary" />
+						<Target className="size-5 text-accent-ink" />
 						<h1 className="text-lg font-semibold">{m.goals_title()}</h1>
 					</div>
 					<p className="text-xs text-muted-foreground">{m.goals_subtitle()}</p>

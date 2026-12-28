@@ -217,7 +217,7 @@ export function HygieneSettingsSection({
 					) : null}
 				</SelectSetting>
 				{availableModels.length === 0 ? (
-					<p className="py-3 text-xs text-amber">{m.hygiene_model_empty()}</p>
+					<p className="py-3 text-xs text-warning">{m.hygiene_model_empty()}</p>
 				) : null}
 			</EditorialGroup>
 			<FormActionBar
@@ -229,7 +229,7 @@ export function HygieneSettingsSection({
 				onSave={() => update.mutate(patch)}
 			/>
 			{valid ? null : (
-				<p role="alert" className="text-xs text-terra">
+				<p role="alert" className="text-xs text-destructive">
 					{m.hygiene_settings_invalid()}
 				</p>
 			)}

@@ -43,9 +43,9 @@ export function RequestsSidebar({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<div className="flex items-center justify-between gap-2">
-					<h1 className="text-sm font-semibold">{m.tab_requests()}</h1>
+					<h1 className="text-base font-semibold">{m.tab_requests()}</h1>
 					{pendingCount > 0 ? (
-						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] leading-4 text-paper">
+						<span className="grid min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-xs leading-4 text-background">
 							{pendingCount > 99 ? "99+" : pendingCount}
 						</span>
 					) : null}
@@ -62,7 +62,7 @@ export function RequestsSidebar({
 								"h-7 rounded-lg px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
 								view === value
 									? "bg-line2 text-ink"
-									: "text-muted-foreground hover:bg-line2/60 hover:text-ink",
+									: "text-muted-foreground hover:bg-hover hover:text-ink",
 							)}
 						>
 							{value === "pending" ? m.pending_requests() : m.processed_requests()}
@@ -104,7 +104,7 @@ export function RequestsSidebar({
 								<IconTile icon={Icon} />
 								<span className="min-w-0 flex-1">
 									<span className="flex items-baseline justify-between gap-2">
-										<span className="truncate text-[13px] font-medium">
+										<span className="truncate text-sm font-medium">
 											{request.requesterDisplayName ?? request.requesterExternalId}
 										</span>
 										{request.status === "failed" || request.status === "uncertain" ? (

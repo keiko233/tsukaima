@@ -29,7 +29,7 @@ export function GroupsSidebar({
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
-				<h1 className="text-sm font-semibold">{m.tab_groups()}</h1>
+				<h1 className="text-base font-semibold">{m.tab_groups()}</h1>
 				<SidebarSearch label={m.search_groups()} value={search} onChange={setSearch} />
 			</div>
 			<div

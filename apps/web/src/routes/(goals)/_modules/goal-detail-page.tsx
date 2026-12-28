@@ -63,13 +63,13 @@ export function GoalDetailPage() {
 						<ChevronLeft className="size-4" />
 					</Button>
 				) : null}
-				<h1 className="min-w-0 shrink truncate text-[14px] leading-6 font-semibold text-ink">
+				<h1 className="min-w-0 shrink truncate text-base leading-6 font-semibold text-ink">
 					{goal.title}
 				</h1>
-				<span className="shrink-0 rounded bg-primary/15 px-2 py-0.5 font-mono text-[11px] font-medium text-primary">
+				<span className="shrink-0 rounded-sm bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-ink">
 					{goal.status}
 				</span>
-				<span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground sm:inline">
+				<span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
 					{goal.adapterKind}
 					{goal.targetId ? ` · ${goal.targetId}` : ""} · {goal.stage}
 				</span>
@@ -104,7 +104,7 @@ export function GoalDetailPage() {
 					<>
 						<ResizableHandle
 							aria-label={m.inspector_resize()}
-							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-[var(--accent-ink)]/25 focus-visible:bg-[var(--accent-ink)]/35"
+							className="-mx-[2px] w-[5px] cursor-col-resize bg-transparent outline-none transition-colors hover:bg-accent-line focus-visible:bg-accent-ink"
 						/>
 						<ResizablePanel
 							id="goal-inspector"
@@ -130,11 +130,11 @@ export function GoalDetailPage() {
 						type="button"
 						aria-label={m.inspector_close()}
 						onClick={() => setDrawerOpen(false)}
-						className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+						className="absolute inset-0 bg-scrim"
 					/>
 					<aside
 						aria-label={m.inspector_title()}
-						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-xl"
+						className="relative z-10 h-full w-[320px] max-w-[90vw] border-l border-border bg-sidebar shadow-floating"
 					>
 						<GoalInspector goal={goal} onClose={() => setDrawerOpen(false)} />
 					</aside>

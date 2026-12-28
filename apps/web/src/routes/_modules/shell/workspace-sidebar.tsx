@@ -53,7 +53,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="shrink-0 space-y-2 px-3 pt-3 pb-2">
 				<div className="flex items-center justify-between gap-2">
-					<h1 className="text-sm font-semibold">{m.tab_workspace()}</h1>
+					<h1 className="text-base font-semibold">{m.tab_workspace()}</h1>
 					<Button
 						className="h-7 gap-1 rounded-lg px-2 text-xs"
 						size="xs"
@@ -120,7 +120,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 								/>
 								<span className="min-w-0 flex-1">
 									<span className="flex items-baseline justify-between gap-2">
-										<span className="truncate text-[13px] font-medium">{workspace.title}</span>
+										<span className="truncate text-sm font-medium">{workspace.title}</span>
 										{isWorkspaceStatusActive(workspace.taskStatus) ? (
 											<Loader2
 												aria-label={workspaceStatusLabel(workspace.taskStatus)}
@@ -131,7 +131,7 @@ export function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
 											<span
 												className={cn(
 													"shrink-0 text-xs",
-													workspace.taskStatus === "failed" ? "text-terra" : "text-amber",
+													workspace.taskStatus === "failed" ? "text-destructive" : "text-warning",
 												)}
 											>
 												{workspaceStatusLabel(workspace.taskStatus)}

@@ -23,7 +23,7 @@ import { cn } from "@tsukaima/ui/lib/utils";
 import { orpc } from "@/lib/api";
 import { authClient, authSessionQueryKey, authSessionQueryOptions } from "@/lib/auth";
 import { usePinnedPlugins } from "@/lib/pinned-plugins";
-import { applyTheme, getInitialTheme, type Theme } from "@/lib/theme";
+import { applyTheme, getInitialTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { m } from "@/paraglide/messages";
 import { pluginRailIcon } from "../../(system)/_modules/plugin-groups";
 import { LogPanel } from "./log-panel";
@@ -47,7 +47,7 @@ const RAIL_ITEM_CLASS =
 const RAIL_ACTIVE_CLASS = "bg-line2 text-ink";
 
 const TAB_ITEM_CLASS =
-	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"relative flex min-h-11 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function destinationActive(destination: RailDestination, pathname: string): boolean {
 	if (destination === "/") return pathname === "/" || pathname.startsWith("/chat/");
@@ -60,7 +60,7 @@ function destinationActive(destination: RailDestination, pathname: string): bool
 function RailBadge({ count }: { count: number }) {
 	if (count <= 0) return null;
 	return (
-		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-[9px] leading-3.5 tabular-nums text-paper">
+		<span className="absolute -top-0.5 -right-1 grid min-w-3.5 place-items-center rounded-full bg-ink px-1 font-mono text-xs leading-3.5 tabular-nums text-background">
 			{count > 99 ? "99+" : count}
 		</span>
 	);
@@ -68,7 +68,7 @@ function RailBadge({ count }: { count: number }) {
 
 function OverdueDot() {
 	return (
-		<span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-amber" />
+		<span aria-hidden="true" className="absolute top-1 right-1 size-1.5 rounded-full bg-warning" />
 	);
 }
 
@@ -152,7 +152,7 @@ function TabLink({
 			<Icon className="size-5" aria-hidden="true" />
 			{label}
 			{badge !== undefined && badge > 0 ? (
-				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-[10px] text-paper">
+				<span className="absolute top-1.5 left-1/2 ml-2 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 font-mono text-xs text-background">
 					{badge > 99 ? "99+" : badge}
 				</span>
 			) : null}
@@ -207,6 +207,8 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 		setTheme(next);
 		applyTheme(next);
 	};
+
+	useEffect(() => subscribeTheme(() => setTheme(getInitialTheme())), []);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -378,7 +380,7 @@ export function AppRail({ variant = "rail" }: { variant?: "rail" | "tabs" }) {
 											/>
 											<span
 												aria-hidden="true"
-												className="absolute right-1 bottom-1 size-1.5 rounded-full bg-sage"
+												className="absolute right-1 bottom-1 size-1.5 rounded-full bg-success"
 											/>
 										</Link>
 									);

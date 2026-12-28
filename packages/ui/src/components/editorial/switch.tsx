@@ -26,7 +26,7 @@ export function EditorialSwitch({
 			id={controlId}
 			aria-label={ariaLabelProp ?? ariaLabel ?? label}
 			className={cn(
-				"relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent bg-[var(--line2)] text-muted-foreground transition-colors data-checked:bg-ink data-checked:text-paper data-disabled:opacity-50",
+				"relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent bg-line2 text-muted-foreground transition-colors data-checked:bg-ink data-checked:text-background data-disabled:opacity-50",
 				className,
 			)}
 		>
@@ -34,7 +34,7 @@ export function EditorialSwitch({
 		</Switch>
 	);
 	return label ? (
-		<label htmlFor={controlId} className="inline-flex items-center gap-2 text-sm">
+		<label htmlFor={controlId} className="inline-flex items-center gap-2 text-base">
 			{control}
 			{label}
 		</label>

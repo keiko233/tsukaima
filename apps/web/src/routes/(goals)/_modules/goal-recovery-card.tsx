@@ -41,14 +41,14 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 		<section className="rounded-lg border border-border bg-card p-3.5 text-xs">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex items-center gap-1.5 font-medium">
-					<RefreshCw className="size-3.5 text-primary" />
+					<RefreshCw className="size-3.5 text-accent-ink" />
 					{m.goals_recovery_heading()}
 				</div>
 				<span
 					className={
 						enabled
-							? "rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
-							: "rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+							? "rounded-sm bg-success-soft px-1.5 py-0.5 font-mono text-xs text-success"
+							: "rounded-sm bg-sunk px-1.5 py-0.5 font-mono text-xs text-muted-foreground"
 					}
 				>
 					{enabled ? m.goals_recovery_enabled() : m.goals_recovery_disabled()}
@@ -56,10 +56,10 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 			</div>
 			<div className="mt-2.5 grid gap-x-4 gap-y-1.5 sm:grid-cols-3">
 				<div>
-					<div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+					<div className="text-xs uppercase tracking-wide text-muted-foreground">
 						{m.goals_recovery_attempts()}
 					</div>
-					<div className="font-mono text-[11px]">
+					<div className="font-mono text-xs">
 						{m.goals_recovery_attempts_value({
 							attempts: String(attempts),
 							max: String(maxAttempts),
@@ -67,26 +67,26 @@ export function GoalRecoveryCard({ goal }: { readonly goal: GoalRecord }) {
 					</div>
 				</div>
 				<div>
-					<div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+					<div className="text-xs uppercase tracking-wide text-muted-foreground">
 						{m.goals_recovery_next_retry()}
 					</div>
-					<div className="font-mono text-[11px]">{nextRetryLabel(goal)}</div>
+					<div className="font-mono text-xs">{nextRetryLabel(goal)}</div>
 				</div>
 				<div>
-					<div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+					<div className="text-xs uppercase tracking-wide text-muted-foreground">
 						{m.goals_recovery_classification()}
 					</div>
-					<div className="text-[11px]">
+					<div className="text-xs">
 						{classificationLabel(recovery?.lastClassification)}
 					</div>
 				</div>
 			</div>
 			{reason ? (
-				<div className="mt-2.5 border-t border-border/60 pt-2">
-					<div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+				<div className="mt-2.5 border-t border-border pt-2">
+					<div className="text-xs uppercase tracking-wide text-muted-foreground">
 						{m.goals_recovery_reason()}
 					</div>
-					<code className="mt-0.5 block break-words font-mono text-[11px] text-muted-foreground">
+					<code className="mt-0.5 block break-words font-mono text-xs text-muted-foreground">
 						{reason}
 					</code>
 				</div>

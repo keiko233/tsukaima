@@ -15,9 +15,9 @@ import { m } from "@/paraglide/messages";
 import { NumberField } from "../../_modules/ui/number-field";
 
 export const numberInputClass =
-	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-[13px] text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"h-8 w-28 rounded-md border border-line2 bg-card px-2 text-end font-mono text-sm text-ink tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring";
 export const textareaClass =
-	"block w-full resize-y rounded-md border border-line2 bg-card p-3 text-[13px] leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
+	"block w-full resize-y rounded-md border border-line2 bg-card p-3 text-sm leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const amountFormatter = new Intl.NumberFormat();
 const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
@@ -91,7 +91,7 @@ export function NumberSetting({
 				/>
 			</div>
 			{valid ? null : (
-				<span className="basis-full text-xs text-terra">
+				<span className="basis-full text-xs text-destructive">
 					{m.hygiene_validation_range({
 						min,
 						max,

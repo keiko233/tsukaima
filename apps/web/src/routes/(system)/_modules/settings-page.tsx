@@ -12,10 +12,15 @@ import {
 	PreferenceRow,
 	SegmentedControl,
 } from "@tsukaima/ui";
-import { Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { logLevels as LOG_LEVELS, orpc, type LogLevel } from "@/lib/api";
 import { applyLocale } from "@/lib/locale";
-import { applyTheme, type Theme } from "@/lib/theme";
+import {
+	applyThemePreference,
+	getThemePreference,
+	subscribeTheme,
+	type ThemePreference,
+} from "@/lib/theme";
 import { errorMessage, useToast } from "@/lib/toast";
 import { m } from "@/paraglide/messages";
 import { getLocale, locales, toLocale, type Locale } from "@/paraglide/runtime";
@@ -27,22 +32,12 @@ const LOCALE_LABELS: Record<Locale, string> = {
 	"zh-cn": "简体中文",
 };
 
-function currentTheme(): Theme {
-	if (typeof document === "undefined") return "light";
-	return document.documentElement.classList.contains("dark") ? "dark" : "light";
-}
-
-function useTheme(): [Theme, (theme: Theme) => void] {
-	const [theme, setTheme] = useState<Theme>(currentTheme);
-	// The app rail owns the theme class; follow it so this control never goes stale.
-	useEffect(() => {
-		const observer = new MutationObserver(() => setTheme(currentTheme()));
-		observer.observe(document.documentElement, { attributeFilter: ["class"], attributes: true });
-		return () => observer.disconnect();
-	}, []);
-	const change = (next: Theme) => {
+function useTheme(): [ThemePreference, (theme: ThemePreference) => void] {
+	const [theme, setTheme] = useState<ThemePreference>(getThemePreference);
+	useEffect(() => subscribeTheme(() => setTheme(getThemePreference())), []);
+	const change = (next: ThemePreference) => {
 		setTheme(next);
-		applyTheme(next);
+		applyThemePreference(next);
 	};
 	return [theme, change];
 }
@@ -97,7 +92,7 @@ export function SettingsPage() {
 	if (settingsQuery.isError) {
 		return (
 			<SystemPage description={m.settings_general_description()} title={m.settings_tab_general()}>
-				<p role="alert" className="text-sm text-destructive">
+				<p role="alert" className="text-base text-destructive">
 					{settingsQuery.error.message}
 				</p>
 			</SystemPage>
@@ -123,8 +118,33 @@ export function SettingsPage() {
 							onValueChange={setTheme}
 							aria-label={m.settings_theme_label()}
 							options={[
-								{ value: "light", label: <Sun aria-hidden="true" className="size-3.5" /> },
-								{ value: "dark", label: <Moon aria-hidden="true" className="size-3.5" /> },
+								{
+									value: "system",
+									label: (
+										<span className="inline-flex items-center gap-1.5">
+											<Monitor aria-hidden="true" className="size-3.5" />
+											{m.settings_theme_system()}
+										</span>
+									),
+								},
+								{
+									value: "light",
+									label: (
+										<span className="inline-flex items-center gap-1.5">
+											<Sun aria-hidden="true" className="size-3.5" />
+											{m.settings_theme_light()}
+										</span>
+									),
+								},
+								{
+									value: "dark",
+									label: (
+										<span className="inline-flex items-center gap-1.5">
+											<Moon aria-hidden="true" className="size-3.5" />
+											{m.settings_theme_dark()}
+										</span>
+									),
+								},
 							]}
 						/>
 					</PreferenceRow>

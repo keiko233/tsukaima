@@ -50,7 +50,7 @@ export function ExpandableText({
 					type="button"
 					onClick={() => setOpen((value) => !value)}
 					className={cn(
-						"mt-1 rounded text-[10px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+						"mt-1 rounded-sm text-xs text-muted-foreground outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring",
 						toggleClassName,
 					)}
 				>

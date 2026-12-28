@@ -185,7 +185,7 @@ describe("model role cards", () => {
 				},
 			}),
 		);
-		expect(html).toContain("text-amber");
+		expect(html).toContain("text-warning");
 		expect(html).toContain("The resolved model is not vision-capable.");
 	});
 

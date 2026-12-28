@@ -13,7 +13,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 
 	if (detail.isPending) {
 		return (
-			<div className="grid h-full place-items-center text-[12px] text-muted-foreground">
+			<div className="grid h-full place-items-center text-xs text-muted-foreground">
 				{m.loading()}
 			</div>
 		);
@@ -42,17 +42,17 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 
 	return (
 		<DirectoryDetailPage
-			leading={<Avatar className="size-10 text-sm" kind="group" name={group.title} />}
+			leading={<Avatar className="size-10 text-base" kind="group" name={group.title} />}
 			subtitle={group.platformConversationId ?? group.id}
 			title={group.title}
 		>
-			<div className="flex flex-wrap gap-x-8 gap-y-2 text-[13px]">
+			<div className="flex flex-wrap gap-x-8 gap-y-2 text-sm">
 				<div>
-					<div className="text-[12px] text-muted-foreground">{m.group_members()}</div>
+					<div className="text-xs text-muted-foreground">{m.group_members()}</div>
 					<div className="font-mono tabular-nums">{group.memberCount}</div>
 				</div>
 				<div>
-					<div className="text-[12px] text-muted-foreground">{m.group_sessions()}</div>
+					<div className="text-xs text-muted-foreground">{m.group_sessions()}</div>
 					<div className="font-mono tabular-nums">{group.sessionCount}</div>
 				</div>
 			</div>
@@ -69,16 +69,16 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 									params={{ sessionId: session.id }}
 									className="flex items-center gap-2 py-2 text-left outline-none transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 								>
-									<MessageCircle className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<MessageCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-xs font-medium text-ink">
 											{session.title ?? session.id}
 										</span>
-										<span className="block truncate font-mono text-[11px] text-muted-foreground">
+										<span className="block truncate font-mono text-xs text-muted-foreground">
 											{session.status}
 										</span>
 									</span>
-									<ChevronRight className="size-3.5 shrink-0 text-faint" aria-hidden="true" />
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 								</Link>
 							</li>
 						))}
@@ -93,11 +93,11 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 					<ul className="divide-y divide-border">
 						{group.members.map((member) => (
 							<li key={member.userId} className="flex items-center gap-2 py-2">
-								<Avatar className="size-6 text-[10px] [&_svg]:size-3" name={member.displayName} />
+								<Avatar className="size-6 text-xs [&_svg]:size-3" name={member.displayName} />
 								<span className="min-w-0 flex-1 truncate text-xs text-ink">
 									{member.displayName}
 								</span>
-								<span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+								<span className="shrink-0 font-mono text-xs text-muted-foreground">
 									{member.platformRole ?? member.role}
 								</span>
 							</li>
@@ -106,7 +106,7 @@ export function GroupDetailPage({ groupId }: { groupId: string }) {
 				)}
 			</DetailSection>
 
-			<div className="flex items-start gap-2 text-[12px] leading-5 text-muted-foreground">
+			<div className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
 				<ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 				<span>{m.group_management_unavailable()}</span>
 			</div>
