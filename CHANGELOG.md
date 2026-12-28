@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.72.3] - 2026-12-28
+
+### Fixed
+- web: keep live run ledger expanded across liveTurn updates (#490) (4fc639ad)
+- web,ui: wrap long unbroken text to prevent horizontal overflow (#489) (ada81fac)
+
 ## [0.72.2] - 2026-12-28
 
 ### Fixed
