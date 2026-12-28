@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isValidTimeZone } from "./services/schedule-time.ts";
 
 const DEFAULT_LOG_BUFFER_CAPACITY = 5_000;
+const DEFAULT_MEDIA_UPLOAD_MAX_BYTES = 8 * 1024 * 1024;
 
 const configurationSchema = z.object({
 	adminEmail: z.string().email().optional(),
@@ -67,6 +68,8 @@ const configurationSchema = z.object({
 	allowPush: z.boolean(),
 	/** Hosts whose inbound media URLs may resolve to a non-public address. Empty by default. */
 	mediaFetchAllowedHosts: z.array(z.string().min(1)),
+	/** Maximum accepted byte size for direct WebUI media uploads. */
+	mediaUploadMaxBytes: z.number().int().positive(),
 });
 
 export type TsukaimaConfig = z.infer<typeof configurationSchema>;
@@ -121,6 +124,11 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		.split(",")
 		.map((host) => host.trim().toLowerCase())
 		.filter((host) => host.length > 0);
+	const mediaUploadMaxBytes =
+		parseOptionalPositiveInt(
+			env.TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES,
+			"TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES",
+		) ?? DEFAULT_MEDIA_UPLOAD_MAX_BYTES;
 	const rawDrillInterval = env.TSUKAIMA_BACKUP_DRILL_INTERVAL_MS?.trim() ?? "";
 	const parsedDrillInterval = rawDrillInterval === "" ? undefined : Number(rawDrillInterval);
 	if (
@@ -189,6 +197,7 @@ export function loadConfig(env: Record<string, string | undefined>): TsukaimaCon
 		logLevelFromEnv,
 		...(logRetentionDays === undefined ? {} : { logRetentionDays }),
 		mediaFetchAllowedHosts,
+		mediaUploadMaxBytes,
 		port,
 		publicUrl,
 		repositoryRoot: env.TSUKAIMA_REPOSITORY_ROOT?.trim() || process.cwd(),

@@ -15,7 +15,7 @@ Chips: 全部, 只看改过的 {n}, 说话时机, 节奏, 记忆与上下文, �
 | save | `admin.policies.update({scope:"global", policy})` with `toPolicyPatch` |
 | override | `admin.policies.overrideAll({policy})` |
 
-**P-SE-15** A value differing from the built-in one shows "内置为 {value}" with 改回默认. The board's "单独改过的 3 个会话除外", "会影响 11 个会话" and 不受影响的会话 are omitted: sessions with their own settings cannot be counted ([GAP-04](README.md#backend-gaps)).
+**P-SE-15** A value differing from the built-in one shows "内置为 {value}" with 改回默认. `admin.policies.get()` returns `overridden: { conversationId, title }[]` for conversations with an active override revision, so "单独改过的 {count} 个会话除外", "会影响 {count} 个会话" and 不受影响的会话 bind directly to it ([GAP-04](README.md#backend-gaps)).
 **P-SE-16** 覆盖所有会话 confirms with `settings_policy_override_all_title`, `_description`, `_warning`, confirm `_action`; then `_done`. It is disabled while the draft is dirty. 恢复内置默认 (whole page or one group) only fills the draft.
 
 ## Field catalog

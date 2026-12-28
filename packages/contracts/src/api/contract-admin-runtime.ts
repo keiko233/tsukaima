@@ -28,7 +28,12 @@ import {
 	toolCompressionToggleInputSchema,
 } from "../tools.ts";
 import { runtimeSettingsPatchSchema, settingsViewSchema } from "./diagnostics-and-settings.ts";
-import { requestRowSchema, userDetailSchema, userSummarySchema } from "./entities.ts";
+import {
+	requestRowSchema,
+	userDetailSchema,
+	userSummarySchema,
+	usersUpdateInputSchema,
+} from "./entities.ts";
 import { createLocalChatOutputSchema } from "./internal.ts";
 import { runStepsSchema } from "./live-runs.ts";
 import { messagePageSchema, messageSummarySchema } from "./messages.ts";
@@ -218,5 +223,6 @@ export const adminRuntimeContract = {
 	users: {
 		get: oc.input(usersGetInputSchema).output(userDetailSchema.nullable()),
 		list: oc.output(z.array(userSummarySchema)),
+		update: oc.input(usersUpdateInputSchema).output(userDetailSchema).meta({ audit: true }),
 	},
 };

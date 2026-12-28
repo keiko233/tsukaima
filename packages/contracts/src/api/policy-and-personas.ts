@@ -15,9 +15,16 @@ export const policyRevisionSchema = z.object({
 });
 export type PolicyRevision = z.infer<typeof policyRevisionSchema>;
 
+export const policyOverriddenConversationSchema = z.object({
+	conversationId: z.string(),
+	title: z.string(),
+});
+export type PolicyOverriddenConversation = z.infer<typeof policyOverriddenConversationSchema>;
+
 export const conversationPolicyViewSchema = z.object({
 	conversation: policyRevisionSchema.nullable(),
 	global: policyRevisionSchema.nullable(),
+	overridden: z.array(policyOverriddenConversationSchema),
 	policy: conversationPolicySchema,
 	source: z.object({
 		conversationId: z.string().nullable(),
@@ -63,6 +70,17 @@ export const policyOverrideAllOutputSchema = z.object({
 	view: conversationPolicyViewSchema,
 });
 export type PolicyOverrideAllOutput = z.infer<typeof policyOverrideAllOutputSchema>;
+
+export const policyResetInputSchema = z
+	.object({
+		conversationId: z.string().trim().min(1),
+	})
+	.strict();
+
+export const policyResetOutputSchema = z.object({
+	ok: z.literal(true),
+});
+export type PolicyResetOutput = z.infer<typeof policyResetOutputSchema>;
 
 export const personaSummarySchema = z.object({
 	createdAt: z.string(),
@@ -126,6 +144,43 @@ export const personaBindInputSchema = z
 		scope: z.enum(["global", "chat-kind", "chat-object", "conversation"]),
 	})
 	.strict();
+
+export const personaUnbindInputSchema = z
+	.object({
+		chatKind: z.enum(["private", "group"]).optional(),
+		chatObjectId: z.string().trim().min(1).optional(),
+		conversationId: z.string().trim().min(1).optional(),
+		scope: z.enum(["global", "chat-kind", "chat-object", "conversation"]),
+	})
+	.strict()
+	.superRefine((input, ctx) => {
+		if (input.scope === "chat-kind" && input.chatKind === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "chatKind is required for a chat-kind unbind",
+				path: ["chatKind"],
+			});
+		}
+		if (input.scope === "chat-object" && input.chatObjectId === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "chatObjectId is required for a chat-object unbind",
+				path: ["chatObjectId"],
+			});
+		}
+		if (input.scope === "conversation" && input.conversationId === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				message: "conversationId is required for a conversation unbind",
+				path: ["conversationId"],
+			});
+		}
+	});
+
+export const personaUnbindOutputSchema = z.object({
+	ok: z.literal(true),
+});
+export type PersonaUnbindOutput = z.infer<typeof personaUnbindOutputSchema>;
 
 export const personaBindingSchema = z.object({
 	chatKind: z.enum(["private", "group"]).nullable(),

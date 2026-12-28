@@ -80,7 +80,7 @@ Paths are under `apps/web/src` unless they start with another folder. `M/` is `r
 | forget a memory (interim) | undo | `admin.memory.update({status:"active"})`. Needs a server test; until it passes the dialog stays ([P-LB-09](library.md#memories)) |
 | clear a model role | undo | `admin.modelPolicies.set` with the previous values |
 | reset a prompt to built-in | undo | `admin.prompts.update` with the previous override |
-| set the global persona | undo if one was set, else confirm | bind the previous persona; nothing can unbind (GAP-05) |
+| set the global persona | undo | bind the previous persona, or `admin.personas.unbind({scope:"global"})` if none was set |
 | stop a goal, emergency stop (interim) | confirm | none: a cancelled goal cannot restart |
 | cancel a task, cancel a schedule (interim) | confirm | none |
 | clear expired memories (interim) | confirm | none |
@@ -98,19 +98,19 @@ Contracts go in `packages/contracts` first. Priority: `P1` blocks a page, `P2` r
 | GAP-01 | `admin.inbox.list` and the `inbox.changed` live event | inbox, rail badge | P1 |
 | GAP-02 | `admin.tasks.supplyInput` gains `note?: string`, delivered to the waiting tool and audited. Neither the input waiter nor MCP elicitation can carry a note today, so it needs that path first | inbox | P3 |
 | GAP-03 | `inputRequest` gains `media?: { mediaId: string; label: string }[]` for choices between images | inbox | P3 |
-| GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: the conversation follows the global policy again. Policy reads gain `overridden: { conversationId, title }[]` | chats, settings sessions | P2 |
-| GAP-05 | `admin.personas.unbind({ scope, conversationId?, userId? })` → `{ ok }` | chats, settings personas | P2 |
+| GAP-04 | `admin.policies.reset({ conversationId })` → `{ ok }`: deactivates the conversation's active override revision (history kept) so it follows the global policy again. Policy reads expose `overridden: { conversationId, title }[]`. Implemented (no partial overrides: conversation revisions store full snapshots, and `overrideAll` writes an active revision on every conversation). | chats, settings sessions | P2 (done) |
+| GAP-05 | `admin.personas.unbind({ scope, chatKind?, chatObjectId?, conversationId? })` → `{ ok }` (implemented for the real `persona_bindings` scopes: `global`, `chat-kind`, `chat-object`, `conversation`; no `user` scope column exists in storage) | chats, settings personas | P2 (done) |
 | GAP-06 | `MessageSummary.reference?: { kind: "goal" \| "schedule" \| "task"; id; title }` | chats | P3 |
 | GAP-07 | `admin.sessions.queue.list({ sessionId })` → `{ items: { id, text, createdAt }[] }`, `.cancel({ sessionId, id })`, `.promote({ sessionId, id })` (send now as steer), and a `queue.changed` event | workspace | P2 |
 | GAP-08 | `admin.workspace.list` items gain `proposal?: { id, state }`; `admin.workspace.proposals.submit({ sessionId })`, `.review({ proposalId, decision, note? })`, `.merge({ proposalId })` | workspace | P2 |
-| GAP-09 | `admin.media.upload` (multipart file) → `{ mediaId }` | workspace composer, library | P2 |
+| GAP-09 | `admin.media.upload({ file, conversationId? })` → `{ mediaId, kind, mimeType, sizeBytes }` (oRPC `File`/multipart input, size cap `TSUKAIMA_MEDIA_UPLOAD_MAX_BYTES`, bytes sniffed and restricted to `safeMediaMime`, stored with `source: "webui"` and origin `"uploaded"`). `admin.sessions.send` passes `parts` with `mediaId` to channels and chat sessions (images inline), but workspace `dispatchWorkspace` drops `parts` | workspace composer, library | P2 (done) |
 | GAP-10 | workspace detail gains `checks?: { name, state, passed?, total?, finishedAt }[]` | workspace | P3 |
 | GAP-11 | task summaries gain `requestedBy?: { userId, name }` and `scheduleId?: string` | tasks | P3 |
 | GAP-12 | recurrence gains a monthly rule (`{ type: "monthly", day, time }`) and a cron expression | tasks | P3 |
 | GAP-13 | `admin.tasks.list` and `admin.goals.list` gain `cursor` → `nextCursor` | tasks | P3 |
 | GAP-14 | `admin.media.facets` gains `bytesByKind` and `expiringSoon: { count, before }` | library | P3 |
 | GAP-15 | media detail gains `durationMs?`; `admin.media.regenerate({ mediaId, prompt?, asReference? })` → `{ taskId }` | library | P3 |
-| GAP-16 | `admin.users.update({ userId, trustLevel?, preferredName?, notes? })` → user | contacts | P2 |
+| GAP-16 | `admin.users.update({ userId, trustLevel?, preferredName?, notes? })` → `UserDetail` (existing columns only; `trustLevel` validated against `normal \| trusted \| restricted \| blocked` and audited with old/new value; platform `displayName` stays read-only). Stored only: enforcing trust levels in message gating is separate work that needs its own ADR | contacts | P2 (done) |
 | GAP-17 | per model role: count of sessions with their own model, and average time to first token | settings models | P3 |
 | GAP-18 | `admin.personas.delete({ personaId })`, `admin.personas.preview({ persona, text })` → `{ reply }` | settings personas | P3 |
 | GAP-19 | upgrade gains `autoApplyWhenIdle`, `estimatedSeconds` and the last database snapshot | settings system | P3 |

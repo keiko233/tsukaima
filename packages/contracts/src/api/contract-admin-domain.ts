@@ -67,11 +67,15 @@ import {
 	personaBindingSchema,
 	personaPromptUpdateSchema,
 	personaSummarySchema,
+	personaUnbindInputSchema,
+	personaUnbindOutputSchema,
 	personaUpsertInputSchema,
 	policyGetInputSchema,
 	policyHistoryInputSchema,
 	policyOverrideAllInputSchema,
 	policyOverrideAllOutputSchema,
+	policyResetInputSchema,
+	policyResetOutputSchema,
 	policyRevisionSchema,
 	policyUpdateInputSchema,
 	promptUpdateSchema,
@@ -203,6 +207,10 @@ export const adminDomainContract = {
 			.meta({ audit: true }),
 		bindings: oc.output(z.array(personaBindingSchema)),
 		list: oc.output(z.array(personaSummarySchema)),
+		unbind: oc
+			.input(personaUnbindInputSchema)
+			.output(personaUnbindOutputSchema)
+			.meta({ audit: true }),
 		updatePrompt: oc
 			.input(personaPromptUpdateSchema)
 			.output(personaSummarySchema)
@@ -222,6 +230,7 @@ export const adminDomainContract = {
 			.input(policyOverrideAllInputSchema)
 			.output(policyOverrideAllOutputSchema)
 			.meta({ audit: true }),
+		reset: oc.input(policyResetInputSchema).output(policyResetOutputSchema).meta({ audit: true }),
 		update: oc
 			.input(policyUpdateInputSchema)
 			.output(conversationPolicyViewSchema)

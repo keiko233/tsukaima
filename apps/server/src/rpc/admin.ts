@@ -4,6 +4,7 @@ import { MODEL_CAPABILITIES } from "@tsukaima/sdk";
 import { conversations, modelPolicies, type memories } from "@tsukaima/db";
 import { adminBase, type TsukaimaApiContext } from "./base.ts";
 import { adminGoalsRouter } from "./goals.ts";
+import { updatePrompt } from "./admin-prompt-helpers.ts";
 import { modelRoutingView, toCatalogEntry } from "./model-routing-view.ts";
 import { ChatSnapshotBlockError } from "../services/chat-snapshot.ts";
 import {
@@ -17,14 +18,12 @@ import {
 	getSession,
 	getSessionContextStats,
 	getSessionMessage,
-	getUser,
 	listChats,
 	listGroups,
 	listMessagePage,
 	MessageCursorError,
 	listRequests,
 	listRunSteps,
-	listUsers,
 	resetSessionContext,
 	respondToRequest,
 	sendMessage,
@@ -38,18 +37,6 @@ import {
 } from "../runtime-settings.ts";
 import { readGitIdentity, writeGitIdentity } from "../services/git-identity.ts";
 import { GitHubCliError } from "../services/github-cli-service.ts";
-import { PromptConflictError } from "../services/prompts.ts";
-
-async function updatePrompt<T>(operation: () => Promise<T>): Promise<T> {
-	try {
-		return await operation();
-	} catch (error) {
-		if (error instanceof PromptConflictError) {
-			throw new ORPCError("CONFLICT", { message: error.message });
-		}
-		throw error;
-	}
-}
 
 type MemoryDbRow = typeof memories.$inferSelect;
 
@@ -491,49 +478,6 @@ export const adminRouter = {
 	modelRouting: {
 		get: adminBase.admin.modelRouting.get.handler(async ({ context }) => modelRoutingView(context)),
 	},
-	personas: {
-		updatePrompt: adminBase.admin.personas.updatePrompt.handler(({ context, input }) =>
-			updatePrompt(async () => {
-				const persona = context.lifecycle.conversationPolicy.updatePersonaPrompt(input, "user");
-				await context.lifecycle.prompts.auditPersona(persona, "user");
-				return persona;
-			}),
-		),
-		bindPersona: adminBase.admin.personas.bindPersona.handler(async ({ context, input }) => {
-			const binding = await context.lifecycle.conversationPolicy.bindPersona({
-				personaId: input.personaId,
-				scope: input.scope,
-				...(input.chatKind === undefined ? {} : { chatKind: input.chatKind }),
-				...(input.chatObjectId === undefined ? {} : { chatObjectId: input.chatObjectId }),
-				...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-			});
-			await context.lifecycle.writeAudit({
-				action: "persona.bind",
-				payload: { scope: input.scope },
-				result: "ok",
-				targetId: binding.id,
-				targetKind: "persona-binding",
-			});
-			return binding;
-		}),
-		bindings: adminBase.admin.personas.bindings.handler(async ({ context }) =>
-			context.lifecycle.conversationPolicy.listBindings(),
-		),
-		list: adminBase.admin.personas.list.handler(async ({ context }) =>
-			context.lifecycle.conversationPolicy.listPersonas(),
-		),
-		upsert: adminBase.admin.personas.upsert.handler(async ({ context, input }) => {
-			const persona = await context.lifecycle.conversationPolicy.upsertPersona(input);
-			await context.lifecycle.writeAudit({
-				action: "persona.upsert",
-				payload: { isActive: persona.isActive },
-				result: "ok",
-				targetId: persona.id,
-				targetKind: "persona",
-			});
-			return persona;
-		}),
-	},
 	prompts: {
 		list: adminBase.admin.prompts.list.handler(({ context }) => context.lifecycle.prompts.list()),
 		update: adminBase.admin.prompts.update.handler(({ context, input }) =>
@@ -596,57 +540,6 @@ export const adminRouter = {
 					: { grantedPermissions: input.grantedPermissions }),
 			}),
 		),
-	},
-	policies: {
-		get: adminBase.admin.policies.get.handler(async ({ context, input }) =>
-			context.lifecycle.conversationPolicy.view({
-				...(input?.chatObjectId === undefined ? {} : { chatObjectId: input.chatObjectId }),
-				...(input?.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-			}),
-		),
-		history: adminBase.admin.policies.history.handler(async ({ context, input }) =>
-			context.lifecycle.conversationPolicy.history({
-				...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-				scope: input.scope,
-			}),
-		),
-		overrideAll: adminBase.admin.policies.overrideAll.handler(async ({ context, input }) => {
-			const result = await context.lifecycle.conversationPolicy.overrideAll({
-				policy: input.policy,
-			});
-			await context.lifecycle.writeAudit({
-				action: "policy.override-all",
-				payload: {
-					updated: result.updated,
-					version: result.view.policy.version,
-				},
-				result: "ok",
-				...(result.view.source.revisionId === null
-					? {}
-					: { targetId: result.view.source.revisionId }),
-				targetKind: "policy",
-			});
-			return result;
-		}),
-		update: adminBase.admin.policies.update.handler(async ({ context, input }) => {
-			const view = await context.lifecycle.conversationPolicy.update({
-				...(input.conversationId === undefined ? {} : { conversationId: input.conversationId }),
-				policy: input.policy,
-				scope: input.scope,
-			});
-			await context.lifecycle.writeAudit({
-				action: "policy.update",
-				payload: {
-					conversationId: input.conversationId,
-					scope: input.scope,
-					version: view.policy.version,
-				},
-				result: "ok",
-				...(view.source.revisionId === null ? {} : { targetId: view.source.revisionId }),
-				targetKind: "policy",
-			});
-			return view;
-		}),
 	},
 	requests: {
 		get: adminBase.admin.requests.get.handler(async ({ context, input }) =>
@@ -1020,10 +913,4 @@ export const adminRouter = {
 		),
 	},
 	goals: adminGoalsRouter,
-	users: {
-		get: adminBase.admin.users.get.handler(async ({ context, input }) =>
-			getUser(context.lifecycle, input.userId),
-		),
-		list: adminBase.admin.users.list.handler(async ({ context }) => listUsers(context.lifecycle)),
-	},
 };

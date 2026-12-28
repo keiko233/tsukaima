@@ -26,7 +26,7 @@ Draft surface with SaveBar. Header: name, 全局默认 `Tag`, overflow 复制, �
 | 启用 / Enabled | Switch, applies at once | `isActive` |
 | 声音 Voice | 音色, 什么时候发语音, 情绪, 语速, 试听 (`persona_voice_*`) | `voice`; preview through `admin.plugins.rpc` |
 
-**P-SE-23** 复制 opens a new unsaved persona. 设为全局默认 offers undo when another persona was the global default (bind it again); when there was none it confirms (`prompts_bind_global_confirm`), since nothing can unbind ([GAP-05](README.md#backend-gaps)).
+**P-SE-23** 复制 opens a new unsaved persona. 设为全局默认 offers undo: if another persona was the global default it binds it again; if none was set it calls `admin.personas.unbind({ scope: "global" })` ([GAP-05](README.md#backend-gaps)).
 **P-SE-24** The board's 删除, 试着聊两句 and the token estimate are omitted: there is no delete or trial procedure and no tokenizer in the browser ([GAP-18](README.md#backend-gaps)). Voice fields hide with a line 语音插件未启用 / The speech plugin is off when the plugin is unavailable.
 
 ## Prompt editor
