@@ -52,6 +52,39 @@ test("session search returns the newest sessions and finds old ones beyond 500 a
 		expect(newest.map((row) => row.id)).toEqual(["session-519", "session-518", "session-517"]);
 		const matched = await messaging.searchSessions("NEEDLE", 5);
 		expect(matched.map((row) => row.id)).toEqual(["session-3"]);
+
+		await database.insert(chatObjects).values({
+			channelId: "onebot",
+			createdAt: at(600),
+			id: "chat-private-synthetic",
+			kind: "private",
+			platformConversationId: "10042",
+			title: "Synthetic Member",
+			updatedAt: at(600),
+		});
+		await database.insert(conversations).values({
+			channelId: "onebot",
+			chatObjectId: "chat-private-synthetic",
+			createdAt: at(600),
+			durableConversationId: "durable-private-10042",
+			id: "session-private-10042",
+			isReceiving: 1,
+			kind: "private",
+			platformConversationId: "10042",
+			title: "2026-12-29",
+			updatedAt: at(600),
+		});
+		const byPlatformId = await messaging.searchSessions("10042", 5);
+		expect(byPlatformId).toEqual([
+			expect.objectContaining({
+				channelId: "onebot",
+				id: "session-private-10042",
+				kind: "private",
+				platformConversationId: "10042",
+			}),
+		]);
+		const byChannel = await messaging.searchSessions("onebot", 5);
+		expect(byChannel.map((row) => row.id)).toEqual(["session-private-10042"]);
 	} finally {
 		database.$client.close();
 		await fs.rm(root, { force: true, recursive: true });

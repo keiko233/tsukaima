@@ -188,10 +188,12 @@ export class SessionMessagingService {
 		limit = 10,
 	): Promise<
 		Array<{
+			readonly channelId: string | null;
 			readonly chatId: string;
 			readonly chatTitle: string;
 			readonly id: string;
 			readonly kind: ChatKind;
+			readonly platformConversationId: string | null;
 			readonly title: string;
 			readonly updatedAt: string;
 		}>
@@ -201,11 +203,15 @@ export class SessionMessagingService {
 		const resultLimit = clamp(limit, 1, 25);
 		const newestFirst = database
 			.select({
+				channelId: conversations.channelId,
+				chatChannelId: chatObjects.channelId,
 				chatId: chatObjects.id,
-				chatTitle: chatObjects.title,
 				chatKind: chatObjects.kind,
+				chatPlatformConversationId: chatObjects.platformConversationId,
+				chatTitle: chatObjects.title,
 				id: conversations.id,
 				kind: conversations.kind,
+				platformConversationId: conversations.platformConversationId,
 				title: conversations.title,
 				updatedAt: conversations.updatedAt,
 			})
@@ -218,16 +224,27 @@ export class SessionMessagingService {
 		return rows
 			.filter((row) => {
 				if (needle.length === 0) return true;
-				return [row.id, row.title ?? "", row.chatTitle, row.chatKind].some((value) =>
-					value.toLowerCase().includes(needle),
-				);
+				const channelId = row.channelId ?? row.chatChannelId ?? "";
+				const platformConversationId =
+					row.platformConversationId ?? row.chatPlatformConversationId ?? "";
+				return [
+					row.id,
+					row.title ?? "",
+					row.chatTitle,
+					row.chatKind,
+					channelId,
+					platformConversationId,
+				].some((value) => value.toLowerCase().includes(needle));
 			})
 			.slice(0, resultLimit)
 			.map((row) => ({
+				channelId: row.channelId ?? row.chatChannelId ?? null,
 				chatId: row.chatId,
 				chatTitle: row.chatTitle,
 				id: row.id,
 				kind: row.kind as ChatKind,
+				platformConversationId:
+					row.platformConversationId ?? row.chatPlatformConversationId ?? null,
 				title: row.title ?? row.chatTitle,
 				updatedAt: row.updatedAt,
 			}));

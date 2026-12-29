@@ -439,6 +439,16 @@ describe("proactive-scheduler host integration", () => {
 				{ conversationId: firstConversation, isAdmin: false },
 			);
 			expect(toolText(cross)).toContain("cross_conversation_denied");
+			const crossAdmin = await first.pluginHost.invokeTool(
+				"proactive-scheduler.schedule",
+				{ conversationId: secondConversation, delayMs: 3_600_000, prompt: "admin cross" },
+				{ conversationId: firstConversation, isAdmin: true, role: "admin" },
+			);
+			const parsedCrossAdmin = JSON.parse(toolText(crossAdmin)) as {
+				conversationId: string;
+				taskId: string;
+			};
+			expect(parsedCrossAdmin.conversationId).toBe(secondConversation);
 			const deniedAudit = await first.domainDatabase?.select().from(auditLog);
 			expect(
 				deniedAudit?.some(

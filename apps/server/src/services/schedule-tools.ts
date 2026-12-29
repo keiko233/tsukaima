@@ -10,7 +10,20 @@ import {
 	type ScheduleService,
 } from "./schedule-service.ts";
 import { isValidTimeZone } from "./schedule-time.ts";
+import {
+	assertAdminCanAccessSession,
+	canAccessScheduleRecord,
+	parseExternalScheduleTarget,
+	resolveScheduleTargetSession,
+	scheduleTargetParameter,
+	ScheduleToolDeniedError,
+	type ExternalScheduleTarget,
+	type ResolveExternalScheduleSession,
+	type ScheduleAccessMode,
+} from "./schedule-tool-target.ts";
 import type { SessionMessagingService } from "./session-messaging.ts";
+
+export type { ExternalScheduleTarget, ResolveExternalScheduleSession };
 
 export const SCHEDULE_TOOLS_EXTENSION_NAME = "tsukaima-schedule-tools";
 export const SCHEDULE_TOOL_NAMES = [
@@ -26,6 +39,7 @@ export interface ScheduleToolsOptions {
 	readonly audit?: (entry: AuditEntry) => Promise<void> | void;
 	readonly logger: Logger;
 	readonly messaging: SessionMessagingService;
+	readonly resolveExternalSession?: ResolveExternalScheduleSession;
 	readonly resolveSessionId: (durableConversationId: string) => Promise<string | undefined>;
 	readonly scheduledTurn?: (durableConversationId: string) => Promise<ScheduledTurn | undefined>;
 	readonly adminPrincipal?: (
@@ -144,8 +158,8 @@ const recurrenceParameter = {
 };
 
 /**
- * Model-visible schedule tools. They always operate on the invocation's session; cross-session
- * administration belongs to the authenticated WebUI, not to a model.
+ * Model-visible schedule tools. By default they operate on the invocation's session; verified
+ * administrators may target other accessible sessions via `targetSessionId` or `target`.
  */
 export function createScheduleToolsExtension(options: ScheduleToolsOptions): DurableExtension {
 	const resolveCurrentSession = async (durableConversationId: string): Promise<string> => {
@@ -181,27 +195,37 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 				actorKind: "agent",
 				payload: { conversationId },
 				reason: message,
-				result: "failed",
+				result: error instanceof ScheduleToolDeniedError ? "denied" : "failed",
 				targetKind: "schedule-tool",
 			});
 			return failure(error);
 		}
 	};
-	const ownedSchedule = async (sessionId: string, scheduleId: string, conversationId: string) => {
+	const ownedSchedule = async (
+		sessionId: string,
+		scheduleId: string,
+		conversationId: string,
+		mode: ScheduleAccessMode,
+	) => {
 		const detail = await options.schedules.get(scheduleId);
 		if (detail === null) throw new Error("Schedule not found");
-		if (detail.targetSessionId !== sessionId) throw new Error("Schedule is outside this session");
-		if (detail.ownerKind !== "agent") {
-			const principal = await options.adminPrincipal?.(conversationId);
-			if (
-				detail.source !== ADMIN_CHAT_SCHEDULE_SOURCE ||
-				principal?.kind !== "im" ||
-				principal.id !== detail.ownerId
-			) {
-				throw new Error(
-					"Agent tools may only manage agent schedules or their administrator's schedules",
+		const principal = await options.adminPrincipal?.(conversationId);
+		if (detail.targetSessionId !== sessionId) {
+			if (principal === undefined) {
+				throw new ScheduleToolDeniedError(
+					"admin_required: cross-session schedule access requires a verified administrator",
 				);
 			}
+			const [currentSession, targetSession] = await Promise.all([
+				options.messaging.session(sessionId),
+				options.messaging.session(detail.targetSessionId),
+			]);
+			assertAdminCanAccessSession(principal, currentSession, targetSession);
+		}
+		if (!canAccessScheduleRecord({ detail, mode, principal })) {
+			throw new ScheduleToolDeniedError(
+				"Agent tools may only manage agent schedules or their administrator's schedules",
+			);
 		}
 		return detail;
 	};
@@ -209,7 +233,7 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 	const create = tool({
 		deferred: false,
 		description:
-			"Create a durable reminder, recurring check-in, or delayed agent turn in the current session. Supports absolute ISO-8601 timestamps (`at` or `recurrence`), IANA `timeZone`, recurrence (`once`, `interval`, `calendar`), `cancelIfReplied`, `flexWindowMs`, and quiet-hours deferral for one-off reminders.",
+			"Create a durable reminder, recurring check-in, or delayed agent turn in the current session, or (for verified administrators) in another chat session via `target` or `targetSessionId`. Supports absolute ISO-8601 timestamps (`at` or `recurrence`), IANA `timeZone`, recurrence (`once`, `interval`, `calendar`), `cancelIfReplied`, `flexWindowMs`, and quiet-hours deferral for one-off reminders.",
 		name: "schedule_create",
 		parameters: {
 			properties: {
@@ -249,6 +273,16 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 						"Whether to honor conversation quiet hours. Defaults to true for IM conversations; one-off reminders defer to quiet-hours end.",
 					type: "boolean",
 				},
+				sessionId: {
+					description: "Alias for targetSessionId.",
+					type: "string",
+				},
+				target: scheduleTargetParameter,
+				targetSessionId: {
+					description:
+						"Optional target session id. Defaults to the current session; targeting another session requires a verified administrator.",
+					type: "string",
+				},
 				timeZone: {
 					description: "IANA time zone (e.g. Asia/Shanghai, UTC). Defaults to the host time zone.",
 					type: "string",
@@ -266,24 +300,63 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 				if (await options.scheduledTurn?.(conversationId)) {
 					throw new Error("Use schedule_continue to arrange the next check from a scheduled turn");
 				}
-				const sessionId = await resolveCurrentSession(conversationId);
-				const session = await options.messaging.session(sessionId);
-				const isImChat = session.chat.kind === "private" || session.chat.kind === "group";
+				const currentSessionId = await resolveCurrentSession(conversationId);
+				const currentSession = await options.messaging.session(currentSessionId);
+				// Validate schedule fields before creating any missing external chat/session row.
 				const prompt = stringValue(input, "prompt", true)!;
 				const title = stringValue(input, "title") ?? defaultTitleFromPrompt(prompt);
 				const timeZone = stringValue(input, "timeZone") ?? defaultTimeZone();
+				if (!isValidTimeZone(timeZone)) throw new Error(`Invalid time zone: ${timeZone}`);
 				const recurrence = resolveRecurrence(input, Date.now());
 				const cancelIfReplied = booleanValue(input, "cancelIfReplied");
 				const flexWindowMs =
 					numberValue(input, "flexWindowMs") ?? numberValue(input, "dueWindowMs");
-				const respectQuietHours = booleanValue(input, "respectQuietHours") ?? isImChat;
+				const resolvedTarget = await resolveScheduleTargetSession({
+					adminPrincipal: options.adminPrincipal,
+					conversationId,
+					createIfMissing: true,
+					currentSession,
+					currentSessionId,
+					messaging: options.messaging,
+					resolveExternalSession: options.resolveExternalSession,
+					target: parseExternalScheduleTarget(input.target),
+					targetSessionId: stringValue(input, "targetSessionId") ?? stringValue(input, "sessionId"),
+				});
+				const targetSession = resolvedTarget.session;
+				if (targetSession === undefined || resolvedTarget.sessionId === undefined) {
+					throw new Error("Target session not found");
+				}
+				const isTargetImChat =
+					targetSession.chat.kind === "private" || targetSession.chat.kind === "group";
+				const respectQuietHours = booleanValue(input, "respectQuietHours") ?? isTargetImChat;
 				const actionKind = input.actionKind === "notify" ? "notify" : "agent_turn";
 				const resolvedActionKind =
-					session.session.kind === "workspace" && actionKind !== "notify"
+					targetSession.session.kind === "workspace" && actionKind !== "notify"
 						? ("workspace_turn" as const)
 						: actionKind;
-				const principal = await options.adminPrincipal?.(conversationId);
-				const adminId = isImChat && principal?.kind === "im" ? principal.id : undefined;
+				const principal =
+					resolvedTarget.principal ?? (await options.adminPrincipal?.(conversationId));
+				const isAdminIm = principal?.kind === "im" && isTargetImChat;
+				const isAdminWebui = principal?.kind === "webui";
+				if (
+					resolvedActionKind === "workspace_turn" &&
+					currentSession.session.kind !== "workspace" &&
+					!isAdminWebui
+				) {
+					throw new ScheduleToolDeniedError(
+						"workspace_turn requires a workspace session or WebUI administrator",
+					);
+				}
+				const ownerKind = isAdminIm || isAdminWebui ? "user" : "agent";
+				const ownerId = isAdminIm ? principal.id : isAdminWebui ? "webui-admin" : "agent";
+				const ownerIsAdmin = isAdminIm || isAdminWebui ? true : undefined;
+				const source = isAdminIm
+					? ADMIN_CHAT_SCHEDULE_SOURCE
+					: isAdminWebui
+						? "webui"
+						: currentSession.session.kind === "workspace"
+							? "workspace-tool"
+							: "chat-tool";
 				const detail = await options.schedules.create({
 					actionKind: resolvedActionKind,
 					...(cancelIfReplied === undefined ? {} : { cancelIfReplied }),
@@ -294,19 +367,14 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 					...(numberValue(input, "maxRuns") === undefined
 						? {}
 						: { maxRuns: numberValue(input, "maxRuns")! }),
-					ownerId: adminId ?? "agent",
-					...(adminId === undefined ? {} : { ownerIsAdmin: true }),
-					ownerKind: adminId === undefined ? "agent" : "user",
+					ownerId,
+					...(ownerIsAdmin === undefined ? {} : { ownerIsAdmin }),
+					ownerKind,
 					prompt,
 					recurrence,
 					respectQuietHours,
-					source:
-						adminId !== undefined
-							? ADMIN_CHAT_SCHEDULE_SOURCE
-							: session.session.kind === "workspace"
-								? "workspace-tool"
-								: "chat-tool",
-					targetSessionId: sessionId,
+					source,
+					targetSessionId: resolvedTarget.sessionId,
 					timeZone,
 					title,
 				});
@@ -317,6 +385,8 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 					respectQuietHours: detail.respectQuietHours,
 					scheduleId: detail.id,
 					status: detail.status,
+					targetSessionId: detail.targetSessionId,
+					targetSessionTitle: detail.targetSessionTitle,
 					timeZone: detail.timeZone,
 				};
 			});
@@ -363,11 +433,26 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 
 	const list = tool({
 		deferred: false,
-		description: "List durable schedules for the current session, including their next run.",
+		description:
+			"List durable schedules for the current session, or (for verified administrators) for another chat session via `target`/`targetSessionId` or across accessible sessions with `all: true`.",
 		name: "schedule_list",
 		parameters: {
 			properties: {
+				all: {
+					description: "If true, list schedules across accessible sessions (admin only).",
+					type: "boolean",
+				},
+				sessionId: {
+					description: "Alias for targetSessionId.",
+					type: "string",
+				},
 				status: { enum: ["active", "paused", "completed", "cancelled", "failed"], type: "string" },
+				target: scheduleTargetParameter,
+				targetSessionId: {
+					description:
+						"Optional target session id. Defaults to the current session; targeting another session requires a verified administrator.",
+					type: "string",
+				},
 			},
 			type: "object",
 		},
@@ -376,7 +461,7 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 			const input = record(args);
 			const conversationId = String(api.conversationId);
 			return run("schedule_list", conversationId, async () => {
-				const sessionId = await resolveCurrentSession(conversationId);
+				const currentSessionId = await resolveCurrentSession(conversationId);
 				const status =
 					input.status === "active" ||
 					input.status === "paused" ||
@@ -385,9 +470,80 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 					input.status === "failed"
 						? input.status
 						: undefined;
+				const all = booleanValue(input, "all") === true;
+				const targetSessionId =
+					stringValue(input, "targetSessionId") ?? stringValue(input, "sessionId");
+				const target = parseExternalScheduleTarget(input.target);
+				if (all) {
+					if (targetSessionId !== undefined || target !== undefined) {
+						throw new Error("Provide either all or target/targetSessionId, not both");
+					}
+					const principal = await options.adminPrincipal?.(conversationId);
+					if (principal === undefined) {
+						throw new ScheduleToolDeniedError(
+							"admin_required: cross-session schedule listing requires a verified administrator",
+						);
+					}
+					const rows = await options.schedules.list({
+						limit: principal.kind === "webui" ? 50 : 200,
+						...(status === undefined ? {} : { status }),
+					});
+					const visibleRows =
+						principal.kind === "webui"
+							? rows
+							: await (async () => {
+									const currentSession = await options.messaging.session(currentSessionId);
+									const accessCache = new Map<string, boolean>();
+									const filtered = [];
+									for (const row of rows) {
+										let allowed = accessCache.get(row.targetSessionId);
+										if (allowed === undefined) {
+											try {
+												const candidateSession = await options.messaging.session(
+													row.targetSessionId,
+												);
+												assertAdminCanAccessSession(principal, currentSession, candidateSession);
+												allowed = true;
+											} catch {
+												allowed = false;
+											}
+											accessCache.set(row.targetSessionId, allowed);
+										}
+										if (allowed) filtered.push(row);
+										if (filtered.length >= 50) break;
+									}
+									return filtered;
+								})();
+					return {
+						schedules: visibleRows.map((row) => ({
+							actionKind: row.actionKind,
+							id: row.id,
+							nextRunAt: row.nextRunAt,
+							ownerKind: row.ownerKind,
+							source: row.source,
+							status: row.status,
+							targetSessionId: row.targetSessionId,
+							targetSessionTitle: row.targetSessionTitle,
+							title: row.title,
+						})),
+					};
+				}
+				const currentSession = await options.messaging.session(currentSessionId);
+				const resolvedTarget = await resolveScheduleTargetSession({
+					adminPrincipal: options.adminPrincipal,
+					conversationId,
+					createIfMissing: false,
+					currentSession,
+					currentSessionId,
+					messaging: options.messaging,
+					resolveExternalSession: options.resolveExternalSession,
+					target,
+					targetSessionId,
+				});
+				if (resolvedTarget.sessionId === undefined) return { schedules: [] };
 				const rows = await options.schedules.list({
 					limit: 50,
-					sessionId,
+					sessionId: resolvedTarget.sessionId,
 					...(status === undefined ? {} : { status }),
 				});
 				return {
@@ -395,7 +551,11 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 						actionKind: row.actionKind,
 						id: row.id,
 						nextRunAt: row.nextRunAt,
+						ownerKind: row.ownerKind,
+						source: row.source,
 						status: row.status,
+						targetSessionId: row.targetSessionId,
+						targetSessionTitle: row.targetSessionTitle,
 						title: row.title,
 					})),
 				};
@@ -404,7 +564,8 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 	});
 
 	const get = tool({
-		description: "Read one durable schedule and its recent occurrence history.",
+		description:
+			"Read one durable schedule and its recent occurrence history. Verified administrators may read schedules in other accessible sessions.",
 		name: "schedule_get",
 		parameters: {
 			properties: { scheduleId: { type: "string" } },
@@ -421,6 +582,7 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 					sessionId,
 					stringValue(input, "scheduleId", true)!,
 					conversationId,
+					"read",
 				);
 				return {
 					occurrences: detail.occurrences.slice(0, 10),
@@ -431,7 +593,8 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 	});
 
 	const update = tool({
-		description: "Update an agent-created schedule in the current session.",
+		description:
+			"Update an agent-created schedule (or your own administrator schedule). Verified administrators may target schedules in other accessible sessions.",
 		name: "schedule_update",
 		parameters: {
 			properties: {
@@ -454,7 +617,7 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 			return run("schedule_update", conversationId, async () => {
 				const sessionId = await resolveCurrentSession(conversationId);
 				const scheduleId = stringValue(input, "scheduleId", true)!;
-				await ownedSchedule(sessionId, scheduleId, conversationId);
+				await ownedSchedule(sessionId, scheduleId, conversationId, "update");
 				const cancelIfReplied = booleanValue(input, "cancelIfReplied");
 				const flexWindowMs = numberValue(input, "flexWindowMs");
 				const respectQuietHours = booleanValue(input, "respectQuietHours");
@@ -483,7 +646,8 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 
 	const cancel = tool({
 		deferred: false,
-		description: "Cancel an agent-created schedule in the current session.",
+		description:
+			"Cancel an agent-created schedule (or, for verified administrators, your own schedule or a WebUI-created schedule in an accessible session). Verified administrators may cancel schedules in other accessible sessions.",
 		name: "schedule_cancel",
 		parameters: {
 			properties: { scheduleId: { type: "string" } },
@@ -497,7 +661,7 @@ export function createScheduleToolsExtension(options: ScheduleToolsOptions): Dur
 			return run("schedule_cancel", conversationId, async () => {
 				const sessionId = await resolveCurrentSession(conversationId);
 				const scheduleId = stringValue(input, "scheduleId", true)!;
-				await ownedSchedule(sessionId, scheduleId, conversationId);
+				await ownedSchedule(sessionId, scheduleId, conversationId, "cancel");
 				const summary = await options.schedules.cancel(scheduleId);
 				return { scheduleId: summary.id, status: summary.status };
 			});
