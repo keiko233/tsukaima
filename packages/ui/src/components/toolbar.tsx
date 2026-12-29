@@ -118,7 +118,7 @@ export function SelectionBar({
 					{t("selectedCount", { count })}
 				</span>
 				<ToolbarSeparator className="mx-1 h-5 w-px shrink-0 bg-line2 opacity-45" />
-				<div className="flex shrink-0 items-center gap-1">
+				<div className="flex shrink-0 items-center gap-1 touch:gap-2">
 					{actions.map((action) => (
 						<ToolbarButton
 							key={action.id}

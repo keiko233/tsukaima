@@ -290,12 +290,7 @@ export function CommandPalette({
 							className="h-full min-w-0 flex-1 bg-transparent text-lg text-ink placeholder:text-muted-foreground focus-visible:outline-none"
 						/>
 						{compact ? (
-							<IconButton
-								label={t("close")}
-								icon={<X />}
-								onClick={() => onOpenChange(false)}
-								className="size-11"
-							/>
+							<IconButton label={t("close")} icon={<X />} onClick={() => onOpenChange(false)} />
 						) : (
 							<Kbd keys="Esc" className="touch:hidden" />
 						)}

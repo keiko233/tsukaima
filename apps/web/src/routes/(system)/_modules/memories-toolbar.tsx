@@ -81,7 +81,7 @@ export function MemoriesToolbar({
 					<div
 						role="group"
 						aria-label={m.memories_filter_scope()}
-						className="flex min-w-0 max-w-full flex-nowrap items-center gap-1.5 overflow-x-auto max-md:w-full"
+						className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 touch:gap-2 max-md:contents"
 					>
 						{SCOPE_CHIPS.map(({ label, scope: chipScope }) => (
 							<Chip

@@ -1,38 +1,13 @@
 "use client";
 
-import type { HighlighterCore, LanguageInput, ThemeInput } from "shiki/core";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import type { LogEntry } from "@/lib/api";
+import { DARK_THEME, getHighlighter, LIGHT_THEME, tokenStyle } from "@/lib/highlighter";
 import { cn } from "@tsukaima/ui/lib/utils";
-
-const LIGHT_THEME = "github-light-high-contrast";
-const DARK_THEME = "github-dark-high-contrast";
 
 interface LogToken {
 	readonly content: string;
 	readonly style: CSSProperties | undefined;
-}
-
-let highlighterPromise: Promise<HighlighterCore> | null = null;
-
-function getHighlighter(): Promise<HighlighterCore> {
-	if (highlighterPromise === null) {
-		highlighterPromise = (async () => {
-			const [{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark] =
-				await Promise.all([
-					import("shiki/core"),
-					import("shiki/engine/javascript"),
-					import("shiki/themes/github-light-high-contrast.mjs"),
-					import("shiki/themes/github-dark-high-contrast.mjs"),
-				]);
-			return createHighlighterCore({
-				engine: createJavaScriptRegexEngine(),
-				langs: [] as LanguageInput[],
-				themes: [light.default as ThemeInput, dark.default as ThemeInput],
-			});
-		})();
-	}
-	return highlighterPromise;
 }
 
 const entryTokenCache = new WeakMap<LogEntry, readonly LogToken[]>();
@@ -40,16 +15,7 @@ const entryTokenCache = new WeakMap<LogEntry, readonly LogToken[]>();
 function toLogTokens(
 	line: readonly { content: string; htmlStyle?: Record<string, string> }[],
 ): readonly LogToken[] {
-	return line.map((token) => ({
-		content: token.content,
-		style:
-			token.htmlStyle === undefined
-				? undefined
-				: ({
-						...token.htmlStyle,
-						"--runtime-log-light-color": token.htmlStyle.color,
-					} as CSSProperties),
-	}));
+	return line.map((token) => ({ content: token.content, style: tokenStyle(token.htmlStyle) }));
 }
 
 function useAnsiLogTokens(
@@ -146,7 +112,7 @@ export function LogTerminal({ className, emptyLabel, entries, follow }: LogTermi
 										: line.map((token, tokenIndex) => (
 												<span
 													key={`${tokenIndex}-${token.content}`}
-													className="runtime-log-token"
+													className="shiki-token"
 													style={token.style}
 												>
 													{token.content}

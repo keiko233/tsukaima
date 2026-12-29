@@ -206,7 +206,7 @@ export function SpeechProfilesSection(props: {
 											{profile.description ? ` · ${profile.description}` : ""}
 										</div>
 									</div>
-									<div className="flex items-center gap-1.5">
+									<div className="flex items-center gap-1.5 touch:gap-2">
 										<Button size="sm" variant="ghost" onClick={() => handleLoadProfileForEdit(profile)}>
 											<Edit3 className="size-3.5" />
 											{t.t("profiles_edit")}

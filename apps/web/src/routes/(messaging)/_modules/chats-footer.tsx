@@ -34,7 +34,7 @@ export function ChatsFooter({
 					: m.chats_footer_local();
 
 	return (
-		<footer className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-t border-border bg-background px-6 py-2 max-md:min-h-13 max-md:px-4">
+		<footer className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-t border-border bg-background px-6 py-2 max-md:min-h-11 max-md:px-4">
 			<div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
 				<Eye aria-hidden="true" className="size-4 shrink-0" />
 				<span className="min-w-0 wrap-anywhere leading-4 max-md:line-clamp-2">{text}</span>

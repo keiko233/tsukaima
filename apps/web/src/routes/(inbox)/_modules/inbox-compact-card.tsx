@@ -197,7 +197,6 @@ function CompactCardBody({
 							variant="secondary"
 							size="lg"
 							fullWidth
-							className="h-11"
 							disabled={disconnected || pending}
 							onClick={() => handleDecision(false)}
 						>
@@ -209,7 +208,6 @@ function CompactCardBody({
 							variant="primary"
 							size="lg"
 							fullWidth
-							className="h-11"
 							loading={pending}
 							disabled={disconnected}
 							onClick={() => handleDecision(true)}

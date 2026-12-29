@@ -1100,7 +1100,7 @@ function AcpPanel(props?: { readonly view?: "models" | "profiles" | "runtimes" }
 			{view === "profiles" ? (
 				<PluginSection
 					actions={
-						<div className="flex flex-wrap gap-1.5">
+						<div className="flex flex-wrap gap-1.5 touch:gap-2">
 							<Button size="sm" variant="secondary" onClick={() => addPreset("antigravity")}>
 								{t.t("add_preset_antigravity")}
 							</Button>

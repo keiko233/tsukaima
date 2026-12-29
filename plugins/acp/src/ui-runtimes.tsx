@@ -74,7 +74,7 @@ export function RuntimeRow({
 					) : null}
 				</div>
 			</div>
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div className="flex flex-wrap items-center gap-1.5 touch:gap-2">
 				{installed && onLogin !== undefined ? (
 					<Button
 						disabled={busy || loggingIn}

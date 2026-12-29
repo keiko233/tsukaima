@@ -113,3 +113,19 @@ export function releasePointer(element: Element, pointerId: number) {
  */
 export const isHoveringPointer = (event: { pointerType: string; buttons: number }) =>
 	event.pointerType !== "touch" && event.buttons === 0;
+
+/**
+ * F-LAY-06: on touch a control is drawn compact and takes taps 4px past its box on each side, so
+ * a 36 high control has a 44 target and neighbours 8px apart never overlap. The pseudo-element
+ * carries the difference, so the host must be positioned and must not clip its overflow.
+ * `BORDERED` is for a host with a 1px border, which the inset is measured from inside of.
+ */
+export const TOUCH_HIT_CLASS =
+	"touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1 touch:after:content-['']";
+export const TOUCH_HIT_BORDERED_CLASS =
+	"touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-[5px] touch:after:content-['']";
+export const TOUCH_HIT_SQUARE_CLASS =
+	"touch:after:absolute touch:after:-inset-1 touch:after:content-['']";
+/** For a 40 high bordered field: 2px past each edge, measured from inside the border. */
+export const TOUCH_HIT_FIELD_CLASS =
+	"touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-[3px] touch:after:content-['']";

@@ -130,7 +130,7 @@ export function DeviceStageToolbar(props: {
 			className="flex h-14 shrink-0 items-center justify-between gap-3 overflow-x-auto border-t border-border bg-background px-4 sm:px-6"
 			role="toolbar"
 		>
-			<div className="flex shrink-0 items-center gap-1">
+			<div className="flex shrink-0 items-center gap-1 touch:gap-2">
 				{quickActions.map((item) => (
 					<IconButton
 						key={item.id}

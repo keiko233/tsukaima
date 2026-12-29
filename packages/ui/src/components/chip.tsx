@@ -4,6 +4,7 @@ import { Button as UiButton } from "@ui-sdk/react/button";
 import { X } from "lucide-react";
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from "react";
 import { useMessages } from "../lib/i18n.tsx";
+import { TOUCH_HIT_BORDERED_CLASS, TOUCH_HIT_SQUARE_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 
 export const chipMessages = {
@@ -41,7 +42,7 @@ export function Chip({
 	const t = useMessages("chip", chipMessages, labels);
 
 	const sharedClass = cn(
-		"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-sm whitespace-nowrap transition-colors duration-120 touch:h-11 touch:px-3.5",
+		"relative inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-sm whitespace-nowrap transition-colors duration-120 touch:h-9 touch:min-w-11 touch:justify-center touch:px-3",
 		selected
 			? "border-accent-line bg-accent-soft font-medium text-accent-ink"
 			: "border-line2 bg-card text-ink-soft",
@@ -119,7 +120,10 @@ export function Chip({
 						if (chip) removeAndMoveFocus(chip);
 						else onRemove();
 					}}
-					className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11"
+					className={cn(
+						"relative inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-9",
+						TOUCH_HIT_SQUARE_CLASS,
+					)}
 				>
 					<X aria-hidden="true" className="size-3" />
 				</UiButton>
@@ -136,6 +140,8 @@ export function Chip({
 			onClick={() => onSelectedChange?.(!selected)}
 			className={cn(
 				sharedClass,
+				// Only here: on a removable chip this overlay would sit on top of the remove button.
+				TOUCH_HIT_BORDERED_CLASS,
 				!selected && "hover:bg-hover",
 				"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
 			)}

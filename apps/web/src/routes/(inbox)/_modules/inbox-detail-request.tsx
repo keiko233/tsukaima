@@ -214,7 +214,7 @@ export function InboxDetailRequest({
 				<Button
 					variant="primary"
 					size="lg"
-					className="max-md:h-11 max-md:w-full"
+					className="max-md:w-full"
 					disabled={!canAct}
 					onClick={() => setPendingAction("approve")}
 				>
@@ -223,7 +223,7 @@ export function InboxDetailRequest({
 				<Button
 					variant="danger"
 					size="lg"
-					className="max-md:h-11 max-md:w-full"
+					className="max-md:w-full"
 					disabled={!canAct}
 					onClick={() => setPendingAction("reject")}
 				>

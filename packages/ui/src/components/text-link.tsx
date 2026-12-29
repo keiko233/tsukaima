@@ -2,6 +2,7 @@
 
 import { Button as UiButton } from "@ui-sdk/react/button";
 import type { ButtonHTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } from "react";
+import { TOUCH_HIT_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 
 export interface TextLinkProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -30,7 +31,8 @@ export function TextLink({
 				onClick ? (event) => onClick(event as MouseEvent<HTMLButtonElement>) : undefined
 			}
 			className={cn(
-				"inline-flex h-6 shrink-0 items-center gap-1 rounded-sm bg-transparent px-1 text-xs font-medium text-accent-ink underline-offset-3 transition-colors duration-120 hover:underline touch:h-11",
+				"relative inline-flex h-6 shrink-0 items-center gap-1 rounded-sm bg-transparent px-1 text-xs font-medium text-accent-ink underline-offset-3 transition-colors duration-120 hover:underline touch:h-9",
+				TOUCH_HIT_CLASS,
 				"disabled:pointer-events-none disabled:opacity-45 data-disabled:pointer-events-none data-disabled:opacity-45",
 				className,
 			)}

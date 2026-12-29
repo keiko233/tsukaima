@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { hitSize } from "./helpers.ts";
 import { readStackRuntime } from "./stack.ts";
 
 async function openGallery(page: Page, query = "?theme=light&lang=en", hash = ""): Promise<void> {
@@ -442,7 +443,7 @@ test.describe("touch phone review 1 assertions", () => {
 			.click();
 		const closePalette = page.getByRole("dialog").getByRole("button", { name: "Close" });
 		await expect(closePalette).toBeVisible();
-		const closeBox = (await closePalette.boundingBox())!;
+		const closeBox = await hitSize(closePalette);
 		expect(closeBox.width).toBeGreaterThanOrEqual(44);
 		expect(closeBox.height).toBeGreaterThanOrEqual(44);
 		const firstItem = page.getByRole("option").first();
@@ -472,7 +473,7 @@ test.describe("touch phone review 1 assertions", () => {
 			.locator('[data-gallery="Chip"]')
 			.getByRole("button", { name: /移除/u })
 			.first();
-		const cBox = (await chipRemove.boundingBox())!;
+		const cBox = await hitSize(chipRemove);
 		expect(cBox.height).toBeGreaterThanOrEqual(43);
 		expect(cBox.width).toBeGreaterThanOrEqual(43);
 		const removableCountBefore = await page

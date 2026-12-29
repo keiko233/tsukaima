@@ -56,7 +56,7 @@ export function SegmentedControl<V extends string = string>({
 				if (next !== null) onValueChange(next);
 			}}
 			className={cn(
-				"relative isolate inline-flex flex-nowrap items-center gap-0.5 rounded-lg bg-sunk p-0.5 touch:h-11",
+				"relative isolate inline-flex flex-nowrap items-center gap-0.5 rounded-lg bg-sunk p-0.5 touch:h-9",
 				size === "sm" ? "h-7" : "h-8",
 				fullWidth && "w-full",
 				disabled && "opacity-45",
@@ -70,8 +70,8 @@ export function SegmentedControl<V extends string = string>({
 					value={option.value}
 					{...(option.disabled === undefined ? {} : { disabled: option.disabled })}
 					className={cn(
-						"relative inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-10 touch:min-w-11",
-						"after:hidden after:content-[''] touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-0.5 touch:after:block",
+						"relative inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap text-muted-foreground transition-colors duration-120 hover:text-ink touch:h-8 touch:min-w-11",
+						"after:hidden after:content-[''] touch:after:absolute touch:after:inset-x-0 touch:after:-inset-y-1.5 touch:after:block",
 						"data-checked:text-ink data-disabled:pointer-events-none",
 						!disabled && "data-disabled:opacity-45",
 						"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",

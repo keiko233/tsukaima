@@ -3,6 +3,7 @@
 import { Button as UiButton } from "@ui-sdk/react/button";
 import { LoaderCircle } from "lucide-react";
 import type { ButtonHTMLAttributes, MouseEvent, ReactElement, ReactNode, Ref } from "react";
+import { TOUCH_HIT_BORDERED_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 
 export type ControlSize = "sm" | "md" | "lg";
@@ -32,8 +33,8 @@ const DANGER_FILLED_CLASS =
 	"border-destructive-soft bg-destructive-soft text-destructive hover:brightness-94";
 
 const SIZE_CLASS: Record<ControlSize, string> = {
-	sm: "h-7 px-2.5 text-sm",
-	md: "h-8 px-3 text-sm",
+	sm: "h-7 px-2.5 text-sm touch:h-9",
+	md: "h-8 px-3 text-sm touch:h-9",
 	lg: "h-10 px-4 text-base",
 };
 
@@ -93,7 +94,8 @@ export function Button({
 			aria-disabled={loading || undefined}
 			onClick={handleClick}
 			className={cn(
-				"relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap select-none transition-colors duration-120 touch:h-11",
+				"relative inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border font-medium whitespace-nowrap select-none transition-colors duration-120",
+				TOUCH_HIT_BORDERED_CLASS,
 				"disabled:pointer-events-none disabled:opacity-45 data-disabled:pointer-events-none data-disabled:opacity-45",
 				loading && "cursor-wait",
 				variant === "danger" && filled ? DANGER_FILLED_CLASS : VARIANT_CLASS[variant],

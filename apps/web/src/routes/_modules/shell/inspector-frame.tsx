@@ -346,7 +346,7 @@ export function Inspector({
 				/>
 				<header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border ps-4 pe-2">
 					<h2 className="min-w-0 flex-1 truncate text-base font-semibold text-ink">{title}</h2>
-					<div className="flex shrink-0 items-center gap-1">
+					<div className="flex shrink-0 items-center gap-1 touch:gap-2">
 						{actions}
 						<IconButton
 							label={m.shell_inspector_close()}

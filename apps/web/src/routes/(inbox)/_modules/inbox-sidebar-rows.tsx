@@ -38,7 +38,7 @@ export function InboxFilterChips({
 		<div
 			role="group"
 			aria-label={m.inbox_filter_label()}
-			className="flex flex-wrap items-center gap-1.5"
+			className="flex flex-wrap items-center gap-1.5 touch:gap-2"
 		>
 			<Chip
 				selected={kindFilter === "all"}

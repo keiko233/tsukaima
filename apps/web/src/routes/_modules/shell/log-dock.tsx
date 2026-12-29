@@ -203,7 +203,7 @@ export function LogDock({ open, onClose }: { readonly open: boolean; readonly on
 								icon={<X />}
 							/>
 						</div>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1.5 touch:gap-2">
 							<Input
 								size="sm"
 								className="min-w-0 flex-1"
@@ -259,7 +259,7 @@ export function LogDock({ open, onClose }: { readonly open: boolean; readonly on
 						{streamLabel !== null ? (
 							<span className="shrink-0 text-xs text-warning">{streamLabel}</span>
 						) : null}
-						<div className="ml-auto flex shrink-0 items-center gap-1.5">
+						<div className="ml-auto flex shrink-0 items-center gap-1.5 touch:gap-2">
 							<Input
 								size="sm"
 								className="w-52 shrink-0"

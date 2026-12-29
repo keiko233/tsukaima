@@ -190,7 +190,7 @@ export function MemoriesPage({
 	};
 
 	const renderRowActions = (memory: MemoryRow) => (
-		<div className="flex shrink-0 items-center gap-1">
+		<div className="flex shrink-0 items-center gap-1 touch:gap-2">
 			{memory.status === "pending" ? (
 				<>
 					<Button size="sm" variant="accent" leadingIcon={<Check aria-hidden="true" />} disabled={mutations.disconnected} onClick={() => void mutations.handleApprove(memory)}>

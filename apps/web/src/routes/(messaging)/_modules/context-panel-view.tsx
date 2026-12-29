@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionContextStats } from "@tsukaima/contracts";
 import { IconButton } from "@tsukaima/ui/components/icon-button";
@@ -125,10 +125,10 @@ interface AccordionGroupProps {
 function AccordionGroup({ children, count, label, open, onToggle }: AccordionGroupProps) {
 	return (
 		<Disclosure open={open} onOpenChange={(next) => { if (next !== open) onToggle(); }}>
-			<DisclosureTrigger className="flex w-full items-center gap-1.5 rounded-none border-b border-border px-0 py-1.5 text-left text-xs text-muted-foreground hover:text-ink">
-				<ChevronRight
-					className={cn("size-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
-				/>
+			<DisclosureTrigger
+				className="gap-1.5 rounded-none border-b border-border py-1.5 text-xs font-normal text-muted-foreground hover:text-ink"
+				contentClassName="flex items-center gap-1.5"
+			>
 				<span className="min-w-0 flex-1 truncate text-ink">{label}</span>
 				<span className="font-mono tabular-nums text-muted-foreground">{count}</span>
 			</DisclosureTrigger>
@@ -406,13 +406,10 @@ export function ContextPanelContent({
 						<div className="mt-3 border-t border-border">
 							{stats.baseline && stats.baseline.status !== "none" ? (
 								<Disclosure open={baselineOpen} onOpenChange={setBaselineOpen}>
-									<DisclosureTrigger className="flex w-full items-center gap-1.5 rounded-none border-b border-border px-0 py-1.5 text-left text-xs text-muted-foreground hover:text-ink">
-										<ChevronRight
-											className={cn(
-												"size-3 shrink-0 transition-transform duration-150",
-												baselineOpen && "rotate-90",
-											)}
-										/>
+									<DisclosureTrigger
+										className="gap-1.5 rounded-none border-b border-border py-1.5 text-xs font-normal text-muted-foreground hover:text-ink"
+										contentClassName="flex items-center gap-1.5"
+									>
 										<span className="min-w-0 flex-1 truncate text-ink">
 											{m.context_baseline_summary()}
 										</span>

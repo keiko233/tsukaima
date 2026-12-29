@@ -121,10 +121,11 @@ export function ListRow({
 	const interactiveBaseClass = cn(
 		"flex w-full min-w-0 flex-1 items-center text-start transition-colors duration-120",
 		"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+		"touch:after:hidden",
 		isNav && "h-9 gap-2.5 rounded-lg px-2.5 text-sm touch:h-11",
 		isNav && (selected ? "font-medium text-accent-ink" : "text-ink-soft"),
-		!isNav && !isPage && "gap-2.5 rounded-lg p-2 max-md:min-h-16 max-md:px-4",
-		isPage && "min-h-15 gap-3 px-6 py-2 max-md:min-h-16 max-md:px-4",
+		!isNav && !isPage && "gap-2.5 rounded-lg p-2 max-md:min-h-14 max-md:px-4",
+		isPage && "min-h-15 gap-3 px-6 py-2 max-md:min-h-14 max-md:px-4",
 	);
 
 	const surfaceClass = cn(
@@ -168,7 +169,7 @@ export function ListRow({
 			{actions != null ? (
 				<div
 					className={cn(
-						"flex shrink-0 items-center gap-1",
+						"flex shrink-0 items-center gap-1 touch:gap-2",
 						isPage ? "pe-6 max-md:pe-4" : "pe-2",
 					)}
 				>

@@ -343,7 +343,7 @@ export function TasksSidebar({ onNavigate }: { readonly onNavigate: () => void }
 						<div
 							role="group"
 							aria-label={m.tasks_v2_source_label()}
-							className="mt-2 flex flex-wrap gap-1.5"
+							className="mt-2 flex flex-wrap gap-1.5 touch:gap-2"
 						>
 							{(
 								[

@@ -52,7 +52,7 @@ describe("Input", () => {
 			/>,
 		);
 		expect(html).toContain("h-10");
-		expect(html).toContain("touch:h-11");
+		expect(html).toContain("touch:h-10");
 		expect(html).toContain("touch:text-lg");
 		expect(html).toContain("font-mono");
 		expect(html).toContain("border-destructive");

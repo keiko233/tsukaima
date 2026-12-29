@@ -291,7 +291,7 @@ export function WorkspaceComposer({
 						<div
 							role="group"
 							aria-label={m.workspace_composer_references_group()}
-							className="flex flex-wrap gap-1.5 px-3 pt-2.5"
+							className="flex flex-wrap gap-1.5 touch:gap-2 px-3 pt-2.5"
 						>
 							{references.map((reference) => (
 								<Chip

@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { openAuthenticatedPage } from "./helpers.ts";
+import { hitSize, openAuthenticatedPage } from "./helpers.ts";
 import { readStackRuntime } from "./stack.ts";
 
 const SHOT_DIR = process.env.INBOX_SHOT_DIR ?? "";
@@ -769,9 +769,8 @@ test.describe("v2 inbox compact (390px touch)", () => {
 		await expect(denyBtn).toBeVisible();
 
 		const allowBox = await allowBtn.boundingBox();
-		const denyBox = await denyBtn.boundingBox();
-		expect(allowBox?.height ?? 0).toBeGreaterThanOrEqual(44);
-		expect(denyBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+		expect((await hitSize(allowBtn)).height).toBeGreaterThanOrEqual(44);
+		expect((await hitSize(denyBtn)).height).toBeGreaterThanOrEqual(44);
 		expect((allowBox?.x ?? 0) + (allowBox?.width ?? 0)).toBeLessThanOrEqual(390);
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 
@@ -804,7 +803,7 @@ test.describe("v2 inbox compact (390px touch)", () => {
 		const allowBtn = page.getByRole("button", { name: "Allow and continue" });
 		await expect(allowBtn).toBeVisible();
 		const allowBox = await allowBtn.boundingBox();
-		expect(allowBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+		expect((await hitSize(allowBtn)).height).toBeGreaterThanOrEqual(44);
 		expect((allowBox?.x ?? 0) + (allowBox?.width ?? 0)).toBeLessThanOrEqual(390);
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "inbox-mobile-en-light.png");

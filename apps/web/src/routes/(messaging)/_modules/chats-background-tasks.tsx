@@ -253,7 +253,10 @@ export function ChatsBackgroundTasks({ sessionId }: { readonly sessionId: string
 		>
 			<div className="mx-auto w-full max-w-transcript px-6 py-2 max-md:px-4">
 				<Disclosure open={open} onOpenChange={setOpen}>
-					<DisclosureTrigger className="flex w-full items-center gap-2 rounded-md py-1 text-start text-sm text-ink-soft hover:text-ink">
+					<DisclosureTrigger
+						className="rounded-md py-1 text-sm text-ink-soft hover:text-ink"
+						contentClassName="flex flex-wrap items-center gap-2"
+					>
 						<span>{m.chats_tasks_summary({ count: tasks.length })}</span>
 						{waitingCount > 0 ? (
 							<StatusBadge state="wait" label={m.chats_tasks_waiting({ count: waitingCount })} />

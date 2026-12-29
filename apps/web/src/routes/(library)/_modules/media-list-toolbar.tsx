@@ -63,7 +63,7 @@ export function MediaCompactHeaderFilters({
 			<div
 				role="group"
 				aria-label={m.library_media_filter_label()}
-				className="flex items-center gap-2 overflow-x-auto pb-0.5"
+				className="flex flex-wrap items-center gap-2"
 			>
 				<Chip
 					selected={search.kind === undefined && search.origin === undefined}
@@ -136,7 +136,7 @@ export function MediaDesktopToolbar({
 					<div
 						role="group"
 						aria-label={m.library_media_col_kind()}
-						className="flex items-center gap-1.5"
+						className="flex items-center gap-1.5 touch:gap-2"
 					>
 						{KIND_CHIPS.map(({ icon: Icon, kind, label }) => (
 							<Chip

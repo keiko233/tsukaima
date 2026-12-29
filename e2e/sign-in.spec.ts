@@ -21,11 +21,11 @@ test.describe("admin sign-in", () => {
 			.boundingBox();
 		const submitBox = await submit.boundingBox();
 		expect(usernameBox?.width).toBeCloseTo(360, 0);
-		expect(usernameBox?.height).toBeCloseTo(44, 0);
+		expect(usernameBox?.height).toBeCloseTo(40, 0);
 		expect(passwordBox?.width).toBeCloseTo(360, 0);
-		expect(passwordBox?.height).toBeCloseTo(44, 0);
+		expect(passwordBox?.height).toBeCloseTo(40, 0);
 		expect(submitBox?.width).toBeCloseTo(360, 0);
-		expect(submitBox?.height).toBeCloseTo(44, 0);
+		expect(submitBox?.height).toBeCloseTo(40, 0);
 
 		await page.locator('input[autocomplete="username"]').fill(stack.username);
 		await page.locator('input[autocomplete="current-password"]').fill(stack.password);

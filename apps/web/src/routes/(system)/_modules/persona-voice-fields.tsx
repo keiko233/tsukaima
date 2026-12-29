@@ -167,7 +167,7 @@ export function PersonaVoiceFields(props: {
 	return (
 		<SettingsGroup title={m.persona_voice_heading()}>
 			<PreferenceRow label={m.persona_voice_profile()} hint={m.settings_personas_voice_hint()}>
-				<div className="flex items-center gap-1.5">
+				<div className="flex items-center gap-1.5 touch:gap-2">
 					<Select
 						value={current.voiceProfileId ?? "__none__"}
 						onValueChange={(value) =>

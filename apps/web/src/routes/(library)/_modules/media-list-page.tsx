@@ -283,7 +283,7 @@ export function MediaListPage({ search }: { readonly search: MediaSearch }) {
 									<div
 										role="group"
 										aria-label={m.library_media_view_toggle()}
-										className="flex items-center gap-1"
+										className="flex items-center gap-1 touch:gap-2"
 									>
 										<IconButton
 											label={m.library_media_view_grid()}

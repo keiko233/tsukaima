@@ -65,7 +65,7 @@ export function RealtimeApprovalPill(props: RealtimeApprovalPillProps) {
 			{detail !== null && detail.length > 0 ? (
 				<p className="wrap-anywhere text-xs leading-4 text-ink">{detail}</p>
 			) : null}
-			<div className="flex items-center justify-end gap-1.5">
+			<div className="flex items-center justify-end gap-1.5 touch:gap-2">
 				<Button ref={denyRef} type="button" size="sm" variant="secondary" disabled={control.denyDisabled} onClick={() => props.onResolve("deny")}>
 					{m.realtime_copilot_deny()}
 				</Button>

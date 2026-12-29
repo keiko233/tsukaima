@@ -149,7 +149,7 @@ export function ProviderModelTable({
 				<div
 					role="group"
 					aria-label={m.settings_provider_col_caps()}
-					className="flex flex-wrap items-center gap-1.5"
+					className="flex flex-wrap items-center gap-1.5 touch:gap-2"
 				>
 					{filterChips.map((chip) => (
 						<Chip
@@ -163,7 +163,7 @@ export function ProviderModelTable({
 					))}
 				</div>
 
-				<div className="flex flex-wrap items-center gap-1">
+				<div className="flex flex-wrap items-center gap-1 touch:gap-2">
 					{models.length > 8 ? (
 						<Select value={groupBy} onValueChange={(value) => setGroupBy(value as ModelGroupBy)}>
 							<SelectTrigger
@@ -217,7 +217,7 @@ export function ProviderModelTable({
 										variant="ghost"
 										fullWidth
 										onClick={() => toggleGroup(group.key)}
-										className="h-10 justify-between rounded-none border-b border-border bg-sunk px-4"
+										className="h-10 justify-between rounded-none border-b border-border bg-sunk px-4 touch:h-11 touch:after:hidden"
 									>
 										<span className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
 											{groupCollapsed ? (

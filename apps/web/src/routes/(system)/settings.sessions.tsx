@@ -273,7 +273,7 @@ function SettingsSessionsPage() {
 
 				<div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-md:px-4">
 					<div className="mx-auto flex w-full max-w-form flex-col gap-6 pb-8">
-						<div role="group" aria-label={m.shell_settings_sessions()} className="flex flex-wrap gap-1.5">
+						<div role="group" aria-label={m.shell_settings_sessions()} className="flex flex-wrap gap-1.5 touch:gap-2">
 							<Chip selected={filter === "all"} onSelectedChange={() => setFilter("all")}>
 								{m.settings_sessions_filter_all()}
 							</Chip>

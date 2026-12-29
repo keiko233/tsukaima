@@ -234,7 +234,7 @@ function ToastItemView({
 				) : null}
 			</div>
 			{hasVisibleTrailing ? (
-				<div className="ms-1 flex shrink-0 items-center gap-1">
+				<div className="ms-1 flex shrink-0 items-center gap-1 touch:gap-2">
 					{hasAction ? (
 						<UiToastAction className="inline-flex h-8 shrink-0 cursor-pointer items-center rounded-md border-0 bg-transparent px-2 text-sm font-semibold whitespace-nowrap text-primary-foreground underline underline-offset-3 transition-opacity duration-120 hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-45" />
 					) : null}

@@ -803,21 +803,21 @@ test.describe("v2 library compact (390px touch)", () => {
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "stickers-mobile-zh-light.png");
 
-		// L14: Memories on compact has one header (记忆) and chips in one horizontal scrolling line.
+		// L14: Memories on compact has one header (记忆). The scope chips wrap, so none hide off screen.
 		await page.goto(new URL("/library/memories", (await readStackRuntime()).webUrl).toString());
 		await expect(page.getByRole("heading", { name: "记忆" })).toBeVisible();
 		expect(await page.locator("header").count()).toBe(1);
 		const chipGroup = page.getByRole("group", { name: /作用域|Scope/u });
-		const chipBoxes = await chipGroup
+		const chipEdges = await chipGroup
 			.locator("button")
 			.evaluateAll((els) =>
-				els.map((el) =>
-					Math.round(
-						(el as { getBoundingClientRect: () => { top: number } }).getBoundingClientRect().top,
-					),
+				els.map(
+					(el) =>
+						(el as { getBoundingClientRect: () => { right: number } }).getBoundingClientRect()
+							.right,
 				),
 			);
-		expect(new Set(chipBoxes).size).toBe(1);
+		expect(Math.max(...chipEdges)).toBeLessThanOrEqual(390);
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "memories-mobile-zh-light.png");
 

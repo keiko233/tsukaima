@@ -83,7 +83,7 @@ export function TaskInputCard({
 						compact ? "h-7 text-xs" : "h-8 text-xs",
 					)}
 				/>
-				<div className={cn("flex flex-wrap items-center", compact ? "gap-1.5" : "gap-2")}>
+				<div className={cn("flex flex-wrap items-center", compact ? "gap-1.5 touch:gap-2" : "gap-2")}>
 					<Button variant="primary" type="button" size="sm" disabled={supply.isPending} onClick={() => send(true)}>
 						{inputRequest.kind === "approval"
 							? m.agent_tasks_action_approve()

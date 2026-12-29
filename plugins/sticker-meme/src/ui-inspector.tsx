@@ -316,7 +316,7 @@ export function StickerInspector(props: {
 
 				<div className="flex flex-col gap-2">
 					<span className="text-sm font-medium text-ink">{t.t("when_to_use")}</span>
-					<div className="flex flex-wrap items-center gap-1.5">
+					<div className="flex flex-wrap items-center gap-1.5 touch:gap-2">
 						{emotions.map((emotion) => (
 							<Chip
 								key={`emo:${emotion}`}

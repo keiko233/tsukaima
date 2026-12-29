@@ -112,6 +112,7 @@ export function UserDetailPage({ userId }: { readonly userId: string }) {
 							user.identities.map((identity) => (
 								<PreferenceRow
 									key={identity.id}
+									inline
 									label={identity.platform}
 									hint={
 										<span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

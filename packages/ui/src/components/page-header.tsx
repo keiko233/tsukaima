@@ -238,7 +238,7 @@ export function PageHeader({
 			{...rest}
 			className={cn(
 				"flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-4 border-b border-border px-6 py-2",
-				"max-md:min-h-15 max-md:gap-2 max-md:px-1",
+				"max-md:min-h-13 max-md:gap-2 max-md:px-1 max-md:py-1.5",
 				className,
 			)}
 		>
@@ -277,7 +277,7 @@ export function PageHeader({
 				</div>
 			</div>
 			{hasControls ? (
-				<div className="flex shrink-0 items-center gap-2 max-md:gap-1">
+				<div className="flex shrink-0 items-center gap-2">
 					{keepExtraInline && extra != null ? (
 						<div className="flex shrink-0 items-center gap-2">{extra}</div>
 					) : null}

@@ -290,7 +290,7 @@ export function InboxDetailGoal({
 				<Button
 					variant="primary"
 					size="lg"
-					className="max-md:h-11 max-md:w-full"
+					className="max-md:w-full"
 					loading={resumeGoal.isPending}
 					disabled={disconnected || resumeGoal.isPending}
 					onClick={handleResume}
@@ -300,7 +300,7 @@ export function InboxDetailGoal({
 				<Button
 					variant="danger"
 					size="lg"
-					className="max-md:h-11 max-md:w-full"
+					className="max-md:w-full"
 					disabled={disconnected || stopGoal.isPending}
 					onClick={handleStopRequest}
 				>
