@@ -62,7 +62,11 @@ import { PROMPT_TOOL_NAMES, createPromptTools } from "../services/prompt-tools.t
 import type { PromptService } from "../services/prompts.ts";
 import type { RestartCoordinator } from "../services/restart-coordinator.ts";
 import type { ScheduleService } from "../services/schedule-service.ts";
-import { SCHEDULE_TOOL_NAMES, createScheduleToolsExtension } from "../services/schedule-tools.ts";
+import {
+	SCHEDULE_TOOL_NAMES,
+	createScheduleToolsExtension,
+	type ResolveExternalScheduleSession,
+} from "../services/schedule-tools.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 import type { AgentTaskManager } from "../services/tasks/agent-task-manager.ts";
 import { TASK_TOOL_NAMES } from "../services/tasks/task-tools.ts";
@@ -143,6 +147,7 @@ export function createLifecycleToolExtensions(input: {
 	readonly media?: MediaService | undefined;
 	readonly pluginHost: PluginHost;
 	readonly promptHooks: PromptHookService;
+	readonly resolveExternalScheduleSession?: ResolveExternalScheduleSession | undefined;
 	readonly restartCoordinator: RestartCoordinator;
 	readonly resolveOriginRunId?: ((durableConversationId: string) => string | undefined) | undefined;
 	readonly runtimeLog: Logger;
@@ -167,6 +172,9 @@ export function createLifecycleToolExtensions(input: {
 		audit: input.audit,
 		logger: input.runtimeLog,
 		messaging: input.sessionMessaging,
+		...(input.resolveExternalScheduleSession === undefined
+			? {}
+			: { resolveExternalSession: input.resolveExternalScheduleSession }),
 		resolveSessionId,
 		scheduledTurn: (conversationId) => input.turnAuth.boundScheduledTurn(conversationId),
 		schedules: input.schedules,

@@ -168,10 +168,12 @@ export const sessionsSearchInputSchema = z.object({
 
 export const sessionsSearchOutputSchema = z.array(
 	z.object({
+		channelId: z.string().nullable().optional(),
 		chatId: z.string(),
 		chatTitle: z.string(),
 		id: z.string(),
 		kind: z.string(),
+		platformConversationId: z.string().nullable().optional(),
 		title: z.string(),
 		updatedAt: z.string(),
 	}),

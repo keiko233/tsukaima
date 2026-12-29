@@ -170,18 +170,22 @@ export function registerProactiveSchedulerTools(
 	const register = (tool: PluginTool): void => context.tools.register(tracedTool(context, tool));
 	register({
 		description:
-			"Schedule a durable reminder, nudge, proactive message, or workflow follow-up in the current conversation. Bounds are enforced by policy.",
+			"Schedule a durable reminder, nudge, proactive message, or workflow follow-up in the current conversation (or another conversation for administrators). Bounds are enforced by policy.",
 		async execute(input, invocation) {
 			const scope = await resolveConversationScope(context, invocation.conversationId);
-			const conversationId = scope.canonicalId;
+			const requested = asString(input, "conversationId");
+			const crossConversation = requested !== undefined && !scope.aliases.has(requested);
+			if (crossConversation && !isAdmin(invocation)) {
+				return await deny(context, "cross_conversation_denied", input, invocation);
+			}
+			const targetScope = crossConversation
+				? await resolveConversationScope(context, requested)
+				: scope;
+			const conversationId = targetScope.canonicalId;
 			if (conversationId === undefined || conversationId.trim().length === 0) {
 				return text({ error: "conversation_required" });
 			}
 			try {
-				const requested = asString(input, "conversationId");
-				if (requested !== undefined && !scope.aliases.has(requested)) {
-					return await deny(context, "cross_conversation_denied", input, invocation);
-				}
 				const task = await service.createTask(
 					{ ...scheduleInput(input), conversationId },
 					conversationId,
@@ -203,6 +207,11 @@ export function registerProactiveSchedulerTools(
 			properties: {
 				at: { type: "string" },
 				cancelIfReplied: { type: "boolean" },
+				conversationId: {
+					description:
+						"Optional target conversation id. Defaults to the current conversation; targeting another conversation requires administrator authority.",
+					type: "string",
+				},
 				delayMs: { minimum: 0, type: "integer" },
 				dueWindowMs: { minimum: 1, type: "integer" },
 				kind: { enum: ["remind", "nudge", "proactive", "workflow"], type: "string" },

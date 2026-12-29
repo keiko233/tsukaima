@@ -678,7 +678,7 @@ export function createWorkspaceToolsExtension(options: WorkspaceToolsOptions): D
 	const lookupSessions = tool({
 		deferred: false,
 		description:
-			"Find WebUI chat, workspace, or external session ids by title. Use this before targeting another conversation with workspace_send or hook_schedule.",
+			"Find WebUI chat, workspace, or external session ids by title, session id, platform conversation id (e.g. user/group id), or channel id. Use this before targeting another conversation with workspace_send, hook_schedule, schedule_create, or schedule_list.",
 		name: "session_lookup",
 		parameters: {
 			properties: {

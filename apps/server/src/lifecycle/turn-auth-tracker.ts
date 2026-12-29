@@ -266,12 +266,18 @@ export class TurnAuthTracker {
 			overrides: { turnBoundSender: sender },
 			settings: this.deps.pluginSettings(),
 		});
-		if (
-			this.turnSenders.get(conversationId)?.values().next().value === bound &&
-			(caller.chatKind === "private" || caller.chatKind === "group") &&
-			caller.isAdmin === true
-		) {
+		if (this.turnSenders.get(conversationId)?.values().next().value !== bound) {
+			return undefined;
+		}
+		if ((caller.chatKind === "private" || caller.chatKind === "group") && caller.isAdmin === true) {
 			return { admin: true, id: sender, kind: "im" };
+		}
+		if (
+			caller.chatKind === "webui" &&
+			caller.isAdmin === true &&
+			caller.senderPlatformId !== undefined
+		) {
+			return { admin: true, id: "webui-admin", kind: "webui" };
 		}
 		return undefined;
 	}

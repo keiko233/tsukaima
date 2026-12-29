@@ -40,6 +40,7 @@ import type { RequestService } from "../services/request-service.ts";
 import type { RestartCoordinator } from "../services/restart-coordinator.ts";
 import { ScheduleExecutionService } from "../services/schedule-executor.ts";
 import { ScheduleService } from "../services/schedule-service.ts";
+import { resolveExternalScheduleSession } from "../services/schedule-tool-target.ts";
 import { SessionMessagingService } from "../services/session-messaging.ts";
 import type { SocialProfileService } from "../services/social-profile.ts";
 import { ToolCompressionService } from "../services/tool-compression.ts";
@@ -514,6 +515,14 @@ export function createPlatformExecutionGraph(params: {
 		media,
 		pluginHost,
 		promptHooks,
+		resolveExternalScheduleSession: (target, defaultChannelId, resolveOptions) =>
+			resolveExternalScheduleSession({
+				createIfMissing: resolveOptions.createIfMissing,
+				database: host.domainDatabase(),
+				defaultChannelId,
+				router: conversationRouter,
+				target,
+			}),
 		resolveOriginRunId: (durableConversationId) =>
 			host.conversationHost()?.activeOperationId(durableConversationId),
 		restartCoordinator,
