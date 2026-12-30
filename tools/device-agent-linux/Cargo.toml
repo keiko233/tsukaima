@@ -41,7 +41,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 # Pure-Rust Linux desktop backends (enabled by default, zero C system deps)
-ashpd = { version = "0.10", optional = true, default-features = false, features = ["tokio"] }
+ashpd = { version = "0.14", optional = true, default-features = false, features = ["tokio"] }
 x11rb = { version = "0.13", optional = true, features = ["shm", "xtest", "randr"] }
 evdev = { version = "0.12", optional = true, features = ["tokio"] }
 zbus = { version = "5.3", optional = true, default-features = false, features = ["tokio"] }
