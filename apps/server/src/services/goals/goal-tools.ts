@@ -84,7 +84,7 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 	const goalStart: DurableToolRegistration = {
 		deferred: false,
 		description:
-			"Start a long-running Goal in its own independent session and return immediately without blocking chat. Use for multi-step autonomous device/game operation, remote installs/builds, waiting for services or downloads, or continuous collaborative tasks. Do NOT use for simple Q&A, single screenshots/clicks, or repository code changes (use Coding Workspace for code).",
+			"Start a long-running Goal in its own independent session and return immediately without blocking chat. Use for multi-step autonomous device/game operation, remote installs/builds, waiting for services or downloads, or continuous collaborative tasks. Do NOT use for simple Q&A, single screenshots/clicks, or repository code changes (use Coding Workspace for code). Goal sessions do NOT have admin_host, sandbox_*, coding, or chat-only tools (such as history_search): in objective, specify MCP tools (noting deferred ones can be found with tool_search) and target-machine paths for device_exec rather than server-container-only paths.",
 		async execute(args, api) {
 			try {
 				const caller = await deps.resolveCaller(String(api.conversationId));

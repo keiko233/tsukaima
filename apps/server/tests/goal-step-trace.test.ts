@@ -167,7 +167,7 @@ describe("Goal step trace", () => {
 		});
 	});
 
-	test("rejects inline screenshot data and only traces finished device tool calls", () => {
+	test("rejects inline screenshot data and only traces finished planner tool calls", () => {
 		expect(
 			goalStepEventPayloadSchema.safeParse({
 				durationMs: 1,
@@ -186,9 +186,15 @@ describe("Goal step trace", () => {
 				durationMs: 3,
 				ok: true,
 				phase: "finished",
-				toolName: "web_search",
+				toolName: "mcp.gflow.gflow_generate_video",
 			} as never),
-		).toBeUndefined();
+		).toMatchObject({
+			durationMs: 3,
+			kind: "tool",
+			ok: true,
+			source: "planner",
+			toolName: "mcp.gflow.gflow_generate_video",
+		});
 		expect(
 			plannerToolTraceInput({
 				durationMs: 3,
@@ -200,7 +206,7 @@ describe("Goal step trace", () => {
 		).toMatchObject({ errorCode: "timeout", ok: false, source: "planner", toolName: "device_act" });
 	});
 
-	test("traces the plugin's canonical tool name, which is what the bridge reports", () => {
+	test("traces canonical plugin, MCP, and channel tool names", () => {
 		expect(
 			plannerToolTraceInput({
 				durationMs: 5,
@@ -211,9 +217,24 @@ describe("Goal step trace", () => {
 		).toMatchObject({ kind: "tool", ok: true, toolName: "device-control.act" });
 		expect(
 			plannerToolTraceInput({
+				durationMs: 7,
+				ok: false,
+				phase: "finished",
+				toolName: "onebot-napcat.send",
+			} as never),
+		).toMatchObject({
+			durationMs: 7,
+			errorCode: "tool_failed",
+			kind: "tool",
+			ok: false,
+			toolName: "onebot-napcat.send",
+		});
+		expect(
+			plannerToolTraceInput({
+				durationMs: 1,
 				ok: true,
 				phase: "finished",
-				toolName: "other-plugin.device_like",
+				toolName: "   ",
 			} as never),
 		).toBeUndefined();
 	});
