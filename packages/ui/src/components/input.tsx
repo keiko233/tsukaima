@@ -74,7 +74,7 @@ export function Input({
 	return (
 		<InputGroup
 			className={cn(
-				"flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 transition-colors duration-120 touch:h-11",
+				"flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 transition-colors duration-120 touch:h-10",
 				"focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
 				readOnly ? "bg-sunk" : "bg-card",
 				invalid ? "border-destructive" : "border-input",
@@ -102,7 +102,7 @@ export function Input({
 				onValueChange={(next) => handleValueChange(next)}
 				onKeyDown={handleKeyDown}
 				className={cn(
-					"h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed touch:text-lg",
+					"h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed touch:h-11 touch:text-lg",
 					type === "search" && "[&::-webkit-search-cancel-button]:hidden",
 					size === "lg" ? "text-base" : "text-sm",
 					mono && "font-mono",

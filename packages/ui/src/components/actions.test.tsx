@@ -10,7 +10,7 @@ describe("Button", () => {
 		expect(html).toContain("bg-card");
 		expect(html).toContain("border-line2");
 		expect(html).toContain("h-8");
-		expect(html).toContain("touch:h-11");
+		expect(html).toContain("touch:h-9");
 		expect(html).toContain("Save");
 	});
 
@@ -102,7 +102,7 @@ describe("IconButton", () => {
 		expect(html).toContain('role="tooltip"');
 		expect(html).not.toContain('title="Should be ignored"');
 		expect(html).toContain("size-7");
-		expect(html).toContain("touch:size-11");
+		expect(html).toContain("touch:size-9");
 	});
 
 	test("supports toggle pressed state and lg size", () => {

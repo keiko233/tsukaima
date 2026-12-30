@@ -213,7 +213,7 @@ export function Transcript({
 				smooth
 				onFollowChange={setFollowing}
 				className="h-full min-h-0"
-				viewportClassName="h-full"
+				viewportClassName="h-full overflow-x-hidden"
 				contentClassName="mx-auto w-full max-w-transcript px-6 max-md:px-4"
 				viewportRef={viewportRef}
 				viewportProps={{ onScroll: requestOlder }}

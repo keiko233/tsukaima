@@ -330,7 +330,7 @@ export function InboxDetailTask({
 					<Button
 						variant="danger"
 						size="lg"
-						className="max-md:h-11 max-md:w-full"
+						className="max-md:w-full"
 						disabled={disconnected || cancelTask.isPending}
 						onClick={() => setCancelOpen(true)}
 					>
@@ -341,7 +341,7 @@ export function InboxDetailTask({
 						<Button
 							variant="primary"
 							size="lg"
-							className="max-md:h-11 max-md:w-full"
+							className="max-md:w-full"
 							loading={supplyInput.isPending && supplyInput.variables?.approved === true}
 							disabled={disconnected || supplyInput.isPending}
 							onClick={handleApprove}
@@ -351,7 +351,7 @@ export function InboxDetailTask({
 						<Button
 							variant="danger"
 							size="lg"
-							className="max-md:h-11 max-md:w-full"
+							className="max-md:w-full"
 							loading={supplyInput.isPending && supplyInput.variables?.approved === false}
 							disabled={disconnected || supplyInput.isPending}
 							onClick={handleDeny}
@@ -365,7 +365,7 @@ export function InboxDetailTask({
 						<Button
 							variant="primary"
 							size="lg"
-							className="max-md:h-11 max-md:w-full"
+							className="max-md:w-full"
 							loading={supplyInput.isPending && supplyInput.variables?.approved === true}
 							disabled={disconnected || supplyInput.isPending}
 							onClick={handleSendAnswer}
@@ -375,7 +375,7 @@ export function InboxDetailTask({
 						<Button
 							variant="secondary"
 							size="lg"
-							className="max-md:h-11 max-md:w-full"
+							className="max-md:w-full"
 							loading={supplyInput.isPending && supplyInput.variables?.approved === false}
 							disabled={disconnected || supplyInput.isPending}
 							onClick={handleDeny}

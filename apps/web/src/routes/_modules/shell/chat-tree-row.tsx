@@ -48,13 +48,7 @@ function RowMenu({
 	return (
 		<Menu>
 			<MenuTrigger
-				render={
-					<IconButton
-						label={label}
-						size="sm"
-						icon={<MoreHorizontal aria-hidden="true" />}
-					/>
-				}
+				render={<IconButton label={label} size="sm" icon={<MoreHorizontal aria-hidden="true" />} />}
 			/>
 			<MenuContent side="bottom" align="end" title={label}>
 				{regular.map((action) => (
@@ -141,7 +135,7 @@ export function SingleSessionChatRow({
 		<TreeItem value={session.id} className="group/row relative">
 			<div
 				className={cn(
-					"flex min-h-12 items-center rounded-lg pr-1 transition-colors duration-120 max-md:min-h-18 max-md:rounded-none max-md:border-b max-md:border-border max-md:px-3",
+					"flex min-h-12 items-center rounded-lg pr-1 transition-colors duration-120 max-md:min-h-16 max-md:rounded-none max-md:border-b max-md:border-border max-md:px-3",
 					selected ? "bg-accent-soft" : "hover:bg-hover",
 				)}
 			>
@@ -223,7 +217,10 @@ export function MultiSessionChatRow({
 	readonly waitingSessions: ReadonlySet<string>;
 	readonly disconnected: boolean;
 	readonly scheduleBySession: ReadonlyMap<string, ScheduleCount>;
-	readonly buildSessionActions: (chat: ChatSummary, session: SessionSummary) => readonly RowAction[];
+	readonly buildSessionActions: (
+		chat: ChatSummary,
+		session: SessionSummary,
+	) => readonly RowAction[];
 	readonly onOpenSession: (sessionId: string) => void;
 	readonly onNewSession: () => void;
 }) {
@@ -237,7 +234,7 @@ export function MultiSessionChatRow({
 
 	return (
 		<TreeItem value={chat.id} className="group/chat">
-			<div className="flex min-h-12 items-center rounded-lg pr-1 transition-colors duration-120 hover:bg-hover max-md:min-h-18 max-md:rounded-none max-md:border-b max-md:border-border max-md:px-3">
+			<div className="flex min-h-12 items-center rounded-lg pr-1 transition-colors duration-120 hover:bg-hover max-md:min-h-16 max-md:rounded-none max-md:border-b max-md:border-border max-md:px-3">
 				<TreeItemLabel className="flex-1 gap-2.5 px-2 py-2 max-md:px-1">
 					<Avatar
 						decorative

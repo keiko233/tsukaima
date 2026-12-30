@@ -826,7 +826,6 @@
 	"baseline_chars": "{chars} 字符",
 	"baseline_source": "来自 {title}",
 	"baseline_source_link": "打开来源会话",
-	"baseline_summary_toggle": "展开摘要",
 	"context_baseline_badge": "继承基线",
 	"context_baseline_summary": "交接摘要",
 	"settings_models_group_decision": "决策与后台",

@@ -88,7 +88,7 @@ export function SettingsMoreRow({
 			{...(onOpenChange === undefined ? {} : { onOpenChange: (next) => onOpenChange(next) })}
 			className={cn("border-b border-border last:border-b-0", className)}
 		>
-			<CollapsibleTrigger className="group flex min-h-12 w-full items-center gap-2 px-4 text-start transition-colors duration-120 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+			<CollapsibleTrigger className="group flex min-h-12 w-full touch:min-h-11 items-center gap-2 px-4 text-start transition-colors duration-120 hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
 				<ChevronRight
 					aria-hidden="true"
 					className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-120 group-data-open:rotate-90"

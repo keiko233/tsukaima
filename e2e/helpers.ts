@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { readStackRuntime } from "./stack.ts";
 
 /**
@@ -28,4 +28,36 @@ export async function createLocalChat(page: Page, title: string): Promise<void> 
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page).toHaveURL(/\/chat\//u);
 	await expect(page.getByRole("heading", { name: title })).toBeVisible();
+}
+
+/**
+ * The area a tap can land on: the drawn box plus any expanded hit area. Compact touch controls
+ * are drawn smaller than their 44px target (F-LAY-06), so a bounding box understates them.
+ */
+export async function hitSize(target: Locator): Promise<{ height: number; width: number }> {
+	await target.scrollIntoViewIfNeeded();
+	return target.evaluate((node) => {
+		const element = node as unknown as {
+			readonly ownerDocument: { elementFromPoint(x: number, y: number): unknown };
+			contains(other: unknown): boolean;
+			getBoundingClientRect(): { height: number; left: number; top: number; width: number };
+		};
+		const rect = element.getBoundingClientRect();
+		const centerX = rect.left + rect.width / 2;
+		const centerY = rect.top + rect.height / 2;
+		const reach = (dx: number, dy: number): number => {
+			let distance = 0;
+			while (distance < 200) {
+				const step = distance + 1;
+				const at = element.ownerDocument.elementFromPoint(centerX + dx * step, centerY + dy * step);
+				if (at === null || !element.contains(at)) break;
+				distance = step;
+			}
+			return distance;
+		};
+		return {
+			height: reach(0, -1) + reach(0, 1) + 1,
+			width: reach(-1, 0) + reach(1, 0) + 1,
+		};
+	});
 }

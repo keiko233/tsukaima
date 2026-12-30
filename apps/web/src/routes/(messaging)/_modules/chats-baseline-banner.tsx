@@ -1,10 +1,9 @@
 "use client";
 
 import { Link } from "@tanstack/react-router";
+import { AlertTriangle, Info } from "lucide-react";
 import type { SessionBaseline } from "@tsukaima/contracts";
 import {
-	Banner,
-	CodeBlock,
 	Disclosure,
 	DisclosurePanel,
 	DisclosureTrigger,
@@ -12,7 +11,9 @@ import {
 	Tag,
 	TextLink,
 } from "@tsukaima/ui";
+import { cn } from "@tsukaima/ui/lib/utils";
 import { m } from "@/paraglide/messages";
+import { MessageText } from "./message-text";
 
 function methodLabel(baseline: SessionBaseline): string {
 	switch (baseline.method) {
@@ -36,28 +37,47 @@ export function ChatsBaselineBanner({
 
 	const sourceTitle = baseline.sourceSessionTitle?.trim();
 	const summary = baseline.summaryText?.trim() ?? "";
+	const failed = baseline.status === "failed";
+	const compacting = baseline.status === "compacting";
+	const Icon = failed ? AlertTriangle : Info;
 
+	// One row until asked for: the transcript below it is what the reader came for.
 	return (
-		<div className="mx-auto w-full max-w-transcript shrink-0 px-6 pt-3 max-md:px-4">
-			<Banner
-				variant="block"
-				tone={baseline.status === "failed" ? "warning" : "info"}
-				title={
-					<span className="inline-flex flex-wrap items-center gap-2">
-						{baseline.status === "compacting" ? (
-							<Spinner size={14} label={m.baseline_compacting()} />
-						) : null}
-						<span>{m.baseline_title()}</span>
-						{baseline.status === "ready" ? <Tag>{methodLabel(baseline)}</Tag> : null}
-						{baseline.status === "ready" ? (
-							<span className="text-xs font-normal text-muted-foreground tabular-nums">
+		<div className="mx-auto w-full max-w-transcript shrink-0 px-6 pt-2 max-md:px-4">
+			<Disclosure
+				className={cn("min-w-0 rounded-lg text-ink", failed ? "bg-warning-soft" : "bg-accent-soft")}
+			>
+				<DisclosureTrigger
+					className="rounded-lg px-3 py-1.5"
+					contentClassName="flex items-center gap-2"
+				>
+					{compacting ? (
+						<Spinner size={14} label={m.baseline_compacting()} />
+					) : (
+						<Icon
+							aria-hidden="true"
+							className={cn("size-4 shrink-0", failed ? "text-warning" : "text-accent-ink")}
+						/>
+					)}
+					<span className="min-w-0 wrap-anywhere">
+						{failed
+							? m.baseline_failed()
+							: compacting
+								? m.baseline_compacting()
+								: m.baseline_title()}
+					</span>
+					{baseline.status === "ready" ? <Tag>{methodLabel(baseline)}</Tag> : null}
+				</DisclosureTrigger>
+				<DisclosurePanel className="space-y-2 px-3 pt-0 pb-3 text-sm text-ink-soft">
+					{baseline.status === "ready" ? (
+						<p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<span>{m.baseline_ready()}</span>
+							<span className="text-xs text-muted-foreground tabular-nums">
 								{m.baseline_chars({ chars: String(baseline.summaryChars) })}
 							</span>
-						) : null}
-					</span>
-				}
-				action={
-					baseline.sourceSessionId && sourceTitle ? (
+						</p>
+					) : null}
+					{baseline.sourceSessionId && sourceTitle ? (
 						<TextLink
 							render={
 								<Link
@@ -66,32 +86,18 @@ export function ChatsBaselineBanner({
 									to="/chat/$sessionId"
 								/>
 							}
+							className="max-w-full"
 						>
-							<span className="max-w-48 truncate">{m.baseline_source({ title: sourceTitle })}</span>
+							<span className="min-w-0 truncate">{m.baseline_source({ title: sourceTitle })}</span>
 						</TextLink>
-					) : undefined
-				}
-			>
-				<div className="space-y-2">
-					<p>
-						{baseline.status === "compacting"
-							? m.baseline_compacting()
-							: baseline.status === "failed"
-								? m.baseline_failed()
-								: m.baseline_ready()}
-					</p>
-					{summary.length > 0 ? (
-						<Disclosure>
-							<DisclosureTrigger className="h-auto p-0 text-xs font-medium text-accent-ink hover:underline">
-								{m.baseline_summary_toggle()}
-							</DisclosureTrigger>
-							<DisclosurePanel className="pt-2">
-								<CodeBlock code={summary} maxHeight={200} />
-							</DisclosurePanel>
-						</Disclosure>
 					) : null}
-				</div>
-			</Banner>
+					{summary.length > 0 ? (
+						<div className="max-h-[40dvh] overflow-y-auto overscroll-contain rounded-md bg-sunk p-3">
+							<MessageText markdown text={summary} />
+						</div>
+					) : null}
+				</DisclosurePanel>
+			</Disclosure>
 		</div>
 	);
 }

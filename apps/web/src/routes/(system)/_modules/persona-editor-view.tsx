@@ -293,7 +293,7 @@ export function PersonaEditorView({
 									<div
 										role="group"
 										aria-label={m.policy_persona_aliases()}
-										className="flex flex-wrap gap-1.5"
+										className="flex flex-wrap gap-1.5 touch:gap-2"
 									>
 										{draft.selfAliases.map((alias) => (
 											<Chip

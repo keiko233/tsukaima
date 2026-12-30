@@ -277,7 +277,7 @@ export function MediaDetailPage({ mediaId }: { readonly mediaId: string }) {
 						? {}
 						: {
 								extra: (
-									<div className="flex items-center gap-1">
+									<div className="flex items-center gap-1 touch:gap-2">
 										<IconButton
 											label={m.library_media_detail_prev()}
 											icon={<ChevronLeft aria-hidden="true" />}

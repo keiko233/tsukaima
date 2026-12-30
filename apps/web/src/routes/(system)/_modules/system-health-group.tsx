@@ -298,7 +298,7 @@ export function SystemHealthGroup({ runningTaskCount = 0 }: { readonly runningTa
 							{m.runtime_cancel_restart()}
 						</Button>
 					) : (
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1.5 touch:gap-2">
 							<Button
 								size="sm"
 								variant="secondary"

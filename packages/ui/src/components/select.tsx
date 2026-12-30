@@ -18,6 +18,7 @@ import {
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Children, isValidElement, type ComponentProps, type ReactNode } from "react";
 import { useMessages } from "../lib/i18n.tsx";
+import { TOUCH_HIT_BORDERED_CLASS, TOUCH_HIT_FIELD_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 import type { ControlSize } from "./button.tsx";
 
@@ -126,9 +127,13 @@ export function SelectTrigger({
 				"[&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:truncate",
 				"[&>[data-slot=select-value][data-placeholder]]:text-muted-foreground",
 				variant === "chip"
-					? "h-7 gap-1.5 rounded-full border border-line2 bg-card px-2.5 text-sm text-ink-soft hover:bg-hover touch:h-11 touch:px-3.5"
+					? cn(
+							"relative h-7 gap-1.5 rounded-full border border-line2 bg-card px-2.5 text-sm text-ink-soft hover:bg-hover touch:h-9 touch:px-3",
+							TOUCH_HIT_BORDERED_CLASS,
+						)
 					: cn(
-							"w-full gap-2 rounded-md border bg-card px-2.5 text-start text-sm text-ink touch:h-11",
+							TOUCH_HIT_FIELD_CLASS,
+							"relative w-full gap-2 rounded-md border bg-card px-2.5 text-start text-sm text-ink touch:h-10",
 							invalid ? "border-destructive" : "border-input",
 							FIELD_SIZE_CLASS[size],
 						),

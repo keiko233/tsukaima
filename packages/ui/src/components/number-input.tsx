@@ -93,7 +93,7 @@ export function NumberInput({
 	return (
 		<InputGroup
 			className={cn(
-				"inline-flex w-28 min-w-0 shrink-0 items-center gap-2 rounded-md border bg-card px-2.5 transition-colors duration-120 touch:h-11",
+				"inline-flex w-28 min-w-0 shrink-0 items-center gap-2 rounded-md border bg-card px-2.5 transition-colors duration-120 touch:h-10",
 				"focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring",
 				invalid ? "border-destructive" : "border-input",
 				disabled && "pointer-events-none opacity-45",
@@ -115,7 +115,7 @@ export function NumberInput({
 				onValueChange={(next) => handleValueChange(next)}
 				onKeyDown={handleKeyDown}
 				className={cn(
-					"h-full min-w-0 flex-1 bg-transparent text-ink tabular-nums outline-none placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed touch:text-lg",
+					"h-full min-w-0 flex-1 bg-transparent text-ink tabular-nums outline-none placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed touch:h-11 touch:text-lg",
 					size === "lg" ? "text-base" : "text-sm",
 				)}
 			/>

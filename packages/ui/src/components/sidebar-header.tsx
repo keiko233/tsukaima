@@ -24,7 +24,7 @@ export function SidebarHeader({
 			<div className="flex min-h-8 items-center justify-between gap-2 ps-1">
 				<h2 className="min-w-0 truncate text-lg font-semibold text-ink">{title}</h2>
 				{actions != null ? (
-					<div className="flex shrink-0 items-center gap-1">{actions}</div>
+					<div className="flex shrink-0 items-center gap-1 touch:gap-2">{actions}</div>
 				) : null}
 			</div>
 			{children}

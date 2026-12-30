@@ -202,7 +202,7 @@ export function SchedulesListPage() {
 				<Toolbar
 					label={m.tasks_v2_nav_schedules()}
 					leading={
-						<div className="flex flex-wrap items-center gap-1.5">
+						<div className="flex flex-wrap items-center gap-1.5 touch:gap-2">
 							{(["all", "upcoming", "overdue", "paused", "completed"] as const).map((key) => (
 								<Chip
 									key={key}

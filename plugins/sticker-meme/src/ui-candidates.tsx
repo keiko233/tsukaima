@@ -68,7 +68,7 @@ function CandidateCard(props: {
 					</div>
 				) : null}
 			</div>
-			<div className="flex flex-wrap gap-1.5 border-t border-border pt-2.5">
+			<div className="flex flex-wrap gap-1.5 touch:gap-2 border-t border-border pt-2.5">
 				<Button
 					disabled={busy}
 					size="sm"

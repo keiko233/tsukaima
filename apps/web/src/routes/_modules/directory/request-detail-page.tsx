@@ -254,7 +254,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 									<Button
 										variant="primary"
 										size="lg"
-										className="max-md:h-11 max-md:w-full"
+										className="max-md:w-full"
 										disabled={!canAct}
 										loading={respond.isPending && confirmAction === "approve"}
 										onClick={() => setConfirmAction("approve")}
@@ -266,7 +266,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 									<Button
 										variant="secondary"
 										size="lg"
-										className="max-md:h-11 max-md:w-full"
+										className="max-md:w-full"
 										disabled={!canAct}
 										loading={respond.isPending && confirmAction === "reject"}
 										onClick={() => setConfirmAction("reject")}
@@ -275,11 +275,7 @@ export function RequestDetailPage({ requestId }: { readonly requestId: string })
 											? m.request_in_flight()
 											: m.request_reject()}
 									</Button>
-									<TextLink
-										disabled={!canAct}
-										className="max-md:h-11"
-										onClick={() => setDeclineReasonOpen(true)}
-									>
+									<TextLink disabled={!canAct} onClick={() => setDeclineReasonOpen(true)}>
 										{m.contacts_decline_with_reason()}
 									</TextLink>
 								</div>

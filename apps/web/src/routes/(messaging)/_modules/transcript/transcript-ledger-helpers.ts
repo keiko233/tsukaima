@@ -10,10 +10,12 @@ import {
 	type LedgerStep,
 	type StatusKey,
 } from "@tsukaima/ui";
+import { firstClippedString } from "@/lib/format-json";
 import type { ProcessRound } from "@/lib/process-rounds";
 import type { SubagentActivityContent } from "@/lib/tanstack-ai/tsukaima-messages";
 import { looksLikeUnifiedDiff } from "@/lib/workspace-diff";
 import { m } from "@/paraglide/messages";
+import { JsonCodeBlock } from "../../../_modules/ui/json-code-block";
 import { formatDurationLabel } from "./transcript-density";
 
 export function segmentStatusWord(status: RunSegmentStatus): string {
@@ -58,23 +60,21 @@ function compactPreview(value: string): string {
 	return compact.length > 64 ? `${compact.slice(0, 61)}…` : compact;
 }
 
+/** The most telling argument for a step title: a string beats a leading number or flag. */
 function toolFirstArg(argumentsText: string): string | null {
 	const trimmed = argumentsText.trim();
 	if (trimmed.length === 0 || trimmed === "{}") return null;
 	try {
 		const parsed = JSON.parse(trimmed) as unknown;
 		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-			for (const val of Object.values(parsed as Record<string, unknown>)) {
-				if (typeof val === "string" && val.trim().length > 0) {
-					return compactPreview(val);
-				}
-				if (typeof val === "number" || typeof val === "boolean") {
-					return String(val);
-				}
-			}
+			const values = Object.values(parsed as Record<string, unknown>);
+			const text = values.find((val) => typeof val === "string" && val.trim().length > 0);
+			if (typeof text === "string") return compactPreview(text);
+			const scalar = values.find((val) => typeof val === "number" || typeof val === "boolean");
+			if (scalar !== undefined) return String(scalar);
 		}
 	} catch {
-		return compactPreview(trimmed);
+		return compactPreview(firstClippedString(trimmed) ?? trimmed);
 	}
 	return null;
 }
@@ -88,18 +88,34 @@ function toolDetailsLabel(hasInput: boolean, hasOutput: boolean): string {
 	return hasInput ? m.tool_call_input() : m.tool_call_output();
 }
 
-function renderCollapsibleToolCode(label: string, code: string): ReactNode {
+function renderToolIo(input: string, output: string): ReactNode {
+	return createElement(
+		"div",
+		{ className: "flex min-w-0 flex-col gap-1.5" },
+		input.length > 0
+			? createElement(JsonCodeBlock, { key: "input", text: input, title: m.tool_call_input() })
+			: null,
+		output.length > 0
+			? createElement(JsonCodeBlock, { key: "output", text: output, title: m.tool_call_output() })
+			: null,
+	);
+}
+
+function renderTextCode(code: string): ReactNode {
+	return createElement(CodeBlock, { code, maxHeight: 240, wrap: true });
+}
+
+function renderCollapsibleDetail(label: string, content: ReactNode): ReactNode {
 	return createElement(Disclosure, {
 		children: [
 			createElement(DisclosureTrigger, {
 				children: label,
-				className:
-					"inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-ink",
+				className: "w-auto gap-1 py-0.5 text-xs font-medium text-muted-foreground hover:text-ink",
 				key: "trigger",
 			}),
 			createElement(DisclosurePanel, {
-				children: createElement(CodeBlock, { code, maxHeight: 240 }),
-				className: "mt-1.5 min-w-0",
+				children: content,
+				className: "min-w-0 ps-0 pt-1 pb-0",
 				key: "panel",
 			}),
 		],
@@ -161,28 +177,21 @@ export function roundsToSteps(
 			const hasInput = inputText.length > 0 && inputText !== "{}";
 			const outputText = tool.output.trim();
 			const hasOutput = outputText.length > 0;
-			const outputParts: string[] = [];
-			if (hasInput) {
-				outputParts.push(`${m.tool_call_input()}\n${inputText}`);
-			}
-			if (hasOutput) {
-				outputParts.push(`${m.tool_call_output()}\n${outputText}`);
-			}
 			const isDiff =
 				!tool.isError && renderDiffOutput !== undefined && looksLikeUnifiedDiff(outputText);
 			const argPreview = toolFirstArg(tool.argumentsText);
 			const title = argPreview ? `${tool.name} · ${argPreview}` : tool.name;
-			const combinedCode = outputParts.join("\n\n");
+			const input = hasInput ? inputText : "";
+			const hasIo = hasInput || hasOutput;
 			steps.push({
 				id: `${roundKey}-tool-${tool.id}`,
 				state,
 				title,
 				...(tool.isError
 					? {
-							output: createElement(CodeBlock, {
-								code: combinedCode || m.tool_call_no_output(),
-								maxHeight: 240,
-							}),
+							output: hasIo
+								? renderToolIo(input, outputText)
+								: renderTextCode(m.tool_call_no_output()),
 							outputKind: "failure" as const,
 						}
 					: isDiff
@@ -190,19 +199,16 @@ export function roundsToSteps(
 								output: renderDiffOutput(outputText),
 								outputKind: "diff" as const,
 							}
-						: density === "detailed" && combinedCode.length > 0
+						: density === "detailed" && hasIo
 							? {
-									output: createElement(CodeBlock, {
-										code: combinedCode,
-										maxHeight: 240,
-									}),
+									output: renderToolIo(input, outputText),
 									outputKind: "raw" as const,
 								}
-							: density === "standard" && combinedCode.length > 0
+							: density === "standard" && hasIo
 								? {
-										detail: renderCollapsibleToolCode(
+										detail: renderCollapsibleDetail(
 											toolDetailsLabel(hasInput, hasOutput),
-											combinedCode,
+											renderToolIo(input, outputText),
 										),
 									}
 								: {}),
@@ -250,11 +256,13 @@ export function roundsToSteps(
 				? { detail: subagent.error, outputKind: "failure" as const }
 				: density === "detailed" && summaryCode.length > 0
 					? {
-							output: createElement(CodeBlock, { code: summaryCode, maxHeight: 240 }),
+							output: renderTextCode(summaryCode),
 							outputKind: "raw" as const,
 						}
 					: density === "standard" && summaryCode.length > 0
-						? { detail: renderCollapsibleToolCode(m.tool_call_output(), summaryCode) }
+						? {
+								detail: renderCollapsibleDetail(m.tool_call_output(), renderTextCode(summaryCode)),
+							}
 						: {}),
 		});
 	}

@@ -81,7 +81,7 @@ export function ToolCatalog({
 						event.stopPropagation();
 						onSelectTool(tool.name);
 					}}
-					className="h-auto p-0 text-start font-mono text-sm font-medium break-all text-ink no-underline hover:underline"
+					className="h-auto p-0 touch:h-auto touch:min-h-9 text-start font-mono text-sm font-medium break-all text-ink no-underline hover:underline"
 				>
 					{tool.name}
 				</TextLink>
@@ -180,7 +180,7 @@ export function ToolCatalog({
 							<div
 								role="group"
 								aria-label={m.tools_compression_filter_status()}
-								className="flex flex-wrap gap-1.5"
+								className="flex flex-wrap gap-1.5 touch:gap-2"
 							>
 								{STATUS_FILTERS.map((filter) => (
 									<Chip
@@ -250,7 +250,7 @@ export function ToolCatalog({
 													event.stopPropagation();
 													onSelectTool(tool.name);
 												}}
-												className="h-auto p-0 text-start font-mono text-sm font-medium break-all text-ink no-underline"
+												className="h-auto p-0 touch:h-auto touch:min-h-9 text-start font-mono text-sm font-medium break-all text-ink no-underline"
 											>
 												{tool.name}
 											</TextLink>

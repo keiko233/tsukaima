@@ -129,7 +129,7 @@ export function InboxDetailVoice({
 					<Button
 						variant="primary"
 						size="lg"
-						className="max-md:h-11 max-md:w-full"
+						className="max-md:w-full"
 						loading={resolve.isPending && resolve.variables?.decision === "approve"}
 						disabled={disconnected || resolve.isPending}
 						onClick={() => decide("approve")}
@@ -139,7 +139,7 @@ export function InboxDetailVoice({
 					<Button
 						variant="danger"
 						size="lg"
-						className="max-md:h-11 max-md:w-full"
+						className="max-md:w-full"
 						loading={resolve.isPending && resolve.variables?.decision === "deny"}
 						disabled={disconnected || resolve.isPending}
 						onClick={() => decide("deny")}

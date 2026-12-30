@@ -65,11 +65,10 @@ function MemoryReviewRow({
 					<p className="text-base wrap-anywhere text-ink">{memory.summary}</p>
 					<p className="text-xs text-muted-foreground">{metaParts.join(" · ")}</p>
 				</div>
-				<div className="flex shrink-0 items-center gap-1.5">
+				<div className="flex shrink-0 items-center gap-1.5 touch:gap-2">
 					<Button
 						variant="secondary"
 						size="sm"
-						className="max-md:h-11"
 						loading={rowPending}
 						disabled={disabled || pendingId !== null}
 						onClick={() => onApprove(memory.id)}
@@ -79,7 +78,6 @@ function MemoryReviewRow({
 					<Button
 						variant="ghost"
 						size="sm"
-						className="max-md:h-11"
 						disabled={disabled || pendingId !== null}
 						onClick={() => onReject(memory.id)}
 					>

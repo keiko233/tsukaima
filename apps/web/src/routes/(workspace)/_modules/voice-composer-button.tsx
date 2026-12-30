@@ -209,7 +209,7 @@ export function VoiceComposerButton(props: {
 
 	if (phase === "recording") {
 		return (
-			<span className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive bg-destructive-soft px-1.5 text-xs text-ink">
+			<span className="inline-flex h-7 items-center gap-1 touch:gap-2 rounded-md border border-destructive bg-destructive-soft px-1.5 text-xs text-ink">
 				<span className="size-2 rounded-full bg-destructive" aria-hidden="true" />
 				<span className="font-mono text-xs tabular-nums">{formatElapsedMs(elapsedMs)}</span>
 				<IconButton

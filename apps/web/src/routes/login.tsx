@@ -90,7 +90,6 @@ function LoginPage() {
 									autoFocus
 									onValueChange={setUsername}
 									value={username}
-									className="h-11"
 								/>
 							</Field>
 							<Field label={m.shell_login_password()}>
@@ -101,7 +100,6 @@ function LoginPage() {
 									onValueChange={setPassword}
 									type="password"
 									value={password}
-									className="h-11"
 								/>
 							</Field>
 							{errorText === null ? null : (
@@ -122,7 +120,6 @@ function LoginPage() {
 							loading={login.isPending}
 							disabled={username.trim() === "" || password === ""}
 							type="submit"
-							className="h-11"
 						>
 							{m.shell_login_submit()}
 						</Button>

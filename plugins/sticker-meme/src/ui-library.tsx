@@ -231,7 +231,7 @@ export function StickerLibraryPanel() {
 					{packs.map((pack) => {
 						const isActive = selectedPackId === pack.id;
 						return (
-							<div key={pack.id} className="inline-flex items-center gap-0.5">
+							<div key={pack.id} className="inline-flex items-center gap-0.5 touch:gap-2">
 								<Chip
 									selected={isActive}
 									count={pack.itemCount}

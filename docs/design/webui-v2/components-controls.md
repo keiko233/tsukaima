@@ -1,6 +1,6 @@
 # Components: actions and form controls
 
-Rules in [components.md](components.md) apply. Heights: `sm` 28, `md` 32, `lg` 40, touch 44.
+Rules in [components.md](components.md) apply. Heights: `sm` 28, `md` 32, `lg` 40, touch 36 (fields 40), each with a 44 hit area. Controls side by side on touch sit at least 8 apart so hit areas never overlap.
 
 ## Button
 
@@ -241,9 +241,9 @@ interface SegmentedControlProps<V extends string> {
 | --- | --- | --- |
 | `sm` | 28 | 24, `text-xs`, padding x 10 |
 | `md` | 32 | 28 |
-| touch | 44 | 40 |
+| touch | 36 | 32 |
 
-On touch the segment is drawn 40 high and its hit area is 44 (F-LAY-06), without overlapping its neighbours.
+On touch the segment is drawn 32 high and its hit area is 44 (F-LAY-06), without overlapping its neighbours.
 
 **C-SEG-02** Radio group semantics (`@ui-sdk/react/segmented-control`). It never wraps: if labels do not fit, use Select.
 
@@ -273,5 +273,5 @@ interface ChipProps {
 }
 ```
 
-**C-CHP-01** 28 high (44 touch, padding x 14), pill, padding x 10, gap 6, `text-sm`. Default `bg-card text-ink-soft border-line2`; selected `bg-accent-soft text-accent-ink border-accent-line` 500. Count `text-xs muted-foreground tabular-nums`; icon 14.
+**C-CHP-01** 28 high (36 touch with a 44 hit area, padding x 12), pill, padding x 10, gap 6, `text-sm`. Default `bg-card text-ink-soft border-line2`; selected `bg-accent-soft text-accent-ink border-accent-line` 500. Count `text-xs muted-foreground tabular-nums`; icon 14.
 **C-CHP-02** A filter chip is a button with `aria-pressed`. A removable chip has its own remove button with `x` 12 and a name ("移除「催促」" / "Remove “urge”"); `Backspace`/`Delete` on the focused chip removes it and moves focus to the next chip, else the previous one, else the group. The remove button's hit area is 44 on touch. A group of chips is a labelled `role="group"` (from `@ui-sdk/react/toolbar` when arrow navigation is wanted).

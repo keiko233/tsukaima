@@ -62,7 +62,10 @@ function SystemNoticeRow({
 	return (
 		<article data-slot="message" aria-label={m.chats_system_notice()} className="py-1">
 			<Disclosure>
-				<DisclosureTrigger className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 text-start text-xs text-muted-foreground hover:bg-hover hover:text-ink">
+				<DisclosureTrigger
+					className="rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-hover hover:text-ink"
+					contentClassName="flex items-center gap-2"
+				>
 					<Bell aria-hidden="true" className="size-3.5 shrink-0" />
 					<span className="shrink-0 font-medium text-ink-soft">{m.chats_system_notice()}</span>
 					<span className="min-w-0 flex-1 truncate">{firstLine}</span>
@@ -224,7 +227,7 @@ export function TranscriptMessageRow({
 						</div>
 					) : null}
 					{working && onRequestMode !== undefined ? (
-						<div className="flex gap-1.5 pt-0.5">
+						<div className="flex gap-1.5 touch:gap-2 pt-0.5">
 							<Button size="sm" variant="secondary" onClick={() => onRequestMode("steer")}>
 								{m.run_card_steer_action()}
 							</Button>

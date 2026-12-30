@@ -226,7 +226,7 @@ export function PolicyFieldRow({
 			<PreferenceRow label={label} hint={hint} modified={modifiedProps} align="center">
 				<div className="flex flex-wrap items-center justify-end gap-2">
 					{quiet.enabled ? (
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1.5 touch:gap-2">
 							<Select
 								value={String(quiet.startHour)}
 								disabled={disabled}

@@ -97,7 +97,7 @@ Implemented once in `apps/web/src/app.css`. Board: `Foundations`.
 | `sm` | 28 | `h-7` | in rows, toolbars, chips |
 | `md` | 32 | `h-8` | default |
 | `lg` | 40 | `h-10` | the one main action of a page or form |
-| touch | 44 | `touch:h-11` | every control on touch (F-LAY-06) |
+| touch | 36 (field 40) | `touch:h-9` | every control on touch, taking taps over 44 (F-LAY-06); nav rows are drawn 44; neighbours sit 8 apart |
 
 **F-SIZ-03** Radii (override `--radius-xl: 10px`, `--radius-2xl: 12px`; others are Tailwind defaults). Bare `rounded` is not used.
 

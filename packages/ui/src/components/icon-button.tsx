@@ -3,6 +3,7 @@
 import { Button as UiButton } from "@ui-sdk/react/button";
 import { LoaderCircle } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { TOUCH_HIT_SQUARE_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 import type { ButtonProps, ControlSize } from "./button.tsx";
 import { Tooltip } from "./tooltip.tsx";
@@ -60,7 +61,8 @@ export function IconButton({
 			aria-disabled={disabled || loading || undefined}
 			onClick={handleClick}
 			className={cn(
-				"inline-flex shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-11",
+				"relative inline-flex shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-120 hover:bg-hover hover:text-ink touch:size-9",
+				TOUCH_HIT_SQUARE_CLASS,
 				destructive && "text-destructive hover:bg-destructive-soft hover:text-destructive",
 				disabled &&
 					(destructive

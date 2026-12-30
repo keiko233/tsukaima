@@ -243,7 +243,7 @@
 		mask-image: linear-gradient(to bottom, black 60%, transparent);
 	}
 
-	.runtime-log-token {
+	.shiki-token {
 		font-style: var(--shiki-light-font-style, inherit);
 		font-weight: var(--shiki-light-font-weight, inherit);
 		text-decoration: var(--shiki-light-text-decoration, none);
@@ -338,9 +338,9 @@
 		padding: 0.25em 0.5em;
 	}
 
-	.dark .runtime-log-token {
+	.dark .shiki-token {
 		background-color: var(--shiki-dark-bg, transparent) !important;
-		color: var(--shiki-dark, var(--runtime-log-light-color, currentColor)) !important;
+		color: var(--shiki-dark, var(--shiki-token-light, currentColor)) !important;
 		font-style: var(--shiki-dark-font-style, var(--shiki-light-font-style, inherit));
 		font-weight: var(--shiki-dark-font-weight, var(--shiki-light-font-weight, inherit));
 		text-decoration: var(--shiki-dark-text-decoration, var(--shiki-light-text-decoration, none));

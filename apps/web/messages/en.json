@@ -826,7 +826,6 @@
 	"baseline_chars": "{chars} characters",
 	"baseline_source": "From {title}",
 	"baseline_source_link": "Open source session",
-	"baseline_summary_toggle": "Show summary",
 	"context_baseline_badge": "Inherited baseline",
 	"context_baseline_summary": "Handoff summary",
 	"settings_models_group_decision": "Decision & background",

@@ -105,7 +105,7 @@ export function ScheduleRecurrenceFields({
 							<span className="block text-sm font-medium text-ink">
 								{m.tasks_weekdays()}
 							</span>
-							<div role="group" aria-label={m.tasks_weekdays()} className="flex flex-wrap gap-1.5">
+							<div role="group" aria-label={m.tasks_weekdays()} className="flex flex-wrap gap-1.5 touch:gap-2">
 								{[1, 2, 3, 4, 5, 6, 0].map((day) => {
 									const selected = draft.daysOfWeek.includes(day);
 									return (

@@ -8,6 +8,7 @@ import {
 import { ChevronRight } from "lucide-react";
 import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { useMessages } from "../lib/i18n.tsx";
+import { TOUCH_HIT_CLASS } from "../lib/touch.ts";
 import { cn } from "../lib/utils.ts";
 import { StatusIcon, type StatusKey } from "./status.tsx";
 import { TextLink } from "./text-link.tsx";
@@ -174,11 +175,16 @@ export function RunLedger({
 		>
 			<div
 				className={cn(
-					"flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-sm max-md:h-11 max-md:rounded-lg max-md:px-3",
+					"flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-sm max-md:h-9 max-md:rounded-lg max-md:px-3",
 					isRunning ? "bg-accent-soft text-accent-ink" : "bg-sunk text-ink-soft",
 				)}
 			>
-				<CollapsibleTrigger className="group flex h-full min-w-0 flex-1 items-center gap-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+				<CollapsibleTrigger
+					className={cn(
+						"group relative flex h-full min-w-0 flex-1 items-center gap-2 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+						TOUCH_HIT_CLASS,
+					)}
+				>
 					<StatusIcon state={state} size={14} aria-hidden />
 					<span className="min-w-0 flex-1 truncate">{collapsible.summary}</span>
 					{collapsible.elapsed != null ? (

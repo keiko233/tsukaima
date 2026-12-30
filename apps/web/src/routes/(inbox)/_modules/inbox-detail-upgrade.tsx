@@ -116,7 +116,7 @@ export function InboxDetailUpgrade({
 				<Button
 					variant="primary"
 					size="lg"
-					className="max-md:h-11 max-md:w-full"
+					className="max-md:w-full"
 					disabled={disconnected || finalize.isPending}
 					onClick={() => setConfirmOpen(true)}
 				>

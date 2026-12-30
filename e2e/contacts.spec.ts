@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { openAuthenticatedPage } from "./helpers.ts";
+import { hitSize, openAuthenticatedPage } from "./helpers.ts";
 
 const SHOT_DIR = process.env.CONTACTS_SHOT_DIR ?? "";
 
@@ -599,7 +599,7 @@ test.describe("v2 contacts compact (390px touch)", () => {
 		await page.goto(new URL("/contacts/requests/req-friend", page.url()).toString());
 		const approveBtn = page.getByRole("button", { name: "Approve" });
 		await expect(approveBtn).toBeVisible();
-		expect((await approveBtn.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+		expect((await hitSize(approveBtn)).height).toBeGreaterThanOrEqual(44);
 		expect(await hasHorizontalOverflow(page)).toBe(false);
 		await maybeShot(page, "contacts-mobile-request-en-light.png");
 

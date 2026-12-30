@@ -292,7 +292,7 @@ export function ModelUseInspector({
 										<div className="truncate text-sm font-medium text-ink">{info.name}</div>
 										<div className="truncate text-xs text-muted-foreground">{info.provider}</div>
 									</div>
-									<div className="flex shrink-0 items-center gap-0.5">
+									<div className="flex shrink-0 items-center gap-0.5 touch:gap-2">
 										<IconButton
 											size="sm"
 											label={m.settings_models_move_up()}
