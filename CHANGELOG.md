@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.72.6] - 2026-12-30
+
+### Added
+- goals: add deterministic pipeline runner and MCP-first goal kind (#500) (b4185da2)
+
+### Fixed
+- deps: update dependency elysia to v1.4.34 (#502) (e4b084ab)
+- deps: update dependency @tanstack/ai-compaction to v1.1.2 (#501) (0bcd3472)
+- deps: update better-auth to v1.7.32 (#495) (3c2fd1b0)
+- deps: update dependency @modelcontextprotocol/sdk to v1.32.3 (#496) (8e1d8cfe)
+- deps: update dependency @tanstack/ai-anthropic to v1.4.2 (#499) (176c9373)
+- goals,onebot: trace all goal tools, support timed GOAL_WAIT, and default OneBot channel (#497) (36ce2968)
+- deps: update rust crate ashpd to 0.14 (#244) (3cdcc48b)
+
 ## [0.72.5] - 2026-12-30
 
 ### Fixed
