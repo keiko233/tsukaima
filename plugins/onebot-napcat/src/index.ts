@@ -7,7 +7,12 @@ import {
 	type OneBotActionMethod,
 } from "./actions.ts";
 import { OneBotChannelAdapter } from "./adapter.ts";
-import { oneBotPluginConfigSchema, resolveOneBotState, type OneBotPluginConfig } from "./config.ts";
+import {
+	ONEBOT_DEFAULT_CHANNEL_ID,
+	oneBotPluginConfigSchema,
+	resolveOneBotState,
+	type OneBotPluginConfig,
+} from "./config.ts";
 import { safeEndpoint } from "./logging.ts";
 import { oneBotNapCatManifest } from "./manifest.ts";
 import { formatSendToolResult, toOneBotToolActor } from "./send-note.ts";
@@ -324,7 +329,10 @@ function registerTools(context: PluginContext, runtime: OneBotRuntime): void {
 				if (facade === undefined) {
 					return { content: [{ text: "OneBot channel is not configured", type: "text" }] };
 				}
-				const actor = toOneBotToolActor(toolContext);
+				const actor = toOneBotToolActor(
+					toolContext,
+					runtime.adapter?.id ?? runtime.settings.channelId ?? ONEBOT_DEFAULT_CHANNEL_ID,
+				);
 				const outcome = await facade.run(method, input, actor);
 				if (!outcome.ok) throw new Error(`OneBot action denied or failed: ${outcome.reason}`);
 				return formatSendToolResult(method, input, toolContext, outcome.result);

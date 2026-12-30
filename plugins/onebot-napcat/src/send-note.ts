@@ -126,11 +126,25 @@ export function formatSendToolResult(
 	};
 }
 
-export function toOneBotToolActor(toolContext: ToolInvocationContext): OneBotActionActor {
+const NON_ONEBOT_CALLER_CHANNELS = new Set(["goal", "webui"]);
+
+export function toOneBotToolActor(
+	toolContext: ToolInvocationContext,
+	defaultChannelId?: string,
+): OneBotActionActor {
+	const rawChannelId = toolContext.channelId;
+	// Goal and WebUI sessions live on synthetic non-OneBot channels; forwarding them as the
+	// actor's channelId makes outbound sends fail with "Channel goal is not registered".
+	const useDefaultChannel =
+		defaultChannelId !== undefined &&
+		(rawChannelId === undefined ||
+			toolContext.chatKind === "goal" ||
+			NON_ONEBOT_CALLER_CHANNELS.has(rawChannelId));
+	const channelId = useDefaultChannel ? defaultChannelId : rawChannelId;
 	return {
 		...(toolContext.userId === undefined ? {} : { actorId: toolContext.userId }),
 		actorKind: "agent",
-		...(toolContext.channelId === undefined ? {} : { channelId: toolContext.channelId }),
+		...(channelId === undefined ? {} : { channelId }),
 		...(toolContext.chatKind === undefined ? {} : { chatKind: toolContext.chatKind }),
 		...(toolContext.conversationId === undefined
 			? {}

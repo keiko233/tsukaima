@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatSendToolResult } from "./send-note.ts";
+import { formatSendToolResult, toOneBotToolActor } from "./send-note.ts";
 
 function parseTextResult(result: ReturnType<typeof formatSendToolResult>): Record<string, unknown> {
 	const first = result.content[0];
@@ -64,5 +64,36 @@ describe("formatSendToolResult", () => {
 		expect(formatted.mediaDegraded).toBe(true);
 		expect(String(formatted.note)).toContain("WARNING");
 		expect(String(formatted.note)).toContain("NOT sent");
+	});
+});
+
+describe("toOneBotToolActor", () => {
+	test("maps synthetic goal and webui channels to the OneBot default channel", () => {
+		expect(
+			toOneBotToolActor(
+				{ channelId: "goal", chatKind: "goal", conversationId: "goal:g1", isAdmin: true },
+				"onebot-custom",
+			),
+		).toMatchObject({
+			actorKind: "agent",
+			channelId: "onebot-custom",
+			chatKind: "goal",
+			conversationId: "goal:g1",
+			trustedAdmin: true,
+		});
+		expect(toOneBotToolActor({ channelId: "webui", chatKind: "webui" }, "onebot")).toMatchObject({
+			channelId: "onebot",
+			chatKind: "webui",
+		});
+		expect(toOneBotToolActor({ chatKind: "group" }, "onebot")).toMatchObject({
+			channelId: "onebot",
+			chatKind: "group",
+		});
+	});
+
+	test("preserves explicit OneBot channel ids", () => {
+		expect(
+			toOneBotToolActor({ channelId: "onebot-alt", chatKind: "private" }, "onebot"),
+		).toMatchObject({ channelId: "onebot-alt", chatKind: "private" });
 	});
 });

@@ -412,6 +412,45 @@ describe("Goal runtime, non-blocking tools, budgets, and recovery", () => {
 		}
 	});
 
+	test("GOAL_WAIT(<delay>) schedules a self-recheck wakeup and wakes up automatically", async () => {
+		const db = await createTestDatabase();
+		try {
+			let turn = 0;
+			let capturedPrompt = "";
+			const { service } = buildRuntime(db, {
+				async runGoalTurn({ prompt }) {
+					turn += 1;
+					capturedPrompt = prompt;
+					if (turn === 1) return { text: "GOAL_WAIT(120ms): Waiting on async MCP render" };
+					return { text: "GOAL_DONE: Async render finished" };
+				},
+			});
+
+			const started = await service.startGoal(webuiAdmin, {
+				adapterKind: "workflow",
+				budget: { maxIdleMs: 10_000 },
+				objective: "Poll an async MCP job",
+			});
+			await waitFor(
+				() => service.getGoal(webuiAdmin, started.goalId).status === "completed",
+				3_000,
+			);
+			expect(turn).toBe(2);
+			expect(capturedPrompt).toContain("do not have admin_host");
+			expect(capturedPrompt).toContain("GOAL_WAIT(<delay>):");
+			expect(service.getGoal(webuiAdmin, started.goalId).summary).toBe("Async render finished");
+
+			const events = service.listEvents(webuiAdmin, started.goalId, 0, 20);
+			const waitEvent = events.find((e) => e.eventType === "waiting");
+			expect(waitEvent?.payload.nextRunAt).toEqual(expect.any(String));
+			expect(waitEvent?.payload.reason).toBe("Waiting on async MCP render");
+
+			await service.stop();
+		} finally {
+			db.$client.close();
+		}
+	});
+
 	test("retries a transient Goal notification delivery failure", async () => {
 		const db = await createTestDatabase();
 		try {
