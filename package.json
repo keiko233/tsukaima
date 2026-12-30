@@ -31,7 +31,7 @@
 		"pretest": "git restore --source=HEAD -- packages/migration/fixtures 2>/dev/null || true"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.65.0",
+		"@playwright/test": "^1.66.1",
 		"@types/bun": "1.4.5",
 		"oxfmt": "0.84.0",
 		"oxlint": "1.99.0",
