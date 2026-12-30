@@ -7,7 +7,6 @@
 		"noEmit": true,
 		"exactOptionalPropertyTypes": false,
 		"noUncheckedIndexedAccess": false,
-		"baseUrl": ".",
 		"paths": {
 			"@tsukaima/ui/*": ["./../ui/src/*"],
 			"@tsukaima/ui": ["./../ui/src/index.ts"],

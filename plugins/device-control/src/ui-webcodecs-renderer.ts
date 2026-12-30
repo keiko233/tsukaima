@@ -256,7 +256,7 @@ export function domCodeToLinuxEvdevKeycode(code: string): number | undefined {
 	return Object.hasOwn(DOM_CODE_TO_LINUX_EVDEV, code) ? DOM_CODE_TO_LINUX_EVDEV[code] : undefined;
 }
 
-export function buildFastInputPacket(input: FastInputPacketParams): Uint8Array {
+export function buildFastInputPacket(input: FastInputPacketParams): Uint8Array<ArrayBuffer> {
 	const payload = encodeFastInputPayload({
 		code: input.code ?? 0,
 		deltaX: input.deltaX ?? 0,

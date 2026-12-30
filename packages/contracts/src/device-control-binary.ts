@@ -264,7 +264,7 @@ export function unpackFastInputFlags(flags: number): {
 	};
 }
 
-export function encodeTskbFrame(frame: TskbFrameInput): Uint8Array {
+export function encodeTskbFrame(frame: TskbFrameInput): Uint8Array<ArrayBuffer> {
 	const metaBytes =
 		frame.meta === undefined
 			? new Uint8Array(0)
