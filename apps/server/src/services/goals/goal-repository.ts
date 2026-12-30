@@ -96,6 +96,7 @@ export interface CreateGoalRowInput {
 	readonly authChainSnapshotJson?: string | null | undefined;
 	readonly budget: GoalBudget;
 	readonly checklist: readonly GoalChecklistItem[];
+	readonly checkpoint?: GoalCheckpoint | undefined;
 	readonly constraints: readonly string[];
 	readonly idempotencyKey?: string | undefined;
 	/** Explicit, validated notebook key; derived from the adapter/target/origin when omitted. */
@@ -171,7 +172,7 @@ export class GoalRepository {
 		const sessionId = `sess_${goalId}`;
 		const durableConversationId = `goal:${goalId}`;
 		const defaultUsage = goalUsageSchema.parse({});
-		const defaultCheckpoint = goalCheckpointSchema.parse({});
+		const defaultCheckpoint = goalCheckpointSchema.parse(input.checkpoint ?? {});
 		const defaultNotification = goalNotificationStateSchema.parse({});
 		const notebookKey = resolveGoalNotebookKey({
 			adapterKind: input.adapterKind,

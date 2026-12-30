@@ -26,6 +26,8 @@ import {
 } from "./goal-authorization.ts";
 import type { GoalNotifier } from "./goal-notifier.ts";
 import {
+	formatActionFinishedWakeupDetail,
+	formatWatcherWakeupDetail,
 	handleActionPolicyTerminalFailure,
 	handleDeviceNodeDisconnect,
 	type GoalExternalFailureDeps,
@@ -39,6 +41,10 @@ import {
 } from "./goal-recovery-policy.ts";
 import type { GoalRepository } from "./goal-repository.ts";
 import type { GoalRunner } from "./goal-runner.ts";
+import {
+	isPipelineAwaitingApproval,
+	resolveInitialPipelineCheckpoint,
+} from "./pipeline/pipeline-lifecycle.ts";
 
 export class GoalServiceError extends Error {
 	readonly code: "BAD_REQUEST" | "CONFLICT" | "FORBIDDEN" | "NOT_FOUND";
@@ -87,28 +93,6 @@ function deriveGoalTitle(input: GoalCreateInput): string {
 	}
 	const firstLine = input.objective.trim().split(/\r?\n/)[0] ?? input.objective.trim();
 	return firstLine.length <= 72 ? firstLine : `${firstLine.slice(0, 69)}...`;
-}
-
-function formatWatcherWakeupDetail(event: ExternalGoalEvent): string {
-	const watcherId =
-		typeof event.payload?.watcherId === "string" ? event.payload.watcherId : undefined;
-	const detail = typeof event.payload?.detail === "string" ? event.payload.detail : undefined;
-	const parts = [
-		"watcher.triggered",
-		...(watcherId === undefined ? [] : [`watcherId=${watcherId}`]),
-		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
-	];
-	return detail === undefined ? parts.join(" ") : `${parts.join(" ")}: ${detail}`;
-}
-
-function formatActionFinishedWakeupDetail(event: ExternalGoalEvent, status: string): string {
-	const parts = [
-		"action_finished",
-		`status=${status}`,
-		...(event.executionId === undefined ? [] : [`executionId=${event.executionId}`]),
-		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
-	];
-	return event.reason === undefined ? parts.join(" ") : `${parts.join(" ")}: ${event.reason}`;
 }
 
 export class GoalService {
@@ -204,6 +188,10 @@ export class GoalService {
 		if (this.adapters.get(input.adapterKind) === undefined) {
 			throw new GoalServiceError("BAD_REQUEST", `Unknown goal adapter: ${input.adapterKind}`);
 		}
+		const pipelineInit = resolveInitialPipelineCheckpoint(input);
+		if (pipelineInit.error !== undefined) {
+			throw new GoalServiceError("BAD_REQUEST", pipelineInit.error);
+		}
 
 		const parentSessionId = input.parentSessionId ?? caller.sessionId ?? null;
 		if (input.idempotencyKey !== undefined) {
@@ -256,6 +244,7 @@ export class GoalService {
 				? {}
 				: { authChainSnapshotJson: serializeAuthChainJson(childAuthChain) }),
 			budget,
+			...(pipelineInit.checkpoint === undefined ? {} : { checkpoint: pipelineInit.checkpoint }),
 			checklist: input.checklist ?? [],
 			constraints: input.constraints ?? [],
 			...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
@@ -329,12 +318,13 @@ export class GoalService {
 			throw new GoalServiceError("CONFLICT", `Goal ${goal.id} is already ${goal.status}`);
 		}
 
+		const mode = input.mode ?? "steer";
 		const { duplicate, event } = this.repo.appendEvent(goal.id, {
 			actorId: caller.userId ?? caller.platformId ?? null,
 			actorKind: caller.chatKind === "webui" ? "admin" : "user",
 			eventType: "steer_received",
 			...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-			payload: { message: input.message, mode: input.mode },
+			payload: { message: input.message, mode },
 		});
 
 		if (duplicate) {
@@ -342,14 +332,21 @@ export class GoalService {
 		}
 
 		let updatedGoal = goal;
-		if (input.mode === "update_objective") {
+		if (mode === "update_objective") {
 			const updated = this.repo.transition(goal.id, goal.version, {
 				objective: input.message,
 			});
 			if (updated !== null) updatedGoal = updated.goal;
+		} else if (isPipelineAwaitingApproval(goal)) {
+			const resumed = this.repo.transition(goal.id, goal.version, {
+				failureReason: null,
+				nextRunAt: new Date().toISOString(),
+				status: "waiting",
+			});
+			if (resumed !== null) updatedGoal = resumed.goal;
 		}
 
-		this.runner.enqueueMessage(updatedGoal.id, `[${input.mode}] ${input.message}`);
+		this.runner.enqueueMessage(updatedGoal.id, `[${mode}] ${input.message}`);
 		this.emit(updatedGoal, event);
 
 		if (

@@ -21,6 +21,38 @@ export interface ActionPolicyTerminalFailureInput {
 	readonly status: "budget_exhausted" | "failed";
 }
 
+export function formatWatcherWakeupDetail(event: {
+	readonly payload?: Readonly<Record<string, unknown>> | undefined;
+	readonly targetId?: string | undefined;
+}): string {
+	const watcherId =
+		typeof event.payload?.watcherId === "string" ? event.payload.watcherId : undefined;
+	const detail = typeof event.payload?.detail === "string" ? event.payload.detail : undefined;
+	const parts = [
+		"watcher.triggered",
+		...(watcherId === undefined ? [] : [`watcherId=${watcherId}`]),
+		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
+	];
+	return detail === undefined ? parts.join(" ") : `${parts.join(" ")}: ${detail}`;
+}
+
+export function formatActionFinishedWakeupDetail(
+	event: {
+		readonly executionId?: string | undefined;
+		readonly reason?: string | undefined;
+		readonly targetId?: string | undefined;
+	},
+	status: string,
+): string {
+	const parts = [
+		"action_finished",
+		`status=${status}`,
+		...(event.executionId === undefined ? [] : [`executionId=${event.executionId}`]),
+		...(event.targetId === undefined ? [] : [`target=${event.targetId}`]),
+	];
+	return event.reason === undefined ? parts.join(" ") : `${parts.join(" ")}: ${event.reason}`;
+}
+
 export async function handleActionPolicyTerminalFailure(
 	deps: GoalExternalFailureDeps,
 	goal: GoalRecord,
