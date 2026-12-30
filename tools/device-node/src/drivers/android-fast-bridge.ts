@@ -425,11 +425,9 @@ export async function executeAndroidAccessibilityStep(input: {
 					"-a",
 					"ADB_CLEAR_TEXT",
 				]);
-				if (
-					!(
-						clearBroadcast.exitCode === 0 && decodeUtf8(clearBroadcast.stdout).includes("result=-1")
-					)
-				) {
+				if (!(
+					clearBroadcast.exitCode === 0 && decodeUtf8(clearBroadcast.stdout).includes("result=-1")
+				)) {
 					await adb(serial, [
 						"shell",
 						"sh",
