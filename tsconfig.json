@@ -15,7 +15,6 @@
 		"isolatedModules": true,
 		"skipLibCheck": true,
 		"noEmit": true,
-		"baseUrl": ".",
 		"paths": {
 			"@tsukaima/contracts": ["./packages/contracts/src/index.ts"],
 			"@tsukaima/core": ["./packages/core/src/index.ts"],

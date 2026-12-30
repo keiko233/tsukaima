@@ -16,7 +16,7 @@ export function downsampleFloat32ToInt16Pcm(
 	input: Float32Array,
 	sourceSampleRate: number,
 	targetSampleRate = 16_000,
-): Int16Array {
+): Int16Array<ArrayBuffer> {
 	if (input.length === 0) return new Int16Array(0);
 	if (sourceSampleRate <= targetSampleRate) {
 		const direct = new Int16Array(input.length);
@@ -171,7 +171,7 @@ export interface MicPcmStreamController {
 export async function startMicPcmStream(options: {
 	readonly isMuted: () => boolean;
 	readonly onLevel?: (rms: number) => void;
-	readonly onPcmChunk: (pcmBytes: Uint8Array) => void;
+	readonly onPcmChunk: (pcmBytes: Uint8Array<ArrayBuffer>) => void;
 	readonly targetSampleRate?: number;
 }): Promise<MicPcmStreamController> {
 	if (
