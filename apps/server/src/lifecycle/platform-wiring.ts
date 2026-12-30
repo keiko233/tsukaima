@@ -492,7 +492,11 @@ export function createPlatformExecutionGraph(params: {
 		hooks,
 		memory: () => memory,
 		modelRoleResolver,
-		onGoalSessionStarted: createGoalSessionAuthHandler({ turnAuth }),
+		onGoalSessionStarted: createGoalSessionAuthHandler({
+			conversationHost: host.conversationHost,
+			pluginHost: () => pluginHost,
+			turnAuth,
+		}),
 		pluginHost: () => pluginHost,
 		resolveNotebook: createGoalNotebookResolver(() => memory.vfs),
 		runtimeLog,

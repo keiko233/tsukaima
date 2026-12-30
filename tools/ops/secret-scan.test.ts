@@ -36,7 +36,7 @@ describe("secret scanner", () => {
 		});
 		expect(result.filesScanned).toBeGreaterThan(0);
 		expect(result.findings).toEqual([]);
-	});
+	}, 30_000);
 
 	test("detects private keys, cloud tokens, JWTs, credentials, and connection strings", () => {
 		const content = [

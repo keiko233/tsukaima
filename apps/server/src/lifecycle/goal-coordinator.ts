@@ -50,6 +50,11 @@ import { goalStepModelTraceFields } from "../services/goals/goal-step-trace.ts";
 import { GoalToolActivityBus } from "../services/goals/goal-tool-activity.ts";
 import { GoalLiveSessionPool } from "../services/goals/live-device-goal-pool.ts";
 import { runLiveDeviceGoalTurn } from "../services/goals/live-device-goal-turn.ts";
+import { McpGoalAdapter } from "../services/goals/mcp-goal-adapter.ts";
+import {
+	PipelineGoalAdapter,
+	type GoalPipelineToolPort,
+} from "../services/goals/pipeline/pipeline-adapter.ts";
 import { createPluginHostRealtimeBroker } from "../services/realtime/realtime-plugin-broker.ts";
 import type { HookBus } from "../services/hook-bus.ts";
 import type { MemoryService } from "../services/memory-service.ts";
@@ -58,6 +63,7 @@ import type { NotebookPatchedEvent } from "../services/memory/types.ts";
 import type { PluginHost } from "../services/plugin-host.ts";
 import type { SessionMessagingService } from "../services/session-messaging.ts";
 import { createGoalNotebookWriterPort } from "./goal-notebook-writer-port.ts";
+import { isDeviceControlTool } from "./goal-shell-guard.ts";
 
 export interface GoalCoordinatorDeps {
 	readonly audit?: ((entry: AuditEntry) => Promise<void> | void) | undefined;
@@ -68,6 +74,7 @@ export interface GoalCoordinatorDeps {
 	readonly modelRoleResolver: Pick<ModelRoleResolver, "resolve">;
 	readonly resolveNotebook?: GoalRunnerOptions["resolveNotebook"];
 	readonly onGoalSessionStarted?: ((goal: GoalRecord) => Promise<void> | void) | undefined;
+	readonly pipelineToolPort?: GoalPipelineToolPort | undefined;
 	readonly pluginHost: () => PluginHost;
 	readonly runtimeLog: Logger;
 	readonly sessionMessaging: () => SessionMessagingService;
@@ -224,6 +231,45 @@ export class LifecycleGoalCoordinator {
 		const repo = new GoalRepository(deps.domainDatabase);
 		const adapters = new GoalAdapterRegistry();
 		adapters.register(new WorkflowGoalAdapter());
+		adapters.register(new McpGoalAdapter());
+		adapters.register(
+			new PipelineGoalAdapter({
+				toolPort: deps.pipelineToolPort ?? {
+					async invokeTool({ args, conversationId, goal, signal, toolName }) {
+						if (
+							isDeviceControlTool(toolName) &&
+							!goal.allowedCapabilities.includes("device.control")
+						) {
+							return { error: "device_control_not_allowed", ok: false, output: undefined };
+						}
+						const result = await deps.pluginHost().invokeTool(toolName, args, {
+							channelId: "goal",
+							chatKind: "goal",
+							conversationId,
+							isAdmin: goal.ownerIsAdmin,
+							signal,
+							...(goal.ownerUserId === null ? {} : { userId: goal.ownerUserId }),
+						});
+						if (!result.ok) {
+							return { error: result.reason, ok: false, output: undefined };
+						}
+						const text = result.result.content
+							.map((part) => (part.type === "text" ? part.text : ""))
+							.join("")
+							.trim();
+						let output: unknown = result.result;
+						if (text.length > 0) {
+							try {
+								output = JSON.parse(text) as unknown;
+							} catch {
+								output = text;
+							}
+						}
+						return { ok: true, output };
+					},
+				},
+			}),
+		);
 		adapters.register(
 			new DeviceGoalAdapter(() => createPluginDeviceGoalPort(deps.pluginHost), {
 				decisionModels: createFastDecisionModelPort({

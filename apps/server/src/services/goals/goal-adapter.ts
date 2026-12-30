@@ -57,6 +57,7 @@ export type GoalStepOutcome = GoalStepUsageDelta &
 		  }
 		| {
 				readonly actionsDelta?: number | undefined;
+				readonly checkpoint?: GoalCheckpoint | undefined;
 				readonly costDeltaUsd?: number | undefined;
 				readonly kind: "fail";
 				readonly reason: string;

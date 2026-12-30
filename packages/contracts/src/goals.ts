@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { InFlightActionCheckpointSchema } from "./fast-path-contracts.ts";
 import { FastPathExitReasonSchema } from "./fast-path-protocol.ts";
+import { goalPipelineCheckpointSchema, goalPipelineSpecSchema } from "./goal-pipeline.ts";
 
 export const GOAL_STATUSES = [
 	"pending",
@@ -294,6 +295,7 @@ export const goalCheckpointSchema = z.object({
 	lastMediaId: z.string().trim().min(1).max(128).optional(),
 	lastReason: z.string().max(512).optional(),
 	note: z.string().max(1_024).optional(),
+	pipeline: goalPipelineCheckpointSchema.optional(),
 	recovery: goalRecoveryStateSchema.optional(),
 	sideEffectPending: z.boolean().default(false),
 	updatedAt: z.string().optional(),
@@ -390,6 +392,7 @@ export const goalCreateInputSchema = z.object({
 	notebook: goalNotebookKeySchema.optional(),
 	objective: z.string().trim().min(1).max(4_000),
 	parentSessionId: z.string().trim().min(1).max(128).optional(),
+	pipeline: goalPipelineSpecSchema.optional(),
 	stage: z.string().trim().min(1).max(128).optional(),
 	stopPolicy: goalStopPolicyInputSchema.optional(),
 	targetId: z.string().trim().min(1).max(128).optional(),

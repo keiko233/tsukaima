@@ -29,6 +29,7 @@ export * from "./agent-lineage.ts";
 export * from "./agent-tasks.ts";
 export * from "./inbox.ts";
 export * from "./media.ts";
+export * from "./goal-pipeline.ts";
 
 export const conversationKeySchema = z.object({
 	groupId: z.string().min(1).optional(),

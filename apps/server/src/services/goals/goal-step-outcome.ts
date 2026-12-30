@@ -141,7 +141,7 @@ export async function applyGoalStepOutcome(
 			latest.version,
 			{
 				activeExecutionId: null,
-				checkpoint: clearGoalRecovery(latest.checkpoint),
+				checkpoint: clearGoalRecovery(outcome.checkpoint ?? latest.checkpoint),
 				failureReason: outcome.reason,
 				lastHeartbeatAt: nowIso,
 				nextRunAt: null,

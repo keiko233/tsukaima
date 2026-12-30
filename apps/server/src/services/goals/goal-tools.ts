@@ -113,7 +113,11 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 		name: "goal_start",
 		parameters: {
 			properties: {
-				adapterKind: { description: 'Goal adapter ("device" or "workflow")', type: "string" },
+				adapterKind: {
+					description:
+						'Goal adapter: "device" (GUI/device-control), "workflow" (general LLM loop), "mcp" (all permitted MCP tools eagerly mounted, no device-control by default), or "pipeline" (deterministic DAG with tool/poll/approval/branch/transform/llm nodes)',
+					type: "string",
+				},
 				budget: {
 					properties: {
 						maxActions: { type: "integer" },
@@ -133,6 +137,11 @@ export function createGoalToolsExtension(deps: GoalToolsExtensionDeps): DurableE
 					type: "string",
 				},
 				objective: { description: "What the Goal should accomplish", type: "string" },
+				pipeline: {
+					description:
+						'Required when adapterKind is "pipeline". Declarative DAG with version=1, inputs, vars, pathMappings, maxNodeTransitions, and nodes (tool, poll, approval, branch, transform, llm).',
+					type: "object",
+				},
 				stage: { type: "string" },
 				stopPolicy: {
 					properties: {
