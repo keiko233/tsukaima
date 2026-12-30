@@ -150,7 +150,7 @@
       "version": "0.72.5",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
-        "@tanstack/ai-anthropic": "1.4.0",
+        "@tanstack/ai-anthropic": "1.4.2",
         "@tanstack/ai-compaction": "1.1.1",
         "@tanstack/ai-gemini": "1.6.0",
         "@tanstack/ai-harness": "0.8.0",
@@ -947,7 +947,7 @@
 
     "@tanstack/ai": ["@tanstack/ai@1.13.1", "", { "dependencies": { "@ag-ui/core": "1.0.0", "@cfworker/json-schema": "^4.1.1", "@standard-schema/spec": "^1.1.0", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "fast-json-patch": "^3.1.1", "partial-json": "^0.1.7" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0" }, "optionalPeers": ["@opentelemetry/api"] }, "sha512-WYgl0nTMWSKHPxd5WXMs2XUD+NQoTDS6j65vFQCXjkgwT4aYlG9O9FqwJyNcHaA+27t2prNlWKwObIlR5Qgu8w=="],
 
-    "@tanstack/ai-anthropic": ["@tanstack/ai-anthropic@1.4.0", "", { "dependencies": { "@anthropic-ai/sdk": "^0.135.0", "@tanstack/ai-utils": "^1.1.0" }, "peerDependencies": { "@anthropic-ai/vertex-sdk": "^0.19.0", "@tanstack/ai": "^1.14.0" }, "optionalPeers": ["@anthropic-ai/vertex-sdk"] }, "sha512-LwOOqj4sQUdnY6qdYvZi7CK+dBeg2hrBe4JYYqeW5PBXAHi8tIMf1w6jZJL7CPQ/17upLVpcGtFPnMcTt6gMcw=="],
+    "@tanstack/ai-anthropic": ["@tanstack/ai-anthropic@1.4.2", "", { "dependencies": { "@anthropic-ai/sdk": "^0.135.0", "@tanstack/ai-utils": "^1.2.0" }, "peerDependencies": { "@anthropic-ai/vertex-sdk": "^0.19.0", "@tanstack/ai": "^1.16.0" }, "optionalPeers": ["@anthropic-ai/vertex-sdk"] }, "sha512-7Na75au5L1OWpkLTe+4ExwCglYWmNTTXJau1lOQ0J82RSJB9yjHtKMwXiTYX06QldYxg6QTHmzNi6p/CMJOKPA=="],
 
     "@tanstack/ai-client": ["@tanstack/ai-client@1.5.0", "", { "dependencies": { "@tanstack/ai": "^1.12.0", "@tanstack/ai-event-client": "^1.2.0", "@tanstack/ai-utils": "^1.1.0", "@tanstack/store": "^0.11.1" } }, "sha512-PNNqADJrtp0SGWqrnRpGTt9k2HO5RNyhrgFGl/p1h2oz3837+mLB4ps8YwVRcwp2qPBeYWPR6bYwY87r+AKxug=="],
 
