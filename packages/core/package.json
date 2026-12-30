@@ -9,7 +9,7 @@
 	"dependencies": {
 		"@tanstack/ai": "1.13.1",
 		"@tanstack/ai-anthropic": "1.4.2",
-		"@tanstack/ai-compaction": "1.1.1",
+		"@tanstack/ai-compaction": "1.1.2",
 		"@tanstack/ai-gemini": "1.6.0",
 		"@tanstack/ai-harness": "0.8.0",
 		"@tanstack/ai-openai": "1.3.0",
