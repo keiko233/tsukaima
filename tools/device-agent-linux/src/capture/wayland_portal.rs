@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 
 #[cfg(feature = "wayland-portal")]
 pub struct UnifiedRemoteDesktopHandle {
-    pub remote_desktop: ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
-    pub session: ashpd::desktop::Session<'static, ashpd::desktop::remote_desktop::RemoteDesktop<'static>>,
+    pub remote_desktop: ashpd::desktop::remote_desktop::RemoteDesktop,
+    pub session: ashpd::desktop::Session<ashpd::desktop::remote_desktop::RemoteDesktop>,
     pub stream_node_id: u32,
     pub resolution: Resolution,
 }
@@ -33,7 +33,7 @@ pub struct WaylandPortalCapture {
     _token_store: Option<PortalTokenStore>,
     /// Keeps the ScreenCast-only session alive when `connect()` is used without RemoteDesktop input.
     _screencast_session:
-        Option<ashpd::desktop::Session<'static, ashpd::desktop::screencast::Screencast<'static>>>,
+        Option<ashpd::desktop::Session<ashpd::desktop::screencast::Screencast>>,
 }
 
 #[cfg(feature = "wayland-portal")]
@@ -47,36 +47,43 @@ impl WaylandPortalCapture {
     pub async fn connect_unified(
         token_store: PortalTokenStore,
     ) -> Result<(Self, UnifiedRemoteDesktopHandle)> {
-        use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop};
-        use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
-        use ashpd::desktop::PersistMode;
+        use ashpd::desktop::remote_desktop::{
+            DeviceType, RemoteDesktop, SelectDevicesOptions, StartOptions,
+        };
+        use ashpd::desktop::screencast::{
+            CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
+        };
+        use ashpd::desktop::{CreateSessionOptions, PersistMode};
 
         let rd = RemoteDesktop::new().await.context("failed to connect to RemoteDesktop portal")?;
         let sc = Screencast::new().await.context("failed to connect to ScreenCast portal")?;
-        let session = rd.create_session().await.context("failed to create RemoteDesktop session")?;
+        let session = rd
+            .create_session(CreateSessionOptions::default())
+            .await
+            .context("failed to create RemoteDesktop session")?;
 
         rd.select_devices(
             &session,
-            DeviceType::Keyboard | DeviceType::Pointer,
-            None,
-            PersistMode::DoNot,
+            SelectDevicesOptions::default()
+                .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER)
+                .set_persist_mode(PersistMode::DoNot),
         )
         .await
         .context("RemoteDesktop::select_devices failed")?;
 
         sc.select_sources(
             &session,
-            CursorMode::Embedded,
-            SourceType::Monitor.into(),
-            false,
-            None,
-            PersistMode::DoNot,
+            SelectSourcesOptions::default()
+                .set_cursor_mode(CursorMode::EMBEDDED)
+                .set_sources(SourceType::MONITOR)
+                .set_multiple(false)
+                .set_persist_mode(PersistMode::DoNot),
         )
         .await
         .context("Screencast::select_sources failed")?;
 
         let response = rd
-            .start(&session, None)
+            .start(&session, None, StartOptions::default())
             .await
             .context("RemoteDesktop::start failed")?
             .response()
@@ -84,7 +91,7 @@ impl WaylandPortalCapture {
 
         let stream = response
             .streams()
-            .and_then(|s| s.first())
+            .first()
             .ok_or_else(|| anyhow!("XDG Portal returned no ScreenCast streams"))?;
         let node_id = stream.pipe_wire_node_id();
         let (width, height) = stream
@@ -94,7 +101,7 @@ impl WaylandPortalCapture {
         let resolution = Resolution { width, height };
 
         let pw_fd = sc
-            .open_pipe_wire_remote(&session)
+            .open_pipe_wire_remote(&session, OpenPipeWireRemoteOptions::default())
             .await
             .context("Screencast::open_pipe_wire_remote failed")?;
 
@@ -134,8 +141,11 @@ impl WaylandPortalCapture {
     /// Initializes a ScreenCast-only XDG Portal session (useful when input is handled by uinput).
     pub async fn connect(token_store: PortalTokenStore) -> Result<Self> {
         use crate::storage::portal_token::StoredPortalToken;
-        use ashpd::desktop::screencast::{CursorMode, Screencast, SourceType};
-        use ashpd::desktop::PersistMode;
+        use ashpd::desktop::screencast::{
+            CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, SourceType,
+            StartCastOptions,
+        };
+        use ashpd::desktop::{CreateSessionOptions, PersistMode};
 
         let saved_token = token_store
             .load()
@@ -144,19 +154,23 @@ impl WaylandPortalCapture {
             .map(|t| t.restore_token);
 
         let proxy = Screencast::new().await?;
-        let session = proxy.create_session().await?;
+        let session = proxy.create_session(CreateSessionOptions::default()).await?;
         proxy
             .select_sources(
                 &session,
-                CursorMode::Embedded,
-                SourceType::Monitor.into(),
-                false,
-                saved_token.as_deref(),
-                PersistMode::ExplicitlyRevoked,
+                SelectSourcesOptions::default()
+                    .set_cursor_mode(CursorMode::EMBEDDED)
+                    .set_sources(SourceType::MONITOR)
+                    .set_multiple(false)
+                    .set_restore_token(saved_token.as_deref())
+                    .set_persist_mode(PersistMode::ExplicitlyRevoked),
             )
             .await?;
 
-        let response = proxy.start(&session, None).await?.response()?;
+        let response = proxy
+            .start(&session, None, StartCastOptions::default())
+            .await?
+            .response()?;
         if let Some(new_token) = response.restore_token() {
             let _ = token_store.save(&StoredPortalToken {
                 restore_token: new_token.to_string(),
@@ -176,7 +190,7 @@ impl WaylandPortalCapture {
             .unwrap_or((1920, 1080));
         let resolution = Resolution { width, height };
 
-        let pw_fd = proxy.open_pipe_wire_remote(&session).await?;
+        let pw_fd = proxy.open_pipe_wire_remote(&session, OpenPipeWireRemoteOptions::default()).await?;
 
         let ring = Arc::new(FrameRingBuffer::new());
         let target_fps = Arc::new(AtomicU32::new(30));

@@ -84,22 +84,24 @@ impl WaylandPortalInput {
 
     /// Connects a standalone `org.freedesktop.portal.RemoteDesktop` input session.
     pub async fn connect(mapper: InputCoordinateMapper) -> Result<Self> {
-        use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop};
-        use ashpd::desktop::PersistMode;
+        use ashpd::desktop::remote_desktop::{
+            DeviceType, RemoteDesktop, SelectDevicesOptions, StartOptions,
+        };
+        use ashpd::desktop::{CreateSessionOptions, PersistMode};
 
         let rd = RemoteDesktop::new().await?;
-        let session = rd.create_session().await?;
+        let session = rd.create_session(CreateSessionOptions::default()).await?;
         rd.select_devices(
             &session,
-            DeviceType::Keyboard | DeviceType::Pointer,
-            None,
-            PersistMode::DoNot,
+            SelectDevicesOptions::default()
+                .set_devices(DeviceType::KEYBOARD | DeviceType::POINTER)
+                .set_persist_mode(PersistMode::DoNot),
         )
         .await?;
-        let response = rd.start(&session, None).await?.response()?;
+        let response = rd.start(&session, None, StartOptions::default()).await?.response()?;
         let stream_node_id = response
             .streams()
-            .and_then(|s| s.first())
+            .first()
             .map(|s| s.pipe_wire_node_id())
             .unwrap_or(0);
 
@@ -175,19 +177,19 @@ impl WaylandPortalInput {
 
 #[cfg(feature = "wayland-portal")]
 async fn execute_portal_cmd(
-    rd: &ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
-    session: &ashpd::desktop::Session<
-        'static,
-        ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
-    >,
+    rd: &ashpd::desktop::remote_desktop::RemoteDesktop,
+    session: &ashpd::desktop::Session<ashpd::desktop::remote_desktop::RemoteDesktop>,
     cmd: PortalInputCmd,
 ) {
-    use ashpd::desktop::remote_desktop::KeyState;
+    use ashpd::desktop::remote_desktop::{
+        KeyState, NotifyKeyboardKeycodeOptions, NotifyPointerAxisOptions,
+        NotifyPointerButtonOptions, NotifyPointerMotionAbsoluteOptions,
+    };
 
     match cmd {
         PortalInputCmd::PointerMotionAbs { stream, x, y } => {
             if let Err(err) = rd
-                .notify_pointer_motion_absolute(session, stream, x, y)
+                .notify_pointer_motion_absolute(session, stream, x, y, NotifyPointerMotionAbsoluteOptions::default())
                 .await
             {
                 tracing::debug!(%err, "Wayland RemoteDesktop pointer motion failed");
@@ -202,7 +204,7 @@ async fn execute_portal_cmd(
             ack,
         } => {
             if let Err(err) = rd
-                .notify_pointer_motion_absolute(session, stream, x, y)
+                .notify_pointer_motion_absolute(session, stream, x, y, NotifyPointerMotionAbsoluteOptions::default())
                 .await
             {
                 tracing::debug!(
@@ -215,13 +217,13 @@ async fn execute_portal_cmd(
             } else {
                 KeyState::Released
             };
-            if let Err(err) = rd.notify_pointer_button(session, button, state).await {
+            if let Err(err) = rd.notify_pointer_button(session, button, state, NotifyPointerButtonOptions::default()).await {
                 tracing::debug!(%err, "Wayland RemoteDesktop pointer button failed");
             }
             let _ = ack.send(());
         }
         PortalInputCmd::PointerAxis { dx, dy } => {
-            if let Err(err) = rd.notify_pointer_axis(session, dx, dy, true).await {
+            if let Err(err) = rd.notify_pointer_axis(session, dx, dy, NotifyPointerAxisOptions::default().set_finish(true)).await {
                 tracing::debug!(%err, "Wayland RemoteDesktop pointer axis failed");
             }
         }
@@ -231,7 +233,7 @@ async fn execute_portal_cmd(
             } else {
                 KeyState::Released
             };
-            if let Err(err) = rd.notify_keyboard_keycode(session, code, state).await {
+            if let Err(err) = rd.notify_keyboard_keycode(session, code, state, NotifyKeyboardKeycodeOptions::default()).await {
                 tracing::debug!(%err, "Wayland RemoteDesktop keyboard key failed");
             }
         }
@@ -262,14 +264,14 @@ fn drain_queued_portal_cmds(
 
 #[cfg(feature = "wayland-portal")]
 async fn run_portal_input_worker(
-    rd: ashpd::desktop::remote_desktop::RemoteDesktop<'static>,
-    session: ashpd::desktop::Session<'static, ashpd::desktop::remote_desktop::RemoteDesktop<'static>>,
+    rd: ashpd::desktop::remote_desktop::RemoteDesktop,
+    session: ashpd::desktop::Session<ashpd::desktop::remote_desktop::RemoteDesktop>,
     mut rx: tokio::sync::mpsc::UnboundedReceiver<PortalInputCmd>,
 ) {
     #[cfg(feature = "wayland-eis")]
     {
         // Probe EIS FD when compiled with `--features wayland-eis` (libei acceleration).
-        match rd.connect_to_eis(&session).await {
+        match rd.connect_to_eis(&session, ashpd::desktop::remote_desktop::ConnectToEISOptions::default()).await {
             Ok(_eis_fd) => {
                 tracing::info!("connected to Wayland EIS socket via RemoteDesktop::connect_to_eis");
             }
