@@ -60,7 +60,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  BUN_IMAGE: oven/bun:1.4.5
+  BUN_IMAGE: oven/bun:1.5.0
 
 jobs:
   prepare:
