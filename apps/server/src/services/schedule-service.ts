@@ -1041,18 +1041,16 @@ export class ScheduleService {
 		const staleHistory = stale.slice(-10);
 		const selected =
 			row.catchUp === "all" ? staleHistory : row.catchUp === "latest" ? staleHistory.slice(-1) : [];
-		if (staleHistory.length > 0) {
-			for (const time of staleHistory) {
-				const existing = await this.#occurrenceByKey(row.id, `scheduled:${time}`);
-				if (existing === null) {
-					await this.#insertOccurrence({
-						row,
-						scheduledForMs: time,
-						status: selected.includes(time) ? "pending" : "skipped",
-						triggerKind: "catch_up",
-					});
-					inserted += 1;
-				}
+		for (const time of staleHistory) {
+			const existing = await this.#occurrenceByKey(row.id, `scheduled:${time}`);
+			if (existing === null) {
+				await this.#insertOccurrence({
+					row,
+					scheduledForMs: time,
+					status: selected.includes(time) ? "pending" : "skipped",
+					triggerKind: "catch_up",
+				});
+				inserted += 1;
 			}
 		}
 		if (stale.length > 0) {

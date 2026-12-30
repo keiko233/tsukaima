@@ -44,7 +44,6 @@ import type { DailyFileLogSink } from "./logging.ts";
 import type { RuntimeSettings } from "./runtime-settings.ts";
 import { ChatSnapshotService } from "./services/chat-snapshot.ts";
 import type { RestartIntent } from "./services/restart-coordinator.ts";
-import type { SidechatService } from "./services/sidechat.ts";
 import type { WorkspaceRunFinishedEvent } from "./services/workspace-native-runner.ts";
 
 export { loadConfig, resolveMediaLocalFileAllowedRoots };
@@ -64,7 +63,6 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 	private dailyFileSink: DailyFileLogSink | undefined;
 	private removeFileSink: (() => void) | undefined;
 	private mcpOAuthCallbackHandler: McpOAuthCallbackHandler | undefined;
-	private sidechatService: SidechatService | undefined;
 	private conversationGateService: ConversationGatePort | undefined;
 	private beforeReadyCallback: (() => Promise<void>) | undefined;
 
@@ -201,7 +199,6 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 				this.harnessPersistence = storage.harnessPersistence;
 			},
 			onGatesReady: (gates) => {
-				this.sidechatService = gates.sidechatService;
 				this.conversationGateService = gates.conversationGateService;
 			},
 			onHostCreated: (host) => {
@@ -342,45 +339,44 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 		this.dailyFileSink = undefined;
 	}
 
-	private get workspaceToolsExtension(): DurableExtension {
+	// Internal test hooks
+	get workspaceToolsExtension(): DurableExtension {
 		return this.graph.toolExtensions.workspaceToolsExtension;
 	}
-	private get scheduleToolsExtension(): DurableExtension {
+	get scheduleToolsExtension(): DurableExtension {
 		return this.graph.toolExtensions.scheduleToolsExtension;
 	}
-	private get codingAgentToolsExtension(): DurableExtension {
+	get codingAgentToolsExtension(): DurableExtension {
 		return this.graph.toolExtensions.codingAgentToolsExtension;
 	}
-	private get chatSelfTuneToolsExtension(): DurableExtension {
+	get chatSelfTuneToolsExtension(): DurableExtension {
 		return this.graph.toolExtensions.chatSelfTuneToolsExtension;
 	}
-	private get turnSenders() {
+	get turnSenders() {
 		return this.graph.turnAuth.turnSenders;
 	}
-	private get workspaceCompletionPrincipals() {
+	get workspaceCompletionPrincipals() {
 		return this.graph.turnAuth.workspaceCompletionPrincipals;
 	}
-	private applySessionToolPolicy(
+	applySessionToolPolicy(
 		durableConversationId: string,
 		policy: Parameters<LifecycleDomainGraph["turnAuth"]["applySessionToolPolicy"]>[1],
 	): Promise<void> {
 		return this.graph.turnAuth.applySessionToolPolicy(durableConversationId, policy);
 	}
-	private notifyWorkspaceParent(
+	notifyWorkspaceParent(
 		event: WorkspaceRunFinishedEvent,
 		taskStatus?: WorkspaceTaskStatus | null,
 	): Promise<void> {
 		return this.graph.workspaceCoordinator.notifyWorkspaceParent(event, taskStatus);
 	}
-	private noteTurnSender(
-		turn: Parameters<LifecycleDomainGraph["turnAuth"]["noteTurnSender"]>[0],
-	): void {
+	noteTurnSender(turn: Parameters<LifecycleDomainGraph["turnAuth"]["noteTurnSender"]>[0]): void {
 		this.graph.turnAuth.noteTurnSender(turn);
 	}
-	private boundTurnSender(durableConversationId: string): string | null | undefined {
+	boundTurnSender(durableConversationId: string): string | null | undefined {
 		return this.graph.turnAuth.boundTurnSender(durableConversationId);
 	}
-	private settleTurnSender(
+	settleTurnSender(
 		durableConversationId: string,
 		submissionRequestId: string,
 		preserveReplyState = false,
@@ -391,7 +387,7 @@ export class TsukaimaLifecycle extends LifecycleServiceContainer {
 			preserveReplyState,
 		);
 	}
-	private handleChannelEnvelope(channelId: string, envelope: MessageEnvelope): Promise<void> {
+	handleChannelEnvelope(channelId: string, envelope: MessageEnvelope): Promise<void> {
 		return this.graph.channelIngress.handleChannelEnvelope(channelId, envelope);
 	}
 }
