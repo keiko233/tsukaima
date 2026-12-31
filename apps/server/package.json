@@ -11,7 +11,7 @@
 	},
 	"dependencies": {
 		"@better-auth/drizzle-adapter": "1.7.32",
-		"@orpc/server": "1.17.3",
+		"@orpc/server": "1.17.4",
 		"@tanstack/ai": "1.13.1",
 		"@tanstack/ai-compaction": "1.1.2",
 		"@tanstack/ai-harness": "0.8.0",
