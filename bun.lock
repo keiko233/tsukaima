@@ -14,7 +14,7 @@
     },
     "apps/server": {
       "name": "@tsukaima/server",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@better-auth/drizzle-adapter": "1.7.32",
         "@orpc/server": "1.17.3",
@@ -46,13 +46,13 @@
         "elysia": "1.4.34",
         "es-toolkit": "1.54.0",
         "libheif-js": "1.23.7",
-        "typebox": "1.4.9",
+        "typebox": "1.4.13",
         "zod": "4.6.7",
       },
     },
     "apps/web": {
       "name": "@tsukaima/web",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@fontsource-variable/inter": "5.3.2",
         "@fontsource-variable/jetbrains-mono": "5.3.1",
@@ -103,7 +103,7 @@
     },
     "packages/cache": {
       "name": "@tsukaima/cache",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@keyv/sqlite": "6.2.0",
         "keyv": "6.2.0",
@@ -115,7 +115,7 @@
     },
     "packages/chaos": {
       "name": "@tsukaima/chaos",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-harness": "0.8.0",
@@ -127,7 +127,7 @@
     },
     "packages/coding": {
       "name": "@tsukaima/coding",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-harness": "0.8.0",
@@ -139,7 +139,7 @@
     },
     "packages/contracts": {
       "name": "@tsukaima/contracts",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@orpc/contract": "1.17.3",
         "zod": "4.6.7",
@@ -147,7 +147,7 @@
     },
     "packages/core": {
       "name": "@tsukaima/core",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tanstack/ai": "1.13.1",
         "@tanstack/ai-anthropic": "1.4.2",
@@ -164,7 +164,7 @@
     },
     "packages/db": {
       "name": "@tsukaima/db",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "drizzle-orm": "0.45.4",
       },
@@ -174,7 +174,7 @@
     },
     "packages/migration": {
       "name": "@tsukaima/migration",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tsukaima/db": "workspace:*",
         "drizzle-orm": "0.45.4",
@@ -183,14 +183,14 @@
     },
     "packages/plugin-registry": {
       "name": "@tsukaima/plugin-registry",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tsukaima/sdk": "workspace:*",
       },
     },
     "packages/sdk": {
       "name": "@tsukaima/sdk",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@tsukaima/contracts": "workspace:*",
         "@tsukaima/ui": "workspace:*",
@@ -215,7 +215,7 @@
     },
     "packages/ui": {
       "name": "@tsukaima/ui",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@ui-sdk/core": "0.1.0-beta.25",
         "@ui-sdk/react": "0.1.0-beta.25",
@@ -237,7 +237,7 @@
     },
     "plugins/acp": {
       "name": "@tsukaima-plugin/acp",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tanstack/ai": "1.13.1",
@@ -257,7 +257,7 @@
     },
     "plugins/device-control": {
       "name": "@tsukaima-plugin/device-control",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@dnd-kit/core": "^6.3.1",
         "@inlang/paraglide-js": "^3.2.2",
@@ -278,7 +278,7 @@
     },
     "plugins/image-generation": {
       "name": "@tsukaima-plugin/image-generation",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -297,7 +297,7 @@
     },
     "plugins/mcp": {
       "name": "@tsukaima-plugin/mcp",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@modelcontextprotocol/sdk": "1.32.3",
@@ -317,7 +317,7 @@
     },
     "plugins/media-understanding": {
       "name": "@tsukaima-plugin/media-understanding",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -336,7 +336,7 @@
     },
     "plugins/onebot-napcat": {
       "name": "@tsukaima-plugin/onebot-napcat",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -355,7 +355,7 @@
     },
     "plugins/proactive-scheduler": {
       "name": "@tsukaima-plugin/proactive-scheduler",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -374,7 +374,7 @@
     },
     "plugins/skills": {
       "name": "@tsukaima-plugin/skills",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -393,7 +393,7 @@
     },
     "plugins/speech-generation": {
       "name": "@tsukaima-plugin/speech-generation",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -411,7 +411,7 @@
     },
     "plugins/sticker-meme": {
       "name": "@tsukaima-plugin/sticker-meme",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -438,7 +438,7 @@
     },
     "plugins/video-generation": {
       "name": "@tsukaima-plugin/video-generation",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "dependencies": {
         "@inlang/paraglide-js": "^3.2.2",
         "@tsukaima/contracts": "workspace:*",
@@ -457,7 +457,7 @@
     },
     "tools/device-node": {
       "name": "@tsukaima/device-node",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "bin": {
         "tsukaima-device-node": "./src/cli.ts",
       },
@@ -468,7 +468,7 @@
     },
     "tools/migration": {
       "name": "@tsukaima/migration-cli",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "bin": {
         "tsukaima-migration": "./src/cli.ts",
       },
@@ -478,7 +478,7 @@
     },
     "tools/ops": {
       "name": "@tsukaima/ops",
-      "version": "0.72.5",
+      "version": "0.72.6",
       "bin": {
         "tsukaima-backup-drill": "./backup-drill.ts",
         "tsukaima-secret-scan": "./secret-scan.ts",
@@ -1779,7 +1779,7 @@
 
     "type-is": ["type-is@2.1.0", "", { "dependencies": { "content-type": "^2.0.0", "media-typer": "^1.1.0", "mime-types": "^3.0.0" } }, "sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA=="],
 
-    "typebox": ["typebox@1.4.9", "", {}, "sha512-ZGAzjd4RT7qn4w1XmZ/J9tp8xM3rhBUcdJICsFcDhuGIaptSNJ8wbkvWDmi/1Q5Tt7ci41J2Zo4TWibq5F+tsw=="],
+    "typebox": ["typebox@1.4.13", "", {}, "sha512-8yHx/kHpgzmk1hBFHGkx6ok2Ncsr2Y34Hm1jCxgVVw1ZsQvWT9x5bbRQN4u/YzD5qFTF9Bi64UlEEeaAljXsRQ=="],
 
     "typescript": ["typescript@7.1.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.2", "@typescript/typescript-android-arm64": "7.1.2", "@typescript/typescript-darwin-arm64": "7.1.2", "@typescript/typescript-darwin-x64": "7.1.2", "@typescript/typescript-freebsd-arm64": "7.1.2", "@typescript/typescript-freebsd-x64": "7.1.2", "@typescript/typescript-linux-arm": "7.1.2", "@typescript/typescript-linux-arm64": "7.1.2", "@typescript/typescript-linux-loong64": "7.1.2", "@typescript/typescript-linux-mips64el": "7.1.2", "@typescript/typescript-linux-ppc64": "7.1.2", "@typescript/typescript-linux-riscv64": "7.1.2", "@typescript/typescript-linux-s390x": "7.1.2", "@typescript/typescript-linux-x64": "7.1.2", "@typescript/typescript-netbsd-arm64": "7.1.2", "@typescript/typescript-netbsd-x64": "7.1.2", "@typescript/typescript-openbsd-arm64": "7.1.2", "@typescript/typescript-openbsd-x64": "7.1.2", "@typescript/typescript-sunos-x64": "7.1.2", "@typescript/typescript-win32-arm64": "7.1.2", "@typescript/typescript-win32-x64": "7.1.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog=="],
 
