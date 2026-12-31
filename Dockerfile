@@ -90,7 +90,7 @@ RUN find /app -type d -path '*/project.inlang/cache' -prune -exec rm -rf {} + \
 # stage + `COPY --link` prevents a CLI bump from invalidating the 380 MiB apt layer and 222 MiB
 # node_modules layer.
 FROM ${BUN_IMAGE} AS gh-bin
-ARG GH_VERSION=2.107.0
+ARG GH_VERSION=2.108.0
 RUN gh_arch="$(dpkg --print-architecture)" \
 	&& url="https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz" \
 	&& bun -e 'const r = await fetch(process.argv[1]); if (!r.ok) throw new Error(`gh download failed: HTTP ${r.status}`); await Bun.write("/tmp/gh.tar.gz", r);' "$url" \
