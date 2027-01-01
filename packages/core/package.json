@@ -7,7 +7,7 @@
 		".": "./src/index.ts"
 	},
 	"dependencies": {
-		"@tanstack/ai": "1.13.1",
+		"@tanstack/ai": "1.16.0",
 		"@tanstack/ai-anthropic": "1.4.2",
 		"@tanstack/ai-compaction": "1.1.2",
 		"@tanstack/ai-gemini": "1.6.0",
