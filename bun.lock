@@ -20,7 +20,7 @@
         "@orpc/server": "1.17.4",
         "@tanstack/ai": "1.16.0",
         "@tanstack/ai-compaction": "1.1.2",
-        "@tanstack/ai-harness": "0.8.0",
+        "@tanstack/ai-harness": "0.10.0",
         "@tanstack/ai-persistence": "1.2.0",
         "@tsukaima-plugin/acp": "workspace:*",
         "@tsukaima-plugin/device-control": "workspace:*",
@@ -65,7 +65,7 @@
         "@orpc/tanstack-query": "1.17.4",
         "@tanstack/ai": "1.16.0",
         "@tanstack/ai-client": "1.6.0",
-        "@tanstack/ai-harness": "0.8.0",
+        "@tanstack/ai-harness": "0.10.0",
         "@tanstack/ai-react": "1.4.0",
         "@tanstack/markdown": "^1.2.1",
         "@tanstack/react-query": "^5.107.1",
@@ -118,7 +118,7 @@
       "version": "0.72.6",
       "dependencies": {
         "@tanstack/ai": "1.16.0",
-        "@tanstack/ai-harness": "0.8.0",
+        "@tanstack/ai-harness": "0.10.0",
         "@tanstack/ai-persistence": "1.2.0",
         "@tsukaima/contracts": "workspace:*",
         "@tsukaima/core": "workspace:*",
@@ -130,7 +130,7 @@
       "version": "0.72.6",
       "dependencies": {
         "@tanstack/ai": "1.16.0",
-        "@tanstack/ai-harness": "0.8.0",
+        "@tanstack/ai-harness": "0.10.0",
         "@tanstack/ai-persistence": "1.2.0",
         "@tsukaima/db": "workspace:*",
         "drizzle-orm": "0.45.4",
@@ -153,7 +153,7 @@
         "@tanstack/ai-anthropic": "1.4.2",
         "@tanstack/ai-compaction": "1.1.2",
         "@tanstack/ai-gemini": "1.8.0",
-        "@tanstack/ai-harness": "0.8.0",
+        "@tanstack/ai-harness": "0.10.0",
         "@tanstack/ai-openai": "1.3.0",
         "@tanstack/ai-persistence": "1.2.0",
         "@tsukaima/contracts": "workspace:*",
@@ -957,7 +957,7 @@
 
     "@tanstack/ai-gemini": ["@tanstack/ai-gemini@1.8.0", "", { "dependencies": { "@google/genai": "^2.10.0", "@tanstack/ai-utils": "^1.2.0", "partial-json": "^0.1.7" }, "peerDependencies": { "@tanstack/ai": "^1.16.0" } }, "sha512-WPYvun0an47VqsdsifUwVXBQslqjjJWfLwYk1XV4IlHkrTB+9WzMGYk+3EiL4MNt1bvTVdKDa2kvOOycSJAqWg=="],
 
-    "@tanstack/ai-harness": ["@tanstack/ai-harness@0.8.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "@tanstack/store": "^0.11.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0", "@tanstack/ai": "^1.12.0", "@tanstack/ai-persistence": "^1.2.0", "@vscode/ripgrep": "^1.15.0", "turndown": "^7.2.0" }, "optionalPeers": ["@opentelemetry/api", "@vscode/ripgrep", "turndown"] }, "sha512-1jhuKQ1XqIzeakh2x9eyxpbw/WvHgwZ2tZ4UUzcZG1m4FhtrUanJC1vRprk9vsRT+PuqyOnP/H8L/K+4GqNJag=="],
+    "@tanstack/ai-harness": ["@tanstack/ai-harness@0.10.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.2.0", "@tanstack/store": "^0.11.1" }, "peerDependencies": { "@opentelemetry/api": ">=1.9.0", "@tanstack/ai": "^1.16.0", "@tanstack/ai-persistence": "^1.2.0", "@vscode/ripgrep": "^1.15.0", "turndown": "^7.2.0" }, "optionalPeers": ["@opentelemetry/api", "@vscode/ripgrep", "turndown"] }, "sha512-Qde2pkRtt3fsMWRrBPc5YQ7kixf3DkbtNf/GB0NUZqu2iSwB0bbXAXFwFmpjoUsYhtLHZjr9fdng6g7t0ypxgg=="],
 
     "@tanstack/ai-openai": ["@tanstack/ai-openai@1.3.0", "", { "dependencies": { "@tanstack/ai-utils": "^1.1.0", "@tanstack/openai-base": "^1.2.0", "openai": "^7.30.0" }, "peerDependencies": { "@tanstack/ai": "^1.12.0" } }, "sha512-SOWoof0bVmngetfUQIH/H6rgsJnSPAvTM/a41O3wo9lv6GeiGYTFw57vmhjgVzG3VotsKlxXE/RaOdHL04L7Dg=="],
 

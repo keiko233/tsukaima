@@ -8,7 +8,7 @@
 	},
 	"dependencies": {
 		"@tanstack/ai": "1.16.0",
-		"@tanstack/ai-harness": "0.8.0",
+		"@tanstack/ai-harness": "0.10.0",
 		"@tanstack/ai-persistence": "1.2.0",
 		"@tsukaima/db": "workspace:*",
 		"drizzle-orm": "0.45.4",
