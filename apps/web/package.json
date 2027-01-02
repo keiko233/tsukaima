@@ -24,7 +24,7 @@
 		"@orpc/server": "1.17.4",
 		"@orpc/tanstack-query": "1.17.4",
 		"@tanstack/ai": "1.16.0",
-		"@tanstack/ai-client": "1.5.0",
+		"@tanstack/ai-client": "1.6.0",
 		"@tanstack/ai-harness": "0.8.0",
 		"@tanstack/ai-react": "1.4.0",
 		"@tanstack/markdown": "^1.2.1",
